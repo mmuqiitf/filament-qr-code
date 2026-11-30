@@ -11,26 +11,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        php: [8.2, 8.3, 8.4, 8.5, 8.6]
-        laravel: [12.*, 13.*]
-        dependency-version: [prefer-lowest, prefer-stable]
-        include:
-          - laravel: 12.*
-            testbench: 10.*
-          - laravel: 13.*
-            testbench: 11.*
-        exclude:
-          # Laravel 13 (and Testbench 11) need PHP 8.3.
-          - laravel: 13.*
-            php: 8.2
-          # Laravel 12 is not PHP 8.6-ready (deprecated spl_object_hash(),
-          # and ArraySessionHandler missing create_sid() becomes an ErrorException).
-          - laravel: 12.*
-            php: 8.6
+      matrix: ${{ fromJson(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-latest","php":"8.2","laravel":"12.*","testbench":"10.*","dependency-version":"prefer-lowest","coverage":"none"},{"os":"ubuntu-latest","php":"8.3","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-lowest","coverage":"none"},{"os":"ubuntu-latest","php":"8.4","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-stable","coverage":"pcov"},{"os":"ubuntu-latest","php":"8.4","laravel":"12.*","testbench":"10.*","dependency-version":"prefer-stable","coverage":"none"},{"os":"ubuntu-latest","php":"8.6","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-stable","coverage":"none"}]}' || '{"os":["ubuntu-latest"],"php":["8.2","8.3","8.4","8.5","8.6"],"laravel":["12.*","13.*"],"dependency-version":["prefer-lowest","prefer-stable"],"coverage":["none"],"include":[{"laravel":"12.*","testbench":"10.*"},{"laravel":"13.*","testbench":"11.*"}],"exclude":[{"laravel":"13.*","php":"8.2"},{"laravel":"12.*","php":"8.6"}]}') }}
 
-    name: P${{ matrix.php }} - L${{ matrix.laravel }} - ${{ matrix.dependency-version }} - ${{ matrix.os }}
+    name: P${{ matrix.php }} - L${{ matrix.laravel }} - ${{ matrix.dependency-version }} - ${{ matrix.coverage == 'pcov' && 'ubuntu-latest (coverage)' || matrix.os }}
 
     steps:
       - name: Checkout code
@@ -49,7 +32,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick
-          coverage: none
+          coverage: ${{ matrix.coverage }}
 
       - name: Install dependencies
         run: |
@@ -68,7 +51,12 @@ jobs:
         run: composer show filament/schemas | grep -E '^versions'
 
       - name: Execute tests
+        if: matrix.coverage != 'pcov'
         run: vendor/bin/pest --parallel
+
+      - name: Execute tests with coverage
+        if: matrix.coverage == 'pcov'
+        run: bash .github/scripts/run-coverage.sh
 
   gd-only:
     # Imagick is optional: PNG rendering, logos and captions fall back to GD.
@@ -107,6 +95,8 @@ jobs:
         run: vendor/bin/pest --parallel
 
   coverage:
+    # On pull_request, coverage runs inside the P8.4 / L13.* / prefer-stable matrix job.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     name: P8.4 - L13.* - prefer-stable - Coverage
 
@@ -134,34 +124,4 @@ jobs:
           composer update --prefer-stable --prefer-dist --no-interaction
 
       - name: Execute tests with coverage
-        run: |
-          mkdir -p build
-          vendor/bin/pest --parallel --coverage --coverage-clover=build/clover.xml --coverage-text=build/coverage.txt
-          {
-            echo "## PHP 8.4 / Laravel 13 Coverage (pcov)"
-            echo ""
-            php -r '
-              $xml = @simplexml_load_file("build/clover.xml");
-              if ($xml && isset($xml->project->metrics)) {
-                $m = $xml->project->metrics;
-                $stmts = (int) $m["statements"];
-                $cov = (int) $m["coveredstatements"];
-                $methods = (int) $m["methods"];
-                $covMethods = (int) $m["coveredmethods"];
-                $elements = (int) $m["elements"];
-                $covElements = (int) $m["coveredelements"];
-                $pct = $stmts > 0 ? round(($cov / $stmts) * 100, 2) : 0;
-                $mpct = $methods > 0 ? round(($covMethods / $methods) * 100, 2) : 0;
-                $epct = $elements > 0 ? round(($covElements / $elements) * 100, 2) : 0;
-                echo "- **Statements:** {$cov} / {$stmts} ({$pct}%)" . PHP_EOL;
-                echo "- **Methods:** {$covMethods} / {$methods} ({$mpct}%)" . PHP_EOL;
-                echo "- **Elements:** {$covElements} / {$elements} ({$epct}%)" . PHP_EOL . PHP_EOL;
-              }
-            '
-            echo "<details><summary>Coverage report by file</summary>"
-            echo ""
-            echo '```text'
-            cat build/coverage.txt
-            echo '```'
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: bash .github/scripts/run-coverage.sh
