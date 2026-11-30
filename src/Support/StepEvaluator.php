@@ -490,11 +490,14 @@ final class StepEvaluator
             return count($value) === 0;
         }
 
-        if (is_array($value)) {
-            return $value === [];
+        // Match Laravel's blank(): an empty Stringable is blank, and other
+        // values fall through to empty(). Sequence merges use this instead of
+        // the helper so the engine can run without the framework.
+        if ($value instanceof \Stringable) {
+            return trim((string) $value) === '';
         }
 
-        return false;
+        return empty($value);
     }
 
     public static function isFilled(mixed $value): bool

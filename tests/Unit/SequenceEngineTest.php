@@ -249,6 +249,34 @@ final class SequenceEngineTest extends TestCase
         $this->assertSame(['wh' => 'FORM-WH', 'sku' => 'SKU-2'], $merged);
         $this->assertSame([], $restartEngine->missingKeys($merged));
         $this->assertSame(['sku'], $restartEngine->missingKeys(['wh' => 'FORM-WH']));
+
+        $emptyLabel = new class implements \Stringable
+        {
+            public function __toString(): string
+            {
+                return '  ';
+            }
+        };
+        $keptLabel = new class implements \Stringable
+        {
+            public function __toString(): string
+            {
+                return 'SKU-9';
+            }
+        };
+
+        $this->assertTrue(StepEvaluator::isBlank($emptyLabel));
+        $this->assertFalse(StepEvaluator::isBlank($keptLabel));
+        $this->assertFalse(StepEvaluator::isBlank(0));
+        $this->assertFalse(StepEvaluator::isBlank(false));
+        $this->assertSame(
+            ['sku' => 'SKU-2'],
+            $restartEngine->mergeState(['sku' => $emptyLabel], ['sku' => 'SKU-2']),
+        );
+        $this->assertSame(
+            ['sku' => $keptLabel],
+            $restartEngine->mergeState(['sku' => $keptLabel], ['sku' => 'SKU-2']),
+        );
     }
 
     public function test_continuous_reset_keeps_sticky_and_values_before_step_slices_active_history(): void
