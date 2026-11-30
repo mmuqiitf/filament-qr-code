@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode;
 use Filament\Support\Assets\Css;
 use Filament\Support\Assets\Js;
 use Filament\Support\Facades\FilamentAsset;
+use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Mmuqiitf\FilamentQrCode\Console\Commands;
@@ -72,6 +73,14 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
 
     public function packageRegistered(): void
     {
+        // `php artisan serve` drops every env var that is not in this list once
+        // a .env file exists. Playwright sets FILAMENT_QR_CODE_SMOKE on the
+        // serve process; the request workers need it too, or the print-sheet
+        // token stays in the array cache and the popup 404s.
+        if (! in_array('FILAMENT_QR_CODE_SMOKE', ServeCommand::$passthroughVariables, true)) {
+            ServeCommand::$passthroughVariables[] = 'FILAMENT_QR_CODE_SMOKE';
+        }
+
         // Re-registering the provider on an existing container clears the
         // container-scoped guard so FilamentAsset receives the bundle again.
         $this->app->forgetInstance(self::ASSETS_REGISTERED_KEY);

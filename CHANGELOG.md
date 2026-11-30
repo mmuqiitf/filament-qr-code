@@ -15,10 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Internal: extracted pure `StepEvaluator` and `SequenceEngine` (`src/Support/`) from `HasSequenceSteps` with no Filament or Livewire dependency, while keeping the public API, payloads, and events unchanged.
 - Internal: scoped package asset registration to the Laravel application container instead of a process-static flag, removing `FilamentQrCodeServiceProvider::resetAssetsRegistration()`.
-- CI: enabled `pest --parallel` in `run-tests.yml` and added a reporting-only PHP 8.4 / Laravel 13 `pcov` coverage job writing results to the GitHub job summary.
+- CI: enabled `pest --parallel`. Pull requests run six PHP jobs, including one PHP 8.4 / Laravel 13 `pcov` coverage job. Pushes to `main` keep the full matrix, the GD-only job, and a standalone coverage job. Coverage writes a summary to the GitHub job summary.
 
 ### Fixed
 
+- Playwright print-label smoke no longer 404s. `artisan serve` was dropping `FILAMENT_QR_CODE_SMOKE`, so the print token stayed in the per-request array cache.
 - `QrScanner` image upload (`scanFile()`) now waits for any in-flight camera start to settle and discards a wedged decoder instance when `stop()` fails mid-startup, preventing `Cannot start file scan - ongoing camera scan` races when picking an image right after opening the scanner modal.
 - Pressing `Escape` inside an open `QrScanner` modal now intercepts in the `window` capture phase so it closes only the scanner without also closing a parent Filament action modal or slide-over.
 

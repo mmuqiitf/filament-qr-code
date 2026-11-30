@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeType;
@@ -94,6 +95,10 @@ it('stores a print document and serves it on the print route', function (): void
         ->assertSee('PRINT-1', false)
         ->assertSee('filament-qr-label-sheet', false)
         ->assertSee('window.print()', false);
+});
+
+it('forwards the smoke cache flag through artisan serve', function (): void {
+    expect(ServeCommand::$passthroughVariables)->toContain('FILAMENT_QR_CODE_SMOKE');
 });
 
 it('returns 404 for an unknown print token', function (): void {
