@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `qr-code:doctor` warns when `qr-code.scan.offline` is not `banner`, `block`, or `off`.
+
 ### Changed
 
 - Internal: extracted pure `StepEvaluator` and `SequenceEngine` (`src/Support/`) from `HasSequenceSteps` with no Filament or Livewire dependency, while keeping the public API, payloads, and events unchanged.
