@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-11-30
+
 ### Added
 
 - `qr-code:doctor` warns when `qr-code.scan.offline` is not `banner`, `block`, or `off`.
@@ -575,7 +577,8 @@ tagged or published; version history starts here.
   and Octane workers previously served pages without the package bundle).
 - Missing font files fall back to GD bitmap fonts instead of throwing.
 
-[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.3...HEAD
+[1.3.3]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.2.0...v1.3.0

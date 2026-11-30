@@ -1,5 +1,12 @@
 # Upgrade guide
 
+## From 1.3.2 to 1.3.3
+
+Run `php artisan filament:assets`. The scanner JavaScript now waits for an in-flight camera start before an image upload, and Escape inside an open scanner modal no longer closes a parent Filament action modal or slide-over.
+
+- **`FilamentQrCodeServiceProvider::resetAssetsRegistration()` is removed.** It was an internal test helper. Assets now register once per application container. Call nothing in its place.
+- **Doctor warns on a bad offline mode.** `qr-code:doctor` warns when `qr-code.scan.offline` is not `banner`, `block`, or `off`. Valid installs are unchanged.
+
 ## From 1.3.1 to 1.3.2
 
 Run `php artisan filament:assets`. The scanner JavaScript now sizes the reticle from a scan region, and a re-render that drops `scanRegion` clears the previous box.
