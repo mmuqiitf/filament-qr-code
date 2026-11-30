@@ -38,17 +38,23 @@ use Workbench\App\Filament\Pages\TableSmoke;
  */
 class WorkbenchPanelProvider extends PanelProvider
 {
+    public function register(): void
+    {
+        // testbench.yaml keeps CACHE_STORE=array so Pest stays isolated. The
+        // smoke server must use the file store: each HTTP request is a new app,
+        // and an array cache makes the print-sheet popup 404. `env()` is the
+        // wrong read here: artisan serve drops this variable unless the package
+        // provider has added it to ServeCommand::$passthroughVariables.
+        if (filter_var(getenv('FILAMENT_QR_CODE_SMOKE'), FILTER_VALIDATE_BOOL)) {
+            config(['cache.default' => 'file']);
+        }
+
+        parent::register();
+    }
+
     public function boot(): void
     {
         View::addNamespace('workbench', __DIR__.'/../../resources/views');
-
-        // testbench.yaml uses the array cache so Pest tests stay isolated.
-        // The built-in PHP server boots a new application per request, so a
-        // print-sheet token stored by PrintLabelsAction would 404 in the popup
-        // unless the cache outlives that request.
-        if (filter_var(env('FILAMENT_QR_CODE_SMOKE'), FILTER_VALIDATE_BOOL)) {
-            config(['cache.default' => 'file']);
-        }
     }
 
     public function panel(Panel $panel): Panel
