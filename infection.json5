@@ -7,5 +7,8 @@
     },
     "timeout": 10,
     "minMsi": 0,
-    "testFramework": "pest"
+    "testFramework": "phpunit",
+    "phpUnit": {
+        "customPath": "vendor/bin/pest"
+    }
 }
