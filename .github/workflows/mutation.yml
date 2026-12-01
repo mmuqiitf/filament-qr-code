@@ -38,8 +38,50 @@ jobs:
           composer config --no-plugins allow-plugins.infection/extension-installer true
           composer require --dev infection/infection:^0.31 --no-interaction --no-progress --no-scripts -W
 
+      - name: Generate coverage and JUnit reports
+        run: |
+          mkdir -p /tmp/infection-coverage
+          php -d pcov.enabled=1 -d memory_limit=512M vendor/bin/pest \
+            --coverage-xml=/tmp/infection-coverage/coverage-xml \
+            --log-junit=/tmp/infection-coverage/junit.xml
+          php -r '
+            require "vendor/autoload.php";
+            $index = new DOMDocument();
+            $index->load("/tmp/infection-coverage/coverage-xml/index.xml");
+            $prefixed = [];
+            foreach ($index->getElementsByTagName("test") as $test) {
+                $name = $test->getAttribute("name");
+                if (str_starts_with($name, "P\\")) {
+                    $class = explode("::", $name, 2)[0];
+                    $prefixed[$class] = true;
+                }
+            }
+            $junit = new DOMDocument();
+            $junit->load("/tmp/infection-coverage/junit.xml");
+            foreach ($junit->getElementsByTagName("testsuite") as $suite) {
+                $name = $suite->getAttribute("name");
+                if ($name !== "" && !str_starts_with($name, "P\\") && isset($prefixed["P\\" . $name])) {
+                    $suite->setAttribute("name", "P\\" . $name);
+                }
+                $file = $suite->getAttribute("file");
+                if ($file !== "" && !file_exists($file) && class_exists($name)) {
+                    $resolved = (new ReflectionClass($name))->getFileName();
+                    if ($resolved !== false) {
+                        $suite->setAttribute("file", $resolved);
+                    }
+                }
+            }
+            foreach ($junit->getElementsByTagName("testcase") as $case) {
+                $class = $case->getAttribute("class");
+                if ($class !== "" && !str_starts_with($class, "P\\") && isset($prefixed["P\\" . $class])) {
+                    $case->setAttribute("class", "P\\" . $class);
+                }
+            }
+            $junit->save("/tmp/infection-coverage/junit.xml");
+          '
+
       - name: Mutation report
-        run: vendor/bin/infection --threads=4 --min-msi=0 --logger-text=infection.log
+        run: vendor/bin/infection --coverage=/tmp/infection-coverage --skip-initial-tests --threads=4 --min-msi=0 --logger-text=infection.log
 
       - name: Upload report
         if: always()
