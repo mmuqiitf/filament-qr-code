@@ -64,7 +64,12 @@ jobs:
                     $suite->setAttribute("name", "P\\" . $name);
                 }
                 $file = $suite->getAttribute("file");
-                if ($file !== "" && !file_exists($file) && class_exists($name)) {
+                if ($file !== "" && file_exists($file)) {
+                    $resolved = realpath($file);
+                    if ($resolved !== false) {
+                        $suite->setAttribute("file", $resolved);
+                    }
+                } elseif ($file !== "" && class_exists($name)) {
                     $resolved = (new ReflectionClass($name))->getFileName();
                     if ($resolved !== false) {
                         $suite->setAttribute("file", $resolved);
