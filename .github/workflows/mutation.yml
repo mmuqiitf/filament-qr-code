@@ -1,6 +1,6 @@
 name: mutation
 
-# Weekly Infection report. It does not gate pull requests. The log is the report.
+# Weekly sharded Infection report. It does not gate pull requests. The logs are the report.
 on:
   schedule:
     - cron: '0 6 * * 1'
@@ -13,6 +13,20 @@ jobs:
   infection:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: gs1-validation
+            filter: src/Gs1/,src/Validation/
+          - shard: printing-rendering
+            filter: src/Printing/,src/Rendering/
+          - shard: services
+            filter: src/Services/
+          - shard: support-engine
+            filter: src/Support/SequenceEngine.php,src/Support/StepEvaluator.php,src/Support/ScanStep.php,src/Support/SequenceScanResult.php,src/Support/ScanCheckPipeline.php,src/Support/Gs1ScanCheck.php
+          - shard: support-core
+            filter: src/Support/BarcodeRenderSpec.php,src/Support/CodeNormalizer.php,src/Support/ConfigValue.php,src/Support/LogoPathGuard.php,src/Support/QrPayload.php,src/Support/QrRenderSpec.php,src/Support/QrZipArchive.php,src/Support/ScanCheckContext.php,src/Support/ScanMessages.php,src/Support/ScanOptions.php,src/Support/ScanRegion.php,src/Support/ScanResult.php
 
     steps:
       - name: Checkout code
@@ -39,12 +53,58 @@ jobs:
           composer config --no-plugins allow-plugins.infection/extension-installer true
           composer require --dev infection/infection:^0.31 --no-interaction --no-progress --no-scripts -W
 
-      - name: Mutation report
-        run: vendor/bin/infection --threads=max --min-msi=0 --logger-text=infection.log
+      - name: Mutation report (${{ matrix.shard }})
+        shell: bash
+        run: |
+          set -o pipefail
+          vendor/bin/infection \
+            --threads=max \
+            --min-msi=0 \
+            --no-progress \
+            --filter="${{ matrix.filter }}" \
+            --logger-text="infection-${{ matrix.shard }}.log" \
+            | tee "infection-${{ matrix.shard }}-summary.txt"
 
-      - name: Upload report
+      - name: Upload report (${{ matrix.shard }})
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report
-          path: infection.log
+          name: mutation-report-${{ matrix.shard }}
+          path: |
+            infection-${{ matrix.shard }}.log
+            infection-${{ matrix.shard }}-summary.txt
+
+  summary:
+    needs: infection
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Download shard reports
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: mutation-report-*
+          path: reports
+
+      - name: Summarize mutation metrics
+        run: |
+          php -r '
+            $files = glob("reports/mutation-report-*/infection-*-summary.txt");
+            sort($files);
+            $out = "## Mutation Testing Summary\n\n| Shard | Generated | Killed | Escaped | Timeouts/Skipped | Covered MSI | Runtime |\n| --- | ---: | ---: | ---: | ---: | ---: | --- |\n";
+            foreach ($files as $file) {
+                $shard = basename($file, "-summary.txt");
+                $shard = preg_replace("/^infection-/", "", $shard);
+                $text = file_get_contents($file) ?: "";
+                $gen = preg_match("/(\d+)\s+mutations were generated:/", $text, $m) ? $m[1] : "-";
+                $killed = preg_match("/(\d+)\s+mutants were killed by Test Framework/", $text, $m) ? $m[1] : "0";
+                $escaped = preg_match("/(\d+)\s+covered mutants were not detected/", $text, $m) ? $m[1] : "0";
+                $to = preg_match("/(\d+)\s+time outs were encountered/", $text, $m) ? (int) $m[1] : 0;
+                $sk = preg_match("/(\d+)\s+mutants required more time than configured/", $text, $m) ? (int) $m[1] : 0;
+                $msi = preg_match("/Covered Code MSI:\s*(\d+%)/", $text, $m) ? $m[1] : "-";
+                $time = preg_match("/Time:\s*([^\n]+?)\.\s*Memory:/", $text, $m) ? trim($m[1]) : "-";
+                $out .= sprintf("| `%s` | %s | %s | %s | %d | %s | %s |\n", $shard, $gen, $killed, $escaped, $to + $sk, $msi, $time);
+            }
+            file_put_contents(getenv("GITHUB_STEP_SUMMARY"), $out, FILE_APPEND);
+          '
