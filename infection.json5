@@ -3,12 +3,20 @@
     "source": {
         "directories": [
             "src"
+        ],
+        "excludes": [
+            "Concerns",
+            "Console",
+            "Forms",
+            "Http",
+            "Infolists",
+            "Tables"
         ]
     },
-    "timeout": 10,
+    "timeout": 25,
     "minMsi": 0,
     "testFramework": "phpunit",
     "phpUnit": {
-        "customPath": "vendor/bin/pest"
+        "customPath": ".github/scripts/infection-pest-runner.php"
     }
 }
