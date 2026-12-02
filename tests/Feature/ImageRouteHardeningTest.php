@@ -122,12 +122,14 @@ it('skips a disallowed logo in inline renders and logs a warning', function () {
 
 it('reports hardening state in the doctor', function () {
     $this->artisan('qr-code:doctor')
-        ->expectsOutputToContain('[INFO] qr-code.generator.logo_base_paths is not set');
+        ->expectsOutputToContain('[INFO] qr-code.generator.logo_base_paths is not set')
+        ->run();
 
     config()->set('qr-code.generator.logo_base_paths', ['/definitely/missing/dir']);
 
     $this->artisan('qr-code:doctor')
-        ->expectsOutputToContain('[WARN] Logo base path does not exist: /definitely/missing/dir');
+        ->expectsOutputToContain('[WARN] Logo base path does not exist: /definitely/missing/dir')
+        ->run();
 });
 
 it('answers 422 for an unparseable colour by default instead of a 500', function (string $color) {
