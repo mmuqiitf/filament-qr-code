@@ -22,7 +22,7 @@ jobs:
           - shard: printing-rendering
             filter: src/Printing/,src/Rendering/
           - shard: services
-            filter: src/Services/
+            filter: src/Services/,src/Enums/,src/Listeners/,src/Exceptions/
           - shard: support-engine
             filter: src/Support/SequenceEngine.php,src/Support/StepEvaluator.php,src/Support/ScanStep.php,src/Support/SequenceScanResult.php,src/Support/ScanCheckPipeline.php,src/Support/Gs1ScanCheck.php
           - shard: support-core
@@ -46,7 +46,9 @@ jobs:
           coverage: pcov
 
       - name: Install dependencies
-        run: composer update --prefer-dist --no-interaction --no-progress
+        run: |
+          composer config --unset platform.php
+          composer update --prefer-dist --no-interaction --no-progress
 
       - name: Install Infection
         run: |
@@ -92,7 +94,7 @@ jobs:
           php -r '
             $files = glob("reports/mutation-report-*/infection-*-summary.txt");
             sort($files);
-            $out = "## Mutation Testing Summary\n\n| Shard | Generated | Killed | Escaped | Timeouts/Skipped | Covered MSI | Runtime |\n| --- | ---: | ---: | ---: | ---: | ---: | --- |\n";
+            $out = "## Mutation Testing Summary\n\n| Shard | Generated | Killed | Escaped | Errors | Timeouts/Skipped | Not Covered | Covered MSI | Runtime |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
             foreach ($files as $file) {
                 $shard = basename($file, "-summary.txt");
                 $shard = preg_replace("/^infection-/", "", $shard);
@@ -100,11 +102,13 @@ jobs:
                 $gen = preg_match("/(\d+)\s+mutations were generated:/", $text, $m) ? $m[1] : "-";
                 $killed = preg_match("/(\d+)\s+mutants were killed by Test Framework/", $text, $m) ? $m[1] : "0";
                 $escaped = preg_match("/(\d+)\s+covered mutants were not detected/", $text, $m) ? $m[1] : "0";
+                $err = preg_match("/(\d+)\s+errors?\s+(?:was|were)\s+encountered/", $text, $m) ? (int) $m[1] : 0;
                 $to = preg_match("/(\d+)\s+time outs were encountered/", $text, $m) ? (int) $m[1] : 0;
                 $sk = preg_match("/(\d+)\s+mutants required more time than configured/", $text, $m) ? (int) $m[1] : 0;
-                $msi = preg_match("/Covered Code MSI:\s*(\d+%)/", $text, $m) ? $m[1] : "-";
+                $nc = preg_match("/(\d+)\s+mutants?\s+(?:was|were)\s+not\s+covered/", $text, $m) ? (int) $m[1] : 0;
+                $msi = preg_match("/Covered Code MSI:\s*(\d+(?:\.\d+)?%)/", $text, $m) ? $m[1] : "-";
                 $time = preg_match("/Time:\s*([^\n]+?)\.\s*Memory:/", $text, $m) ? trim($m[1]) : "-";
-                $out .= sprintf("| `%s` | %s | %s | %s | %d | %s | %s |\n", $shard, $gen, $killed, $escaped, $to + $sk, $msi, $time);
+                $out .= sprintf("| `%s` | %s | %s | %s | %d | %d | %d | %s | %s |\n", $shard, $gen, $killed, $escaped, $err, $to + $sk, $nc, $msi, $time);
             }
             file_put_contents(getenv("GITHUB_STEP_SUMMARY"), $out, FILE_APPEND);
           '

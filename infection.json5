@@ -7,10 +7,16 @@
         "excludes": [
             "Concerns",
             "Console",
+            "Contracts",
+            "Events",
+            "Facades",
             "Forms",
             "Http",
             "Infolists",
-            "Tables"
+            "Tables",
+            "View",
+            "FilamentQrCodePlugin.php",
+            "FilamentQrCodeServiceProvider.php"
         ]
     },
     "timeout": 25,
