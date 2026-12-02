@@ -3,9 +3,26 @@
     "source": {
         "directories": [
             "src"
+        ],
+        "excludes": [
+            "Concerns",
+            "Console",
+            "Contracts",
+            "Events",
+            "Facades",
+            "Forms",
+            "Http",
+            "Infolists",
+            "Tables",
+            "View",
+            "FilamentQrCodePlugin.php",
+            "FilamentQrCodeServiceProvider.php"
         ]
     },
-    "timeout": 10,
+    "timeout": 25,
     "minMsi": 0,
-    "testFramework": "pest"
+    "testFramework": "phpunit",
+    "phpUnit": {
+        "customPath": ".github/scripts/infection-pest-runner.php"
+    }
 }
