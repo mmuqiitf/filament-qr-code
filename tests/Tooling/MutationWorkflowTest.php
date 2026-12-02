@@ -85,7 +85,11 @@ it('appends the PHPUnit OK marker only when Pest runs at least one passing test'
     $empty = new Process([PHP_BINARY, $runner, 'tests/Unit/WorkflowActionPinningTest.php', '--filter=__nonexistent_test__'], $root);
     $empty->run();
 
-    expect($empty->isSuccessful())->toBeTrue()
-        ->and($empty->getOutput())->toContain('No tests found')
-        ->and($empty->getOutput())->not->toContain('OK (1 test, 1 assertion)');
+    // Newer Pest/PHPUnit versions exit non-zero when --filter matches no tests
+    // (phpunit.xml.dist sets failOnEmptyTestSuite="true"). The runner must still
+    // omit the OK marker so Infection does not treat an empty run as a passing mutant.
+    $emptyOutput = $empty->getOutput().$empty->getErrorOutput();
+
+    expect($emptyOutput)->toContain('No tests found')
+        ->and($emptyOutput)->not->toContain('OK (1 test, 1 assertion)');
 });
