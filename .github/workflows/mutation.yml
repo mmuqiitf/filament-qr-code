@@ -53,7 +53,7 @@ jobs:
       - name: Install Infection
         run: |
           composer config --no-plugins allow-plugins.infection/extension-installer true
-          composer require --dev infection/infection:^0.31 --no-interaction --no-progress --no-scripts -W
+          composer require --dev 'infection/infection:^0.31 || ^0.32' --no-interaction --no-progress --no-scripts -W
 
       - name: Mutation report (${{ matrix.shard }})
         shell: bash
