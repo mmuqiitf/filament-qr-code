@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
@@ -121,15 +122,15 @@ it('skips a disallowed logo in inline renders and logs a warning', function () {
 });
 
 it('reports hardening state in the doctor', function () {
-    $this->artisan('qr-code:doctor')
-        ->expectsOutputToContain('[INFO] qr-code.generator.logo_base_paths is not set')
-        ->run();
+    $this->withoutMockingConsoleOutput();
+
+    Artisan::call('qr-code:doctor');
+    expect(Artisan::output())->toContain('[INFO] qr-code.generator.logo_base_paths is not set');
 
     config()->set('qr-code.generator.logo_base_paths', ['/definitely/missing/dir']);
 
-    $this->artisan('qr-code:doctor')
-        ->expectsOutputToContain('[WARN] Logo base path does not exist: /definitely/missing/dir')
-        ->run();
+    Artisan::call('qr-code:doctor');
+    expect(Artisan::output())->toContain('[WARN] Logo base path does not exist: /definitely/missing/dir');
 });
 
 it('answers 422 for an unparseable colour by default instead of a 500', function (string $color) {
