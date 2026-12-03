@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mmuqiitf\FilamentQrCode\Events;
 
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
 
 final class ScanRejected
@@ -19,5 +20,7 @@ final class ScanRejected
         public ?string $sequence = null,
         /** @var array<string, mixed> the sequence values at the time of the scan */
         public array $values = [],
+        /** Set when the browser sent a scan id: the id, and when a queued scan happened. */
+        public ?ScanReplayContext $replay = null,
     ) {}
 }

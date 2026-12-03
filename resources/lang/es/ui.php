@@ -63,6 +63,7 @@ return [
     'scanning_paused' => 'Escaneo en pausa.',
     'resume_scanning' => 'Reanudar escaneo',
     'scan_failed' => 'No se pudo comprobar el escaneo. Inténtelo de nuevo.',
+    'scan_replay_expired' => 'Este escaneo se retuvo demasiado tiempo y no se aplicó. Vuelva a escanearlo.',
     'step_inactive' => 'Este paso no aplica ahora.',
     'repeat_full' => 'Este paso ya tiene :count códigos.',
     'duplicate_in_step' => '«:code» ya se escaneó en este paso.',

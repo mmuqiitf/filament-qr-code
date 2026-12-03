@@ -11,6 +11,7 @@ use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Mmuqiitf\FilamentQrCode\Console\Commands;
+use Mmuqiitf\FilamentQrCode\Contracts\ScanLedger;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Http\Controllers\BarcodeImageController;
 use Mmuqiitf\FilamentQrCode\Http\Controllers\LabelSheetController;
@@ -19,6 +20,7 @@ use Mmuqiitf\FilamentQrCode\Http\Middleware\ThrottleQrImage;
 use Mmuqiitf\FilamentQrCode\Listeners\LogQrCodeScanListener;
 use Mmuqiitf\FilamentQrCode\Rendering\QrRenderCache;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
+use Mmuqiitf\FilamentQrCode\Support\CacheScanLedger;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -84,6 +86,9 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
         // Re-registering the provider on an existing container clears the
         // container-scoped guard so FilamentAsset receives the bundle again.
         $this->app->forgetInstance(self::ASSETS_REGISTERED_KEY);
+
+        // Rebind ScanLedger to keep scan ids somewhere other than the cache.
+        $this->app->bind(ScanLedger::class, CacheScanLedger::class);
 
         $this->app->bind(QrCodeService::class, function () {
             return new QrCodeService;

@@ -14,8 +14,12 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
+use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
+use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Throwable;
 
 class QrHardwareScannerListener extends Component
@@ -96,10 +100,15 @@ class QrHardwareScannerListener extends Component
      * Check a gun burst as GS1 and fill the mapped fields; called by the
      * listener JS, usable from tests.
      *
-     * @return array{passes: bool, code: string, message: ?string}
+     * $scanId and $queuedAt work as on QrScanner::handleScan(): a burst whose
+     * scan id the server already processed refills the fields and returns the
+     * recorded outcome with `duplicate: true`, without a second QrCodeScanned
+     * event; `in_flight: true` means send it again shortly.
+     *
+     * @return array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool}
      */
     #[ExposedLivewireMethod]
-    public function handleGs1Scan(string $code): array
+    public function handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array
     {
         $code = self::sanitizeScannedValue($code);
 
@@ -107,6 +116,45 @@ class QrHardwareScannerListener extends Component
             return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_rejected')];
         }
 
+        $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
+
+        if (! $replay instanceof ScanReplayContext) {
+            return $this->checkGs1Burst($code);
+        }
+
+        $guard = app(ScanReplayGuard::class);
+
+        if ($guard->isStale($replay)) {
+            return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
+        }
+
+        $livewire = $this->getLivewire();
+        $scope = $guard->scope($livewire::class, (string) $this->getKey());
+
+        /** @var array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool} */
+        return $guard->run(
+            $replay,
+            $scope,
+            fn (): array => $this->checkGs1Burst($code, $replay),
+            function (array $outcome) use ($replay, $livewire): void {
+                if (($outcome['passes'] ?? false) === true && is_string($outcome['code'] ?? null)) {
+                    $check = $this->getGs1ScanCheck();
+                    $elements = $check->inspect($outcome['code']);
+
+                    if ($elements instanceof ElementString) {
+                        $this->applyGs1Elements($elements, $check);
+                    }
+                }
+
+                event(new ScanReplayDeduplicated($replay->scanId, $outcome, null, null, $livewire::class, $livewire->getId()));
+            },
+            fn (): array => ['passes' => false, 'code' => $code, 'message' => null, 'in_flight' => true],
+        );
+    }
+
+    /** @return array{passes: bool, code: string, message: ?string} */
+    private function checkGs1Burst(string $code, ?ScanReplayContext $replay = null): array
+    {
         $check = $this->getGs1ScanCheck();
         $elements = $check->inspect($code);
 
@@ -114,6 +162,20 @@ class QrHardwareScannerListener extends Component
             return ['passes' => false, 'code' => $code, 'message' => $elements];
         }
 
+        $this->applyGs1Elements($elements, $check);
+
+        event(new QrCodeScanned(
+            code: $elements->bracketed(),
+            source: ScanInput::Hardware->value,
+            context: ['gs1' => $elements->toArray(), ...($replay?->toContext() ?? [])],
+        ));
+
+        return ['passes' => true, 'code' => $elements->bracketed(), 'message' => null];
+    }
+
+    /** Fill the mapped fields and the store field from a checked GS1 string. */
+    private function applyGs1Elements(ElementString $elements, Gs1ScanCheck $check): void
+    {
         $this->fillGs1Fields($elements, $check);
 
         $store = $this->getGs1StorePath();
@@ -121,14 +183,6 @@ class QrHardwareScannerListener extends Component
         if ($store !== null) {
             $this->makeSetUtility()($store, $elements->bracketed());
         }
-
-        event(new QrCodeScanned(
-            code: $elements->bracketed(),
-            source: ScanInput::Hardware->value,
-            context: ['gs1' => $elements->toArray()],
-        ));
-
-        return ['passes' => true, 'code' => $elements->bracketed(), 'message' => null];
     }
 
     /** The field that receives the bracketed label, relative to the listener, or null. */

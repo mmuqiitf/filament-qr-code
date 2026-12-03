@@ -63,6 +63,7 @@ return [
     'scanning_paused' => 'Pengimbasan dijeda.',
     'resume_scanning' => 'Sambung pengimbasan',
     'scan_failed' => 'Imbasan tidak dapat disemak. Sila cuba lagi.',
+    'scan_replay_expired' => 'Imbasan ini ditahan terlalu lama dan tidak digunakan. Imbas sekali lagi.',
     'step_inactive' => 'Langkah ini tidak terpakai sekarang.',
     'repeat_full' => 'Langkah ini sudah mempunyai :count kod.',
     'duplicate_in_step' => '":code" sudah diimbas dalam langkah ini.',

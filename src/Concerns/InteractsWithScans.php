@@ -14,9 +14,13 @@ use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
 use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
+use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
 use Mmuqiitf\FilamentQrCode\Support\ScanCheckPipeline;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
 use Mmuqiitf\FilamentQrCode\Validation\ScanChecksRule;
 use Throwable;
@@ -53,6 +57,12 @@ trait InteractsWithScans
 
     protected ?Closure $onRejectedCallback = null;
 
+    /** The scan id (and queue time) of the scan being handled, when the browser sent one. */
+    protected ?ScanReplayContext $scanReplay = null;
+
+    /** True while a scan id the server already processed is re-applied: state only, no callbacks or events. */
+    protected bool $isReplayingDuplicate = false;
+
     protected bool|Closure|null $clearOnReject = null;
 
     /**
@@ -78,10 +88,17 @@ trait InteractsWithScans
     /**
      * Run the server checks for a scan; called by the field JS, usable from tests.
      *
-     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed}
+     * $scanId is the UUID the browser made for this scan and $queuedAt when it
+     * was scanned, if the browser held it back. With a scan id, a scan the server
+     * already processed is not run again: the recorded outcome comes back with
+     * `duplicate: true`, the state is restored, and onScanned(), the events and
+     * the audit log are skipped. `in_flight: true` means another request is still
+     * processing the id; send it again shortly.
+     *
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool}
      */
     #[ExposedLivewireMethod]
-    public function handleScan(string $code, string $source): array
+    public function handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array
     {
         $input = ScanInput::fromClient($source);
         $code = $this->normalizeScannedCode($code);
@@ -90,6 +107,56 @@ trait InteractsWithScans
             return ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_rejected'))->toClient();
         }
 
+        $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
+
+        if (! $replay instanceof ScanReplayContext) {
+            return $this->handleCheckedScan($code, $input);
+        }
+
+        $this->scanReplay = $replay;
+
+        try {
+            return $this->handleReplayedScan($code, $input, $replay);
+        } finally {
+            $this->scanReplay = null;
+        }
+    }
+
+    /**
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool}
+     */
+    private function handleReplayedScan(string $code, ScanInput $input, ScanReplayContext $replay): array
+    {
+        $guard = app(ScanReplayGuard::class);
+
+        if ($guard->isStale($replay)) {
+            $result = ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_replay_expired'));
+            $this->rejectScan($result);
+
+            return $result->toClient();
+        }
+
+        $context = $this->scanEventContext();
+
+        /** @var array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool} */
+        return $guard->run(
+            $replay,
+            $guard->scope($context['livewireClass'] ?? static::class, $context['statePath'] ?? $this->getName()),
+            fn (ScanReplayAttempt $attempt): array => $this->handleCheckedScan($code, $input, $attempt),
+            function (array $outcome) use ($input, $replay, $context): void {
+                $this->reapplyRecordedScan($outcome, $input);
+
+                event(new ScanReplayDeduplicated($replay->scanId, $outcome, $this->getName(), ...$context));
+            },
+            fn (): array => [...(new ScanResult(passes: false, code: $code, source: $input))->toClient(), 'in_flight' => true],
+        );
+    }
+
+    /**
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed}
+     */
+    private function handleCheckedScan(string $code, ScanInput $input, ?ScanReplayAttempt $attempt = null): array
+    {
         $result = $this->runScanChecks($code, $input);
 
         if (! $result->passes) {
@@ -107,14 +174,44 @@ trait InteractsWithScans
 
             $this->state($previousState);
 
+            // A callback that threw may work next time; let the same scan id try again.
+            $attempt?->dontRemember();
+
             $failure = ScanResult::reject($result->code, $result->source, __('filament-qr-code::ui.scan_failed'));
 
-            event(new ScanRejected($failure, $this->getName(), ...$this->scanEventContext()));
+            event(new ScanRejected($failure, $this->getName(), ...$this->scanEventContext(), replay: $this->scanReplay));
 
             return $failure->toClient();
         }
 
         return $result->toClient();
+    }
+
+    /**
+     * A scan id the server already processed: write the recorded outcome to the
+     * field again (state, GS1 fill, afterStateUpdated, the continuous reset) so
+     * the browser converges after a lost response, without onScanned(),
+     * onRejected(), the events or the audit log.
+     *
+     * @param  array<string, mixed>  $outcome
+     */
+    private function reapplyRecordedScan(array $outcome, ScanInput $input): void
+    {
+        $message = $outcome['message'] ?? null;
+        $result = new ScanResult(
+            passes: ($outcome['passes'] ?? false) === true,
+            code: is_string($outcome['code'] ?? null) ? $outcome['code'] : '',
+            source: $input,
+            message: is_string($message) ? $message : null,
+        );
+
+        $this->isReplayingDuplicate = true;
+
+        try {
+            $result->passes ? $this->acceptScan($result) : $this->rejectScan($result);
+        } finally {
+            $this->isReplayingDuplicate = false;
+        }
     }
 
     protected function acceptScan(ScanResult $result): void
@@ -127,15 +224,21 @@ trait InteractsWithScans
     /** The accepted-scan tail once state is written: onScanned(), the events and the continuous-mode reset. */
     protected function completeAcceptedScan(ScanResult $result): void
     {
-        $this->evaluateScanCallback($this->onScannedCallback, $result);
+        if (! $this->isReplayingDuplicate) {
+            $this->evaluateScanCallback($this->onScannedCallback, $result);
 
-        event(new ScanAccepted($result, $this->getName(), ...$this->scanEventContext()));
-        event(new QrCodeScanned(
-            code: $result->code,
-            source: ($result->source ?? ScanInput::Camera)->value,
-            field: $this->getName(),
-            context: ['record_key' => $result->recordKey(), 'state_path' => $this->scanEventContext()['statePath']],
-        ));
+            event(new ScanAccepted($result, $this->getName(), ...$this->scanEventContext(), replay: $this->scanReplay));
+            event(new QrCodeScanned(
+                code: $result->code,
+                source: ($result->source ?? ScanInput::Camera)->value,
+                field: $this->getName(),
+                context: [
+                    'record_key' => $result->recordKey(),
+                    'state_path' => $this->scanEventContext()['statePath'],
+                    ...($this->scanReplay?->toContext() ?? []),
+                ],
+            ));
+        }
 
         // Continuous mode: the field is ready for the next scan straight away.
         if ($this->usesContinuousScanMode() && $this->shouldEmptyStateAfterAccept()) {
@@ -160,7 +263,7 @@ trait InteractsWithScans
         return $this->isContinuous();
     }
 
-    /** Callback run on an accepted server-checked scan (injects $code, $record, $source, $result). */
+    /** Callback run on an accepted server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). */
     public function onScanned(?Closure $callback): static
     {
         $this->onScannedCallback = $callback;
@@ -179,13 +282,15 @@ trait InteractsWithScans
             'code' => $result->code,
             'record' => $result->record,
             'source' => $result->source,
+            'scanId' => $this->scanReplay?->scanId,
+            'replay' => $this->scanReplay,
         ], [
             ScanResult::class => $result,
             ScanInput::class => $result->source,
         ]);
     }
 
-    /** Callback run on a rejected server-checked scan (injects $code, $record, $source, $result). */
+    /** Callback run on a rejected server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). */
     public function onRejected(?Closure $callback): static
     {
         $this->onRejectedCallback = $callback;
@@ -216,9 +321,13 @@ trait InteractsWithScans
             $this->state(null);
         }
 
+        if ($this->isReplayingDuplicate) {
+            return;
+        }
+
         $this->evaluateScanCallback($this->onRejectedCallback, $result);
 
-        event(new ScanRejected($result, $this->getName(), ...$this->scanEventContext()));
+        event(new ScanRejected($result, $this->getName(), ...$this->scanEventContext(), replay: $this->scanReplay));
     }
 
     /**

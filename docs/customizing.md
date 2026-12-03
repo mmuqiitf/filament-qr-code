@@ -123,7 +123,33 @@ Event::listen(QrCodeScanned::class, function (QrCodeScanned $event): void {
 });
 ```
 
-The event carries `code`, `source`, `field`, and `context`.
+The event carries `code`, `source`, `field`, and `context`. When the scan came with a scan id, `context` also has `scan_id`, `queued_at` and `replayed`, and the audit log includes them.
+
+## Scan ids and exactly-once side effects
+
+A scan the browser sends twice must not be applied twice: a response can be lost after the server already handled the scan, and a held-back scan is sent again later. Give `handleScan()` (and the station listener's `handleGs1Scan()`) a `scanId` (a UUID) and the server remembers its outcome:
+
+```php
+$field->handleScan(code: 'SKU-1', source: 'hardware', scanId: (string) Str::uuid());
+```
+
+Send the same id again and the server skips `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log, writes the recorded result to the field again (state, GS1 fill, `afterStateUpdated()`) so the browser converges, and returns the recorded payload with `duplicate: true` plus a `ScanReplayDeduplicated` event. Keep `afterStateUpdated()` free of external side effects and put them in `onScanned()`. If a callback throws, the id is not remembered and a retry is processed. `in_flight: true` means another request is still processing the id.
+
+Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user and the component, and ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share, or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this.
+
+For side effects the funnels do not cover, wrap them in `ScanReplay::once()`. It takes the id from the `$scanId` or `$replay` argument that `onScanned()` and `onRejected()` can ask for:
+
+```php
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
+
+QrScanner::make('sku')
+    ->onScanned(function (string $code, ?string $scanId): void {
+        ScanReplay::once($scanId, fn () => StockMovement::create(['sku' => $code]), scope: 'stock-movement');
+    });
+```
+
+It returns `true` when the callback ran and `false` when that id was already seen for that `scope`. A `null` id always runs.
 
 ## Step closures get `$get`, `$values` and `$step`
 

@@ -15,7 +15,8 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | Step hooks | `->onStepAccepted(fn ($step, $result, $code, $record, $source, $values) => ...)`, `->onStepRejected(...)`, `->onCompleted(fn (array $values) => ...)` | [customizing.md](customizing.md#step-hooks-onstepaccepted--onsteprejected) |
 | Conditional steps | `ScanStep::when(fn ($values) => bool)` | [scanning.md](scanning.md#step-order-optional-skips-and-when) |
 | Server control | `goToStep()`, `resetSequence()`, `refreshSequence()`, `setRepeatCount()` | [scanning.md](scanning.md#driving-a-sequence-from-page-code) |
-| Laravel events | `QrCodeScanned`, `ScanAccepted`, `ScanRejected`, `ScanSequenceCompleted` | [events.md](events.md#laravel-events) |
+| Scan ledger | bind your own `Contracts\ScanLedger` (`claim`, `outcome`, `complete`, `release`) to keep scan ids somewhere other than the cache; `ScanReplay::once()` for your own side effects | [customizing.md](customizing.md#scan-ids-and-exactly-once-side-effects) |
+| Laravel events | `QrCodeScanned`, `ScanAccepted`, `ScanRejected`, `ScanReplayDeduplicated`, `ScanSequenceCompleted` | [events.md](events.md#laravel-events) |
 | Macros | `QrScanner::macro()`, `QrScanSequence::macro()`, `QrCollector::macro()`, `ScanStep::macro()` | [customizing.md](customizing.md#macros) |
 | Global defaults | Filament's `QrScanner::configureUsing(fn (QrScanner $field) => ...)` (any component), plus `config/qr-code.php` | [reference.md](reference.md#configuration) |
 | Reusable fields | `php artisan make:qr-scan-field Name [--sequence]`, publishable stubs | [customizing.md](customizing.md#reusable-field-classes-makeqr-scan-field) |

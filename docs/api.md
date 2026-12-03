@@ -42,7 +42,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
-| `handleScan(string $code, string $source): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
+| `handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
 | `hardwareInput(HardwareInputScope\|Closure $scope = HardwareInputScope::Focus, Closure\|bool $enabled = true): static` | Focus: wedge scans reach this field only while it has focus (default). Page: the field also catches wedge scans when no scan field has focus. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `keepCameraOpen(Closure\|bool $condition = true): static` | Continuous mode: keep the camera running between scans. |
@@ -55,9 +55,9 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `normalizeUsing(Closure $normalizer): static` | Live-scan normalizer (runs on every Livewire state update, including camera and hardware scans). Shorthand for afterStateUpdated() so the live hook is discoverable next to the programmatic-only scanFormat(). |
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
-| `onRejected(?Closure $callback): static` | Callback run on a rejected server-checked scan (injects $code, $record, $source, $result). |
+| `onRejected(?Closure $callback): static` | Callback run on a rejected server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). |
 | `onScan(?Closure $callback): static` | Programmatic-only callback. Invoke via triggerOnScan() in custom flows — live scans dispatch the `qr-scanned` window event and update Livewire state directly instead. |
-| `onScanned(?Closure $callback): static` | Callback run on an accepted server-checked scan (injects $code, $record, $source, $result). |
+| `onScanned(?Closure $callback): static` | Callback run on an accepted server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). |
 | `pauseOnReject(Closure\|bool $condition = true): static` | Continuous mode: pause until the error is dismissed instead of scanning on. |
 | `pipe(ScanCheckStage\|string ...$stages): static` | Add custom checks that run after the rules, lookup and closures. |
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
@@ -91,7 +91,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `fallbackToAnyInput(Closure\|bool $condition = true): static` | Fill the first empty input in this listener's form when no registered field is free; false dispatches `qr-scan-unrouted` (config `hardware_scanner.fallback_to_any_input`). |
 | `fields(Closure\|array $fields): static` | Field names (dot paths allowed) the listener routes scans into. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
-| `handleGs1Scan(string $code): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
+| `handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
@@ -732,7 +732,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [])` | Dispatched when a server-checked scan passes its checks. |
+| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [], ?ScanReplayContext $replay = null)` | Dispatched when a server-checked scan passes its checks. |
 
 ### `ScanRejected`
 
@@ -740,7 +740,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [])` | Dispatched when a server-checked scan fails its checks. |
+| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [], ?ScanReplayContext $replay = null)` | Dispatched when a server-checked scan fails its checks. |
 
 ### `ScanSequenceCompleted`
 
@@ -863,6 +863,10 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `scan.cooldown_ms` | `1500` |
 | `scan.clear_on_reject` | `true` |
 | `scan.offline` | `'banner'` |
+| `scan.queue.ledger.store` | `null` |
+| `scan.queue.ledger.ttl_minutes` | `1440` |
+| `scan.queue.ledger.max_age_minutes` | `1440` |
+| `scan.queue.ledger.lock_seconds` | `10` |
 | `scan.continuous.display` | `'empty'` |
 | `scan.continuous.pause_on_reject` | `false` |
 | `scan.continuous.keep_camera_open` | `false` |

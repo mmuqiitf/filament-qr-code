@@ -35,6 +35,7 @@ class QrCodeDoctorCommand extends Command
         $failures += $this->checkConfig();
         $failures += $this->checkSecureContext();
         $failures += $this->checkCacheStore();
+        $failures += $this->checkScanLedger();
         $failures += $this->checkHardwareFallback();
         $failures += $this->checkImageRouteHardening();
         $failures += $this->checkImageRouteConfig();
@@ -246,6 +247,36 @@ class QrCodeDoctorCommand extends Command
 
             return 0;
         }
+    }
+
+    private function checkScanLedger(): int
+    {
+        $ttl = $this->intConfig('qr-code.scan.queue.ledger.ttl_minutes', 1440);
+        $maxAge = $this->intConfig('qr-code.scan.queue.ledger.max_age_minutes', 1440);
+        $ok = true;
+
+        if ($ttl < 1 || $maxAge < 1) {
+            $this->warn('  [WARN] qr-code.scan.queue.ledger.ttl_minutes and max_age_minutes must be at least 1.');
+            $ok = false;
+        } elseif ($maxAge > $ttl) {
+            $this->warn('  [WARN] qr-code.scan.queue.ledger.max_age_minutes is longer than ttl_minutes: a scan queued that long ago could be applied twice once its id is forgotten. Keep max_age_minutes at or below ttl_minutes.');
+            $ok = false;
+        }
+
+        $configured = config('qr-code.scan.queue.ledger.store');
+        $store = is_string($configured) && $configured !== '' ? $configured : $this->stringConfig('cache.default');
+        $driver = $this->stringConfig("cache.stores.{$store}.driver");
+
+        if (in_array($driver, ['array', 'null'], true)) {
+            $this->warn("  [WARN] The scan ledger uses the [{$store}] cache store ({$driver} driver), which forgets scan ids between requests: a scan sent again is applied twice. Set qr-code.scan.queue.ledger.store to a store every web worker shares.");
+            $ok = false;
+        }
+
+        if ($ok) {
+            $this->line("  [PASS] Scan ledger store [{$store}] persists scan ids ({$ttl} min).");
+        }
+
+        return 0;
     }
 
     private function stringConfig(string $key): string

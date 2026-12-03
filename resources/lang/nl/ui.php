@@ -63,6 +63,7 @@ return [
     'scanning_paused' => 'Scannen gepauzeerd.',
     'resume_scanning' => 'Scannen hervatten',
     'scan_failed' => 'De scan kon niet worden gecontroleerd. Probeer het opnieuw.',
+    'scan_replay_expired' => 'Deze scan werd te lang vastgehouden en is niet toegepast. Scan opnieuw.',
     'step_inactive' => 'Deze stap geldt nu niet.',
     'repeat_full' => 'Deze stap heeft al :count codes.',
     'duplicate_in_step' => '„:code” is in deze stap al gescand.',

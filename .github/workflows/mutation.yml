@@ -24,7 +24,7 @@ jobs:
           - shard: services
             filter: src/Services/,src/Enums/,src/Listeners/,src/Exceptions/
           - shard: support-engine
-            filter: src/Support/SequenceEngine.php,src/Support/StepEvaluator.php,src/Support/ScanStep.php,src/Support/SequenceScanResult.php,src/Support/ScanCheckPipeline.php,src/Support/Gs1ScanCheck.php
+            filter: src/Support/SequenceEngine.php,src/Support/StepEvaluator.php,src/Support/ScanStep.php,src/Support/SequenceScanResult.php,src/Support/ScanCheckPipeline.php,src/Support/Gs1ScanCheck.php,src/Support/CacheScanLedger.php,src/Support/ScanReplay.php,src/Support/ScanReplayAttempt.php,src/Support/ScanReplayContext.php,src/Support/ScanReplayGuard.php
           - shard: support-core
             filter: src/Support/BarcodeRenderSpec.php,src/Support/CodeNormalizer.php,src/Support/ConfigValue.php,src/Support/LogoPathGuard.php,src/Support/QrPayload.php,src/Support/QrRenderSpec.php,src/Support/QrZipArchive.php,src/Support/ScanCheckContext.php,src/Support/ScanMessages.php,src/Support/ScanOptions.php,src/Support/ScanRegion.php,src/Support/ScanResult.php
 

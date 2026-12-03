@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Scan ids: `handleScan()` and the station listener's `handleGs1Scan()` take optional `scanId` and `queuedAt` arguments. A scan id the server already processed is not applied twice: it returns the recorded outcome with `duplicate: true`, restores the field state, and skips `onScanned()`, `onRejected()`, the events and the audit log. A retry after a callback threw is processed for real.
+- `Contracts\ScanLedger` with a cache-backed default (`CacheScanLedger`, no migration), `ScanReplayContext` (the new `$replay` property on `ScanAccepted` and `ScanRejected`, and `scan_id` / `queued_at` / `replayed` in the `QrCodeScanned` context), the `ScanReplayDeduplicated` event, and `ScanReplay::once()` for exactly-once host side effects.
+- `qr-code.scan.queue.ledger.*` config, the `scan_replay_expired` message in every language, and `qr-code:doctor` checks for the ledger store and replay window.
+
 ## [1.3.3] - 2026-11-30
 
 ### Added
