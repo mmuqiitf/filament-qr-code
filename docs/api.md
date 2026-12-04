@@ -866,7 +866,7 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `scan.queue.ledger.store` | `null` |
 | `scan.queue.ledger.ttl_minutes` | `1440` |
 | `scan.queue.ledger.max_age_minutes` | `1440` |
-| `scan.queue.ledger.lock_seconds` | `10` |
+| `scan.queue.ledger.lock_seconds` | `120` |
 | `scan.continuous.display` | `'empty'` |
 | `scan.continuous.pause_on_reject` | `false` |
 | `scan.continuous.keep_camera_open` | `false` |

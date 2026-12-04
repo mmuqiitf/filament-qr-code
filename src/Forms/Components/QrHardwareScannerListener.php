@@ -18,6 +18,7 @@ use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Throwable;
@@ -124,10 +125,6 @@ class QrHardwareScannerListener extends Component
 
         $guard = app(ScanReplayGuard::class);
 
-        if ($guard->isStale($replay)) {
-            return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
-        }
-
         $livewire = $this->getLivewire();
         $scope = $guard->scope($livewire::class, (string) $this->getKey());
 
@@ -135,7 +132,15 @@ class QrHardwareScannerListener extends Component
         return $guard->run(
             $replay,
             $scope,
-            fn (): array => $this->checkGs1Burst($code, $replay),
+            function (ScanReplayAttempt $attempt) use ($code, $replay, $guard): array {
+                if ($guard->isStale($replay)) {
+                    $attempt->dontRemember();
+
+                    return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
+                }
+
+                return $this->checkGs1Burst($code, $replay);
+            },
             function (array $outcome) use ($replay, $livewire): void {
                 if (($outcome['passes'] ?? false) === true && is_string($outcome['code'] ?? null)) {
                     $check = $this->getGs1ScanCheck();

@@ -18,7 +18,7 @@ interface ScanLedger
     /**
      * Reserve $key for the caller while it processes the scan. Return false
      * when another request holds it. The reservation must expire on its own
-     * if the holder dies.
+     * if the holder dies, and it must remember which caller owns it.
      */
     public function claim(string $key): bool;
 
@@ -30,12 +30,16 @@ interface ScanLedger
     public function outcome(string $key): ?array;
 
     /**
-     * Record the outcome of a finished scan and drop the reservation.
+     * Record the outcome of a finished scan and drop this caller's reservation.
+     * Do not drop a reservation another caller acquired after this one expired.
      *
      * @param  array<string, mixed>  $outcome
      */
     public function complete(string $key, array $outcome): void;
 
-    /** Drop a reservation without recording an outcome, so the scan can be retried. */
+    /**
+     * Drop this caller's reservation without recording an outcome, so the scan
+     * can be retried. A caller that does not hold $key must leave it alone.
+     */
     public function release(string $key): void;
 }

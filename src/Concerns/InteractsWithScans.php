@@ -129,20 +129,21 @@ trait InteractsWithScans
     {
         $guard = app(ScanReplayGuard::class);
 
-        if ($guard->isStale($replay)) {
-            $result = ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_replay_expired'));
-            $this->rejectScan($result);
-
-            return $result->toClient();
-        }
-
         $context = $this->scanEventContext();
 
         /** @var array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool} */
         return $guard->run(
             $replay,
             $guard->scope($context['livewireClass'] ?? static::class, $context['statePath'] ?? $this->getName()),
-            fn (ScanReplayAttempt $attempt): array => $this->handleCheckedScan($code, $input, $attempt),
+            function (ScanReplayAttempt $attempt) use ($code, $input, $guard, $replay): array {
+                if ($guard->isStale($replay)) {
+                    $attempt->dontRemember();
+
+                    return ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_replay_expired'))->toClient();
+                }
+
+                return $this->handleCheckedScan($code, $input, $attempt);
+            },
             function (array $outcome) use ($input, $replay, $context): void {
                 $this->reapplyRecordedScan($outcome, $input);
 
@@ -198,10 +199,14 @@ trait InteractsWithScans
     private function reapplyRecordedScan(array $outcome, ScanInput $input): void
     {
         $message = $outcome['message'] ?? null;
+        $source = ScanInput::fromClient(is_string($outcome['source'] ?? null) ? $outcome['source'] : $input->value);
+        $code = is_string($outcome['code'] ?? null) ? $outcome['code'] : '';
+        $passes = ($outcome['passes'] ?? false) === true;
         $result = new ScanResult(
-            passes: ($outcome['passes'] ?? false) === true,
-            code: is_string($outcome['code'] ?? null) ? $outcome['code'] : '',
-            source: $input,
+            passes: $passes,
+            code: $code,
+            source: $source,
+            record: $passes ? $this->lookupRecordForReplay($code, $source) : null,
             message: is_string($message) ? $message : null,
         );
 
@@ -212,6 +217,20 @@ trait InteractsWithScans
         } finally {
             $this->isReplayingDuplicate = false;
         }
+    }
+
+    /** The record the lookup would attach, so a replayed acceptScan still sees it. A miss stays null. */
+    private function lookupRecordForReplay(string $code, ScanInput $source): mixed
+    {
+        if ($code === '') {
+            return null;
+        }
+
+        return $this->getScanCheckPipeline()->lookupRecord(
+            $code,
+            $source,
+            fn (Closure $closure, array $named = [], array $typed = []): mixed => $this->evaluate($closure, $named, $typed),
+        );
     }
 
     protected function acceptScan(ScanResult $result): void

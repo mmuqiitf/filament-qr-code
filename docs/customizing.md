@@ -133,9 +133,9 @@ A scan the browser sends twice must not be applied twice: a response can be lost
 $field->handleScan(code: 'SKU-1', source: 'hardware', scanId: (string) Str::uuid());
 ```
 
-Send the same id again and the server skips `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log, writes the recorded result to the field again (state, GS1 fill, `afterStateUpdated()`) so the browser converges, and returns the recorded payload with `duplicate: true` plus a `ScanReplayDeduplicated` event. Keep `afterStateUpdated()` free of external side effects and put them in `onScanned()`. If a callback throws, the id is not remembered and a retry is processed. `in_flight: true` means another request is still processing the id.
+Send the same id again and the server skips `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log, writes the recorded result to the field again (state, GS1 fill, `afterStateUpdated()`, and the looked-up record on `acceptScan()`) so the browser converges, and returns the recorded payload with `duplicate: true` plus a `ScanReplayDeduplicated` event. The replay uses the source from the first request, not the retry. Keep `afterStateUpdated()` free of external side effects and put them in `onScanned()`. If a callback throws, the id is not remembered and a retry is processed. `in_flight: true` means another request is still processing the id.
 
-Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user and the component, and ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share, or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this.
+Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message and does not change the field, unless that scan id was already processed: a later retry is still a duplicate, even after the window. The window is the time the browser claims; omitting `queuedAt` skips it. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user (guard and model) or, for a guest, the session, plus the component. A request with neither does not share a ledger with other anonymous requests. Ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share (`null` uses the default store), or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this.
 
 For side effects the funnels do not cover, wrap them in `ScanReplay::once()`. It takes the id from the `$scanId` or `$replay` argument that `onScanned()` and `onRejected()` can ask for:
 
@@ -149,7 +149,7 @@ QrScanner::make('sku')
     });
 ```
 
-It returns `true` when the callback ran and `false` when that id was already seen for that `scope`. A `null` id always runs.
+It returns `true` when the callback ran and `false` when that id was already finished for that `scope`. If another request still holds the id, it throws `ScanReplayInFlightException` so you can retry: `false` does not mean the callback is still running. A `null` id always runs.
 
 ## Step closures get `$get`, `$values` and `$step`
 

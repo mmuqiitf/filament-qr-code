@@ -6,8 +6,11 @@ namespace Mmuqiitf\FilamentQrCode\Support;
 
 use Closure;
 use Filament\Facades\Filament;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Mmuqiitf\FilamentQrCode\Contracts\ScanLedger;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Throwable;
 
 /**
@@ -97,7 +100,12 @@ final class ScanReplayGuard
         return $payload;
     }
 
-    /** Run $callback unless this scan id was already seen in $scope; true when it ran. A missing or malformed id always runs. */
+    /**
+     * Run $callback unless this scan id was already finished in $scope.
+     * True when it ran. A missing or malformed id always runs.
+     *
+     * @throws ScanReplayInFlightException when another request still holds the id
+     */
     public function once(?string $scanId, Closure $callback, string $scope): bool
     {
         $replay = ScanReplayContext::fromClient($scanId);
@@ -109,8 +117,27 @@ final class ScanReplayGuard
         }
 
         $key = $this->key($this->scope('host', $scope), $replay->scanId);
+        $outcome = $this->ledger->outcome($key);
 
-        if ($this->ledger->outcome($key) !== null || ! $this->ledger->claim($key)) {
+        if ($outcome !== null) {
+            return false;
+        }
+
+        if (! $this->ledger->claim($key)) {
+            $outcome = $this->ledger->outcome($key);
+
+            if ($outcome !== null) {
+                return false;
+            }
+
+            throw new ScanReplayInFlightException($replay->scanId);
+        }
+
+        $outcome = $this->ledger->outcome($key);
+
+        if ($outcome !== null) {
+            $this->ledger->release($key);
+
             return false;
         }
 
@@ -129,22 +156,58 @@ final class ScanReplayGuard
 
     private function principal(): string
     {
-        try {
-            $id = auth()->id();
+        $user = $this->authenticatedUser();
+        $identifier = $user?->getAuthIdentifier();
 
-            if ($id === null && class_exists(Filament::class)) {
-                $id = Filament::auth()->id();
-            }
-        } catch (Throwable) {
-            $id = null;
-        }
-
-        if ($id !== null) {
-            return 'user:'.$id;
+        if ($user instanceof Authenticatable && (is_int($identifier) || (is_string($identifier) && $identifier !== ''))) {
+            return 'user:'.$this->guardName().':'.$user::class.':'.$identifier;
         }
 
         $request = request();
 
-        return $request->hasSession() ? 'session:'.$request->session()->getId() : 'guest';
+        if ($request->hasSession()) {
+            return 'session:'.$request->session()->getId();
+        }
+
+        $nonce = $request->attributes->get('filament-qr-code.anonymous-principal');
+
+        if (! is_string($nonce) || $nonce === '') {
+            $nonce = (string) Str::uuid();
+            $request->attributes->set('filament-qr-code.anonymous-principal', $nonce);
+        }
+
+        return 'anonymous:'.$nonce;
+    }
+
+    private function authenticatedUser(): ?Authenticatable
+    {
+        try {
+            $user = auth()->user();
+
+            if (! $user instanceof Authenticatable && class_exists(Filament::class)) {
+                $user = Filament::auth()->user();
+            }
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $user instanceof Authenticatable ? $user : null;
+    }
+
+    private function guardName(): string
+    {
+        try {
+            if (auth()->user() !== null) {
+                return auth()->getDefaultDriver();
+            }
+
+            if (class_exists(Filament::class)) {
+                return Filament::getCurrentPanel()?->getAuthGuard() ?? auth()->getDefaultDriver();
+            }
+        } catch (Throwable) {
+            return 'unknown';
+        }
+
+        return auth()->getDefaultDriver();
     }
 }
