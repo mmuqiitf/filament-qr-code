@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { qrFeedback } from './audio-feedback.js';
 import qrScannerComponent from './qr-scanner.js';
 import { clearDocument, mountSkuField } from './alpine-test-harness.js';
+import { resolveStorage } from './offline-queue.js';
 
 const seen = [];
+const mounted = [];
 
 function capture(name) {
     const events = [];
@@ -20,7 +23,7 @@ function setOnline(online) {
 }
 
 function mountQueued({ respond, offlineQueue = {}, ...options } = {}) {
-    return mountSkuField(qrScannerComponent({
+    const result = mountSkuField(qrScannerComponent({
         statePath: 'data.sku',
         sound: false,
         vibrate: false,
@@ -33,6 +36,10 @@ function mountQueued({ respond, offlineQueue = {}, ...options } = {}) {
         offlineQueue: { key: 'k1', maxItems: 200, ttlMinutes: 720, lockSeconds: 120, storage: 'memory', fullMessage: 'Queue full.', ...offlineQueue },
         ...options,
     }), { respond });
+
+    mounted.push(result.scanner);
+
+    return result;
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -40,6 +47,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => setOnline(true));
 
 afterEach(() => {
+    mounted.splice(0).forEach((scanner) => scanner.destroy());
+    const memory = resolveStorage('memory');
+    for (let index = memory.length - 1; index >= 0; index--) memory.removeItem(memory.key(index));
     clearDocument();
     seen.splice(0).forEach(([name, listener]) => window.removeEventListener(name, listener));
     setOnline(true);
@@ -124,5 +134,208 @@ describe('qrScanner offline queue', () => {
 
         expect(scanner.offlineQueue).toBeNull();
         expect(wire.methodCalls).toEqual([['form.sku', 'handleScan', { code: 'D-1', source: 'manual' }]]);
+    });
+});
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function rejectedBy(message) {
+    return (key, method, { code }) => Promise.resolve({ passes: false, code, source: 'manual', message, record_key: null });
+}
+
+describe('qrScanner offline queue: what the operator sees', () => {
+    it('lists a held scan the server refused, without a beep, a pause or touching the field, and announces the outcome once', async () => {
+        const tones = vi.spyOn(qrFeedback, 'playTones').mockImplementation(() => {});
+        const { scanner } = mountQueued({
+            respond: rejectedBy('Out of stock'),
+            pauseOnReject: true,
+            errorFeedback: { sound: true, vibrate: [], flash: false },
+        });
+        const rejected = capture('qr-scan-rejected');
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('R-1', 'manual');
+        scanner.value = 'typed later';
+        setOnline(true);
+        await pause(600);
+
+        expect(scanner.failedScans).toEqual([expect.objectContaining({ code: 'R-1', text: 'Out of stock' })]);
+        expect(scanner.queuedCount).toBe(0);
+        expect(scanner.isPaused).toBe(false);
+        expect(scanner.value).toBe('typed later');
+        expect(scanner.rejectionReasons).toEqual([]);
+        expect(rejected).toEqual([expect.objectContaining({ value: 'R-1', replayed: true })]);
+        expect(tones).not.toHaveBeenCalled();
+        expect(scanner.announcement).toBe('Scans not applied: 1');
+        tones.mockRestore();
+    });
+
+    it('retries a failed scan as a new scan, and discards one on request', async () => {
+        let reply = rejectedBy('Out of stock');
+        const { scanner, wire } = mountQueued({ respond: (...args) => reply(...args) });
+        const dropped = capture('qr-scan-queue-dropped');
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('F-1', 'manual');
+        await scanner.handleScanResult('F-2', 'manual');
+        setOnline(true);
+        await settle();
+        await settle();
+        expect(scanner.failedScans.map((entry) => entry.code)).toEqual(['F-1', 'F-2']);
+
+        const [first, second] = scanner.failedScans;
+        reply = (key, method, { code }) => Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null });
+        scanner.retryFailed(first.id);
+        await settle();
+        await settle();
+
+        const retried = wire.methodCalls.filter(([, , args]) => args.code === 'F-1');
+        expect(retried).toHaveLength(2);
+        expect(retried[1][2].scanId).not.toBe(first.id);
+        expect(scanner.failedScans.map((entry) => entry.code)).toEqual(['F-2']);
+
+        scanner.discardFailed(second.id);
+
+        expect(scanner.failedScans).toEqual([]);
+        expect(dropped).toEqual([expect.objectContaining({ value: 'F-2', reason: 'discarded' })]);
+    });
+
+    it('walks through offline, sending and sent', async () => {
+        const open = [];
+        const { scanner } = mountQueued({
+            respond: (key, method, { code }) => new Promise((resolve) => open.push(() => resolve({ passes: true, code, source: 'manual', message: null, record_key: null }))),
+        });
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('P-1', 'manual');
+        await scanner.handleScanResult('P-2', 'manual');
+
+        expect(scanner.queueView()).toBe('offline');
+        expect(scanner.queueHeadline()).toBe('Offline. Scans are saved and sent later.');
+        expect(scanner.queueBadge()).toBe('2');
+
+        setOnline(true);
+        await settle();
+
+        expect(scanner.queueView()).toBe('syncing');
+        expect(scanner.queueHeadline()).toBe('Sending 1 of 2');
+        expect(scanner.queueBadge()).toBe('');
+
+        open.shift()();
+        await settle();
+
+        expect(scanner.queueHeadline()).toBe('Sending 2 of 2');
+
+        open.shift()();
+        await settle();
+        await settle();
+
+        expect(scanner.queueView()).toBe('synced');
+        expect(scanner.queueHeadline()).toBe('All sent');
+        expect(scanner.queueBadge()).toBe('2');
+    });
+
+    it('says plainly when a single field holds a scan, and leaves its value alone', async () => {
+        const { scanner } = mountQueued({ mode: 'single', respond: () => new Promise(() => {}) });
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('ONE-1', 'camera');
+
+        expect(scanner.queueHeadline()).toBe('Held, will send automatically');
+        expect(scanner.queueTone()).toBe('gray');
+        expect(scanner.queueBadge()).toBe('');
+        expect(scanner.value).not.toBe('ONE-1');
+    });
+
+    it('pauses with a prompt when the session expired, and Retry sends the scans again', async () => {
+        let expired = true;
+        const { scanner, wire } = mountQueued({
+            respond: (key, method, { code }) => (expired
+                ? Promise.reject({ status: 419 })
+                : Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null })),
+        });
+        const paused = capture('qr-scan-queue-paused');
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('S-1', 'manual');
+        setOnline(true);
+        await settle();
+        await settle();
+
+        expect(scanner.queueView()).toBe('paused');
+        expect(scanner.queueHeadline()).toContain('Session expired');
+        expect(paused).toEqual([expect.objectContaining({ reason: 'session_expired', queued: 1 })]);
+
+        expired = false;
+        scanner.resumeQueue();
+        await settle();
+        await settle();
+
+        expect(scanner.queuedCount).toBe(0);
+        expect(wire.methodCalls.at(-1)[2].scanId).toBe(wire.methodCalls[0][2].scanId);
+    });
+});
+
+describe('qrScanner offline queue: submit guard', () => {
+    function withForm(scanner) {
+        const form = document.createElement('form');
+        const root = scanner.fieldElement();
+        root.parentNode.insertBefore(form, root);
+        form.appendChild(root);
+        const submitted = vi.fn((event) => event.preventDefault());
+        form.addEventListener('submit', submitted);
+
+        return { submit: () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })), submitted };
+    }
+
+    it('blocks a submit while scans are held, says why, and lets it through once they are sent', async () => {
+        const { scanner } = mountQueued({ respond: (key, method, { code }) => Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }) });
+        const { submit, submitted } = withForm(scanner);
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('G-1', 'manual');
+        submit();
+
+        expect(submitted).not.toHaveBeenCalled();
+        expect(scanner.submitNotice).toBe('Scans are still waiting to be sent (1). Wait until they are sent, then save.');
+
+        setOnline(true);
+        await settle();
+        await settle();
+        submit();
+
+        expect(scanner.submitNotice).toBe('');
+        expect(submitted).toHaveBeenCalledTimes(1);
+    });
+
+    it('only asks in warn mode, and not at all when off', async () => {
+        window.confirm = vi.fn(() => true);
+        const warn = mountQueued({ respond: () => new Promise(() => {}), offlineQueue: { submitGuard: 'warn' } });
+        const guarded = withForm(warn.scanner);
+        await settle();
+
+        setOnline(false);
+        await warn.scanner.handleScanResult('W-1', 'manual');
+        guarded.submit();
+
+        expect(window.confirm).toHaveBeenCalledWith('Scans are still waiting to be sent (1). Saving now leaves them out. Save anyway?');
+        expect(guarded.submitted).toHaveBeenCalledTimes(1);
+
+        clearDocument();
+        window.confirm = vi.fn();
+        const off = mountQueued({ respond: () => new Promise(() => {}), offlineQueue: { submitGuard: 'off', key: 'k2' } });
+        const free = withForm(off.scanner);
+        await settle();
+        await off.scanner.handleScanResult('O-1', 'manual');
+        free.submit();
+
+        expect(window.confirm).not.toHaveBeenCalled();
+        expect(free.submitted).toHaveBeenCalledTimes(1);
     });
 });

@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
+use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
 use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
 use Mmuqiitf\FilamentQrCode\Support\OfflineQueueOptions;
@@ -49,6 +50,8 @@ trait HasCameraScanning
     protected ?int $offlineQueueMaxItems = null;
 
     protected ?int $offlineQueueTtlMinutes = null;
+
+    protected QueueSubmitGuard|Closure|null $queueSubmitGuard = null;
 
     /**
      * @var array<int, BarcodeFormat|string>|Closure
@@ -332,13 +335,30 @@ trait HasCameraScanning
     /**
      * Queue while offline (queueWhenOffline()) with this surface's own limits:
      * at most $maxItems waiting scans (a full queue rejects the new scan) and
-     * scans dropped after $ttlMinutes. Null uses `qr-code.scan.queue.*`.
+     * scans dropped after $ttlMinutes, and $submitGuard for a form submitted
+     * while scans are still held. Null uses `qr-code.scan.queue.*`.
      */
-    public function offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null): static
+    public function offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null, QueueSubmitGuard|Closure|null $submitGuard = null): static
     {
         $this->queueWhenOffline = true;
         $this->offlineQueueMaxItems = $maxItems;
         $this->offlineQueueTtlMinutes = $ttlMinutes;
+
+        if ($submitGuard !== null) {
+            $this->queueSubmitGuard = $submitGuard;
+        }
+
+        return $this;
+    }
+
+    /**
+     * What a form submit does while this surface still holds queued scans:
+     * Block (default), Warn (confirm first) or Off. Config:
+     * `qr-code.scan.queue.submit_guard`.
+     */
+    public function queueSubmitGuard(QueueSubmitGuard|Closure|null $guard): static
+    {
+        $this->queueSubmitGuard = $guard;
 
         return $this;
     }
@@ -381,12 +401,19 @@ trait HasCameraScanning
         return $mode;
     }
 
-    /** @return array{maxItems: int, ttlMinutes: int, lockSeconds: int, storage: string, key: ?string, fullMessage: string} */
+    /** @return array{maxItems: int, ttlMinutes: int, lockSeconds: int, storage: string, submitGuard: string, key: ?string, fullMessage: string} */
     protected function getOfflineQueuePayload(): array
     {
         [$livewireClass, $slot] = $this->getOfflineQueueScope() ?? [null, null];
+        $guard = $this->evaluate($this->queueSubmitGuard);
 
-        return OfflineQueueOptions::payload($this->offlineQueueMaxItems, $this->offlineQueueTtlMinutes, $livewireClass, $slot);
+        return OfflineQueueOptions::payload(
+            $this->offlineQueueMaxItems,
+            $this->offlineQueueTtlMinutes,
+            $livewireClass,
+            $slot,
+            $guard instanceof QueueSubmitGuard ? $guard : null,
+        );
     }
 
     /**
@@ -414,6 +441,7 @@ trait HasCameraScanning
 
         if ($payload['offline'] === OfflineMode::Queue->value) {
             $payload['offlineQueue'] = $this->getOfflineQueuePayload();
+            $payload = [...$payload, ...ScanMessages::forQueue()];
         }
 
         $scanRegion = $this->getScanRegion();

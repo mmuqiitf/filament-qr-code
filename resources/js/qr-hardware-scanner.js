@@ -4,6 +4,8 @@ import { readWireModelPath, findFieldInput } from './field-locator.js';
 import { inputRouter } from './input-router.js';
 import { requestScanCheck } from './scan-pipeline.js';
 import { createScanQueue } from './scanner-offline-queue.js';
+import { announcerMixin } from './announcer.js';
+import { offlineQueueUiMixin } from './queue-ui.js';
 
 const GLOBAL_LISTENER_KEY = '__filamentQrCodeGlobalHardwareListeners';
 
@@ -230,6 +232,7 @@ export function qrHardwareScannerListenerComponent({
     scanFailedMessage = null,
     offline = 'off',
     offlineQueue = null,
+    ...messageOptions
 } = {}) {
     // Filament text inputs plus numeric / textarea fallbacks for cashier forms.
     const SCANNABLE_SELECTOR = 'input[type="text"], input[type="search"], input[type="number"], textarea';
@@ -238,36 +241,35 @@ export function qrHardwareScannerListenerComponent({
     const checksGs1 = Boolean(gs1 && componentKey);
 
     return {
+        ...announcerMixin(),
+        ...offlineQueueUiMixin(),
         registeredFields: fields,
         unregisterTarget: null,
         rejectionMessage: '',
-        scanQueue: null,
-        queuedCount: 0,
 
         init() {
             trackGlobalListener(1);
 
             // GS1 bursts queue while the server cannot be reached (queueWhenOffline()).
             if (checksGs1 && offline === 'queue' && this.$wire) {
-                this.scanQueue = createScanQueue({
+                const queue = createScanQueue({
                     options: { offlineQueue },
                     wire: this.$wire,
                     componentKey,
                     scanFailedMessage,
                     method: 'handleGs1Scan',
                     single: () => false,
-                    onChange: (size) => {
-                        this.queuedCount = size;
-                    },
+                    ...this.queueHandlers(),
                     onSettled: (entry, result) => {
                         if (!result.expired) {
-                            this.applyGs1Result(result.passes ? result : { ...result, message: result.message ?? scanFailedMessage }, entry.code, { replayed: true });
+                            this.applyGs1Result(result, entry.code, { replayed: true });
                         }
+
+                        this.queueSettled(entry, result);
                     },
-                    onPaused: (reason) => window.dispatchEvent(new CustomEvent('qr-scan-queue-paused', { detail: { field: null, reason, queued: this.queuedCount } })),
                 });
-                this.kickScanQueue = () => this.scanQueue?.kick({ force: true });
-                window.addEventListener('online', this.kickScanQueue);
+
+                if (queue) this.attachQueue(queue);
             }
 
             this.unregisterTarget = inputRouter().register({
@@ -291,9 +293,7 @@ export function qrHardwareScannerListenerComponent({
 
         destroy() {
             trackGlobalListener(-1);
-            if (this.kickScanQueue) window.removeEventListener('online', this.kickScanQueue);
-            this.scanQueue?.stop();
-            this.scanQueue = null;
+            this.detachQueue();
             this.unregisterTarget?.();
             this.unregisterTarget = null;
         },
@@ -309,7 +309,7 @@ export function qrHardwareScannerListenerComponent({
         },
 
         async handleGs1Scan(scannedValue) {
-            if (this.scanQueue) {
+            if (this.offlineQueue) {
                 return this.handleQueuedGs1Scan(scannedValue);
             }
 
@@ -343,21 +343,33 @@ export function qrHardwareScannerListenerComponent({
             return result;
         },
 
-        async handleQueuedGs1Scan(scannedValue) {
-            const queue = this.scanQueue;
-            const queueIt = (scan, failed = false) => {
-                const added = queue.add(scan);
+        // What the shared queue UI (queue-ui.js) needs from the listener.
+        queueMessageSource() {
+            return { scanFailedMessage, ...messageOptions };
+        },
 
-                if (!added.ok) {
+        queueFieldName() {
+            return null;
+        },
+
+        queueSingle() {
+            return false;
+        },
+
+        queueFeedbackSettings() {
+            return { sound, vibrate, beepFrequency, beepDurationMs };
+        },
+
+        async handleQueuedGs1Scan(scannedValue) {
+            const queue = this.offlineQueue;
+            const queueIt = (scan, failed = false) => {
+                const held = this.holdForQueue(scan, { failed });
+
+                if (!held.ok) {
                     return this.applyGs1Result({ passes: false, code: scannedValue, message: queue.fullMessage }, scannedValue);
                 }
 
-                window.dispatchEvent(new CustomEvent('qr-scan-queued', {
-                    detail: { value: scannedValue, field: null, source: 'hardware', scanId: added.entry.id, queued: this.queuedCount },
-                }));
-                failed ? queue.backoff(1) : queue.kick();
-
-                return { passes: false, queued: true, code: scannedValue, scanId: added.entry.id };
+                return { passes: false, queued: true, code: scannedValue, scanId: held.entry.id };
             };
 
             if (navigator.onLine === false || queue.size() > 0) {
@@ -382,7 +394,8 @@ export function qrHardwareScannerListenerComponent({
 
             if (result.passes !== true) {
                 const message = result.message ?? scanFailedMessage;
-                this.rejectionMessage = message ?? '';
+                // A held scan the server refused is on the failed list instead.
+                if (!replayed) this.rejectionMessage = message ?? '';
                 window.dispatchEvent(new CustomEvent('qr-scan-rejected', {
                     detail: { value: scannedValue, field: null, source: 'hardware', message, ...extra },
                 }));

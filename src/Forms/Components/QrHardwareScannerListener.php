@@ -312,6 +312,7 @@ class QrHardwareScannerListener extends Component
 
             $payload['offline'] = 'queue';
             $payload['offlineQueue'] = OfflineQueueOptions::payload(null, null, $livewireClass, (string) $key);
+            $payload = [...$payload, ...ScanMessages::forQueue()];
         }
 
         return $payload;

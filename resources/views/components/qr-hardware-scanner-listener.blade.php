@@ -20,4 +20,9 @@
             class="fi-qr-listener-status text-sm text-danger-600 dark:text-danger-400"
         ></p>
     @endif
+
+    @if (($scanPayload['offline'] ?? null) === 'queue')
+        @include('filament-qr-code::components.offline-queue-status')
+        @include('filament-qr-code::components.announcer')
+    @endif
 </div>

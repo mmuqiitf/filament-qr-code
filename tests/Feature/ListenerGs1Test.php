@@ -19,12 +19,15 @@ class ListenerGs1TestComponent extends Component implements HasForms
 {
     use InteractsWithTestForm;
 
+    public bool $queued = false;
+
     public function form(Schema $form): Schema
     {
         return $form
             ->schema([
                 QrHardwareScannerListener::make()
-                    ->gs1(fill: ['01' => 'gtin', '17' => 'expires_at', '10' => 'batch', '3922' => 'price'], require: ['01', '17']),
+                    ->gs1(fill: ['01' => 'gtin', '17' => 'expires_at', '10' => 'batch', '3922' => 'price'], require: ['01', '17'])
+                    ->queueWhenOffline($this->queued),
                 TextInput::make('gtin'),
                 DatePicker::make('expires_at'),
                 TextInput::make('batch'),
@@ -99,6 +102,27 @@ it('sends the gs1 flag and a component key to the browser', function (): void {
     expect($listener->getComponentScanPayload())
         ->toMatchArray(['gs1' => true, 'componentKey' => $test->instance()->listenerKey()])
         ->and(QrHardwareScannerListener::make()->getComponentScanPayload()['gs1'])->toBeFalse();
+});
+
+it('sends the queue options and messages to the browser only when the listener queues', function (): void {
+    $payload = function (bool $queued): array {
+        $test = Livewire::test(ListenerGs1TestComponent::class)->set('queued', $queued);
+
+        return $test->instance()->form->getComponent(fn ($component): bool => $component instanceof QrHardwareScannerListener)->getComponentScanPayload();
+    };
+
+    expect($payload(true))->toMatchArray(['offline' => 'queue'])
+        ->toHaveKeys(['offlineQueue', 'queueSyncedMessage'])
+        ->and($payload(true)['offlineQueue'])->toMatchArray(['maxItems' => 200, 'submitGuard' => 'block'])
+        ->and($payload(false))->not->toHaveKey('offlineQueue');
+});
+
+it('renders the queue status and its live region only when the listener queues', function (): void {
+    Livewire::test(ListenerGs1TestComponent::class)->assertDontSeeHtml('data-qr-part="queue.failed"');
+
+    Livewire::test(ListenerGs1TestComponent::class)->set('queued', true)
+        ->assertSeeHtml('data-qr-part="queue.failed"')
+        ->assertSeeHtml('data-qr-part="announcer"');
 });
 
 it('refuses a GS1 scan when gs1() is off', function (): void {
