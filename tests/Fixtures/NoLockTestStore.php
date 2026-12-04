@@ -51,6 +51,12 @@ final class NoLockTestStore implements Store
         return $this->put($key, $value, 0);
     }
 
+    /** Laravel 13 added touch() to the Store contract. */
+    public function touch($key, $seconds): bool
+    {
+        return $this->get($key) !== null;
+    }
+
     public function forget($key): bool
     {
         unset($this->items[$key]);
