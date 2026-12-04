@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
+use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
@@ -63,3 +64,25 @@ it('blocks instead of queueing on surfaces that cannot queue yet', function (obj
     'collector' => fn () => QrCollector::make('codes'),
     'sequence' => fn () => QrScanSequence::make(['po']),
 ]);
+
+it('guards form submits while scans are held: block by default, configurable per field and in config', function (): void {
+    $guard = fn ($field): string => $field->getScanPayload()['offlineQueue']['submitGuard'];
+
+    expect($guard(QrScanner::make('sku')->queueWhenOffline()))->toBe('block')
+        ->and($guard(QrScanner::make('sku')->offlineQueue(submitGuard: QueueSubmitGuard::Warn)))->toBe('warn')
+        ->and($guard(QrScanner::make('sku')->queueWhenOffline()->queueSubmitGuard(QueueSubmitGuard::Off)))->toBe('off');
+
+    config(['qr-code.scan.queue.submit_guard' => 'warn']);
+    expect($guard(QrScanner::make('sku')->queueWhenOffline()))->toBe('warn');
+
+    config(['qr-code.scan.queue.submit_guard' => 'nonsense']);
+    expect($guard(QrScanner::make('sku')->queueWhenOffline()))->toBe('block');
+});
+
+it('sends the translated queue messages only when a surface queues', function (): void {
+    $queued = QrScanner::make('sku')->queueWhenOffline()->getScanPayload();
+
+    expect($queued['queueSubmitBlockedMessage'])->toBe(__('filament-qr-code::ui.queue_submit_blocked'))
+        ->and($queued['queueRetryAria'])->toBe(__('filament-qr-code::ui.queue_retry_aria'))
+        ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('queueSubmitBlockedMessage');
+});

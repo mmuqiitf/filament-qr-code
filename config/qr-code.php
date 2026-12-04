@@ -119,6 +119,9 @@ return [
             'max_items' => 200,
             'ttl_minutes' => 720,
             'storage' => 'local',
+            // A form submitted while scans are still held: 'block' stops it and says
+            // why, 'warn' asks to confirm, 'off' submits. Per field: queueSubmitGuard().
+            'submit_guard' => 'block',
             'ledger' => [
                 'store' => null,
                 'ttl_minutes' => 1440,

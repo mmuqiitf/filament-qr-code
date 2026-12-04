@@ -1,0 +1,355 @@
+import { qrFeedback } from './audio-feedback.js';
+import { formatMessage } from './announcer.js';
+import { messagesFrom } from './messages.js';
+import { newScanId } from './offline-queue.js';
+import { emitScanFeedback } from './qr-camera-core.js';
+import { registerSubmitGuard } from './submit-guard.js';
+
+const SYNCED_NOTICE_MS = 5000;
+const HELD_PREVIEW = 5;
+
+/**
+ * State and actions behind the offline-queue status partial
+ * (components/offline-queue-status): held scans, replay progress, the failed
+ * list with Retry and Discard, the paused prompt and the submit guard. Spread
+ * into a component that owns `offlineQueue` (scanner-offline-queue.js) and
+ * provides `queueMessageSource()`, `queueFieldName()`, `queueSingle()` and
+ * `queueFeedbackSettings()`.
+ */
+export function offlineQueueUiMixin() {
+    return {
+        offlineQueue: null,
+        queuedCount: 0,
+        heldScans: [],
+        failedScans: [],
+        queuePaused: null,
+        queueSyncing: false,
+        queueDone: 0,
+        queueApplied: 0,
+        queueFailedRun: 0,
+        queueSynced: 0,
+        queueOnline: true,
+        submitNotice: '',
+        queueTimer: null,
+        stopQueueUi: null,
+
+        queueText(name, replacements = {}) {
+            return formatMessage(messagesFrom(this.queueMessageSource())[name], replacements);
+        },
+
+        queueAnnounce(message) {
+            if (this.queueMessageSource()?.announcements === false) return;
+
+            this.announce?.(message);
+        },
+
+        /** Take over a ready queue (scanner-offline-queue.js): bind page events and the submit guard. */
+        attachQueue(queue) {
+            this.offlineQueue = queue;
+            this.queueOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+
+            const onOnline = () => {
+                this.queueOnline = true;
+                this.resumeQueue();
+            };
+            const onOffline = () => {
+                this.queueOnline = false;
+            };
+            const onVisible = () => {
+                if (document.visibilityState === 'visible') this.resumeQueue();
+            };
+            const onStorage = () => this.refreshQueueView();
+            const onLeave = (event) => {
+                if (queue.volatile && queue.size() > 0) {
+                    event.preventDefault();
+                    event.returnValue = '';
+                }
+            };
+
+            window.addEventListener('online', onOnline);
+            window.addEventListener('offline', onOffline);
+            window.addEventListener('storage', onStorage);
+            window.addEventListener('beforeunload', onLeave);
+            document.addEventListener('visibilitychange', onVisible);
+
+            const stopGuard = registerSubmitGuard({
+                element: this.$root ?? this.$el,
+                pending: () => queue.size(),
+                mode: queue.submitGuard,
+                message: (count) => this.queueText(queue.submitGuard === 'warn' ? 'queueSubmitWarnMessage' : 'queueSubmitBlockedMessage', { count }),
+                onBlocked: (message) => {
+                    this.submitNotice = message;
+                    this.queueAnnounce(message);
+                },
+            });
+
+            this.stopQueueUi = () => {
+                window.removeEventListener('online', onOnline);
+                window.removeEventListener('offline', onOffline);
+                window.removeEventListener('storage', onStorage);
+                window.removeEventListener('beforeunload', onLeave);
+                document.removeEventListener('visibilitychange', onVisible);
+                stopGuard();
+                clearTimeout(this.queueTimer);
+            };
+
+            this.refreshQueueView();
+        },
+
+        detachQueue() {
+            this.stopQueueUi?.();
+            this.stopQueueUi = null;
+            this.offlineQueue?.stop();
+            this.offlineQueue = null;
+            this.refreshQueueView();
+        },
+
+        /** Handlers for createScanQueue(). */
+        queueHandlers() {
+            return {
+                onChange: () => this.refreshQueueView(),
+                onSending: () => {
+                    this.queueSyncing = true;
+                },
+                onIdle: () => this.queueIdle(),
+                onPaused: (reason) => this.queuePausedBy(reason),
+            };
+        },
+
+        refreshQueueView() {
+            const queue = this.offlineQueue?.queue;
+
+            this.heldScans = (queue?.pending() ?? []).map(({ id, code, source, attempts }) => ({ id, code, source, attempts: attempts ?? 0 }));
+            this.queuedCount = this.heldScans.length;
+            this.failedScans = (queue?.failed() ?? []).map((entry) => ({
+                id: entry.id,
+                code: entry.code,
+                source: entry.source,
+                text: this.failureText(entry),
+            }));
+
+            if (this.queuedCount === 0) {
+                this.submitNotice = '';
+                this.queuePaused = null;
+            }
+        },
+
+        failureText(entry) {
+            if (entry.failure?.reason === 'expired') return this.queueText('queueExpiredMessage');
+
+            return entry.failure?.message || this.queueText('scanFailedMessage');
+        },
+
+        /** Hold a scan: pending, not applied. Returns what the queue answered. */
+        holdForQueue(scan, { failed = false } = {}) {
+            const added = this.offlineQueue.add(scan);
+
+            if (!added.ok) return added;
+
+            if (failed) this.offlineQueue.queue.update(added.entry.id, { attempts: 1 });
+
+            this.queuePaused = null;
+            clearTimeout(this.queueTimer);
+            this.queueSynced = 0;
+            this.refreshQueueView();
+
+            const field = this.queueFieldName();
+
+            added.superseded.forEach((entry) => window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                detail: { value: entry.code, field, source: entry.source, scanId: entry.id, reason: 'superseded' },
+            })));
+
+            window.dispatchEvent(new CustomEvent('qr-scan-queued', {
+                detail: { value: scan.code, field, source: scan.source, scanId: added.entry.id, queued: this.queuedCount, mode: this.options?.mode },
+            }));
+
+            this.queueHeldFeedback();
+            this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: scan.code }));
+
+            // A scan that just failed waits out the first backoff; others go now if they can.
+            if (failed) {
+                this.offlineQueue.backoff(1);
+            } else {
+                this.offlineQueue.kick();
+            }
+
+            return added;
+        },
+
+        /** A softer, lower tone than success and error: the scan is held, not applied. */
+        queueHeldFeedback() {
+            const { sound = true, vibrate = true, beepFrequency = 880, beepDurationMs = 80 } = this.queueFeedbackSettings();
+
+            emitScanFeedback(qrFeedback, {
+                sound,
+                vibrate,
+                beepFrequency: Math.max(100, Math.round(beepFrequency * 0.6)),
+                beepDurationMs: beepDurationMs * 2,
+                vibrateDurationMs: 40,
+            });
+        },
+
+        /** The queue answered a held scan. Host code applies the result to its field first. */
+        queueSettled(entry, result) {
+            this.refreshQueueView();
+
+            if (result.expired) {
+                this.queueFailedRun++;
+                window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                    detail: { value: entry.code, field: this.queueFieldName(), source: entry.source, scanId: entry.id, reason: 'expired' },
+                }));
+
+                return;
+            }
+
+            this.queueDone++;
+            result.passes ? this.queueApplied++ : this.queueFailedRun++;
+        },
+
+        queueIdle() {
+            this.queueSyncing = false;
+            this.refreshQueueView();
+
+            if (this.queuedCount > 0 || this.queuePaused || this.queueDone + this.queueFailedRun === 0) return;
+
+            const applied = this.queueApplied;
+            const failed = this.queueFailedRun;
+
+            this.queueAnnounce(
+                failed === 0
+                    ? this.queueText('queueSentAnnouncement', { count: applied })
+                    : (applied === 0
+                        ? this.queueText('queueFailedTitle', { count: failed })
+                        : this.queueText('queueSentFailedAnnouncement', { count: applied, failed })),
+            );
+
+            this.queueDone = 0;
+            this.queueApplied = 0;
+            this.queueFailedRun = 0;
+
+            if (applied > 0) {
+                this.queueSynced = applied;
+                clearTimeout(this.queueTimer);
+                this.queueTimer = setTimeout(() => {
+                    this.queueSynced = 0;
+                }, SYNCED_NOTICE_MS);
+            }
+        },
+
+        queuePausedBy(reason) {
+            this.queuePaused = reason;
+            this.queueSyncing = false;
+            this.queueAnnounce(this.queueText(reason === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage'));
+            window.dispatchEvent(new CustomEvent('qr-scan-queue-paused', {
+                detail: { field: this.queueFieldName(), reason, queued: this.queuedCount },
+            }));
+        },
+
+        /** Try again now: the Retry button of the paused prompt, `online` and page show. */
+        resumeQueue() {
+            this.queuePaused = null;
+            this.offlineQueue?.kick({ force: true });
+        },
+
+        reloadPage() {
+            window.location.reload();
+        },
+
+        /** The failed scan goes back in the queue as a new scan: the server remembers the old id's rejection. */
+        retryFailed(id) {
+            const entry = this.offlineQueue?.queue.failed().find((candidate) => candidate.id === id);
+
+            if (!entry) return;
+
+            const held = this.holdForQueue({ id: newScanId(), code: entry.code, source: entry.source });
+
+            if (!held.ok) {
+                this.queueAnnounce(this.offlineQueue.fullMessage);
+
+                return;
+            }
+
+            this.offlineQueue.queue.remove(id);
+            this.refreshQueueView();
+            this.focusAfterQueueAction();
+        },
+
+        discardFailed(id) {
+            const entry = this.offlineQueue?.queue.failed().find((candidate) => candidate.id === id);
+
+            if (!entry) return;
+
+            this.offlineQueue.queue.remove(id);
+            window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                detail: { value: entry.code, field: this.queueFieldName(), source: entry.source, scanId: entry.id, reason: 'discarded' },
+            }));
+            this.refreshQueueView();
+            this.focusAfterQueueAction();
+        },
+
+        discardAllFailed() {
+            this.failedScans.map((entry) => entry.id).forEach((id) => this.discardFailed(id));
+        },
+
+        /** Keep keyboard focus in the field after a row disappears. */
+        focusAfterQueueAction() {
+            // After Alpine has removed the row: focusing the button that is about to go would drop focus to the page.
+            // $root resolves from the clicked button, so read it before that button leaves the DOM.
+            const root = this.$root ?? this.$el;
+
+            this.$nextTick(() => setTimeout(() => {
+                const visible = (element) => element.getClientRects().length > 0;
+                const buttons = [...(root?.querySelectorAll('[data-qr-part="queue.failed"] button') ?? [])].filter(visible);
+
+                (buttons[0] ?? root?.querySelector('input, textarea'))?.focus();
+            }, 0));
+        },
+
+        // What the status partial shows.
+        queueView() {
+            if (this.queuedCount > 0) {
+                if (this.queuePaused) return 'paused';
+                if (this.queueSyncing) return 'syncing';
+                if (this.queueOnline === false) return 'offline';
+
+                return this.heldScans.some((scan) => scan.attempts > 0) ? 'retrying' : 'waiting';
+            }
+
+            return this.queueSynced > 0 ? 'synced' : 'idle';
+        },
+
+        queueHeadline() {
+            const view = this.queueView();
+
+            if (view === 'syncing') {
+                return this.queueText('queueSyncingMessage', { current: this.queueDone + 1, total: this.queueDone + this.queuedCount });
+            }
+
+            if (view === 'synced') return this.queueText('queueSyncedMessage', { count: this.queueSynced });
+
+            if (view === 'idle') return '';
+
+            return this.queueSingle() && this.queuedCount === 1
+                ? this.queueText('queueHeldSingleMessage', { code: this.heldScans[0].code })
+                : this.queueText('queueHeldMessage', { count: this.queuedCount });
+        },
+
+        queueDetail() {
+            switch (this.queueView()) {
+                case 'offline': return this.queueText('queueOfflineDetail');
+                case 'retrying': return this.queueText('queueRetryingDetail');
+                case 'paused': return this.queueText(this.queuePaused === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage');
+                default: return '';
+            }
+        },
+
+        /** The first few held codes; the rest are summed in the headline. */
+        queuePreview() {
+            return this.queueSingle() ? [] : this.heldScans.slice(0, HELD_PREVIEW);
+        },
+
+        queueProgress() {
+            return { value: this.queueDone, max: this.queueDone + this.queuedCount };
+        },
+    };
+}

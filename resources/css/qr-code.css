@@ -322,3 +322,172 @@
     outline-offset: 2px;
     border-radius: 0.25rem;
 }
+
+/* Offline queue (queueWhenOffline()): status, failed list and submit notice.
+   Colours come from Filament's palette variables, with plain fallbacks. */
+.fi-qr-queue {
+    --fi-qr-queue-tone-bg: var(--warning-50, #fffbeb);
+    --fi-qr-queue-tone-border: var(--warning-300, #fcd34d);
+    --fi-qr-queue-tone-text: var(--warning-800, #92400e);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.fi-qr-queue[x-cloak],
+.fi-qr-queue [x-cloak] {
+    display: none !important;
+}
+
+.fi-qr-queue-status,
+.fi-qr-queue-failed {
+    border: 1px solid var(--fi-qr-queue-tone-border);
+    border-radius: 0.5rem;
+    background-color: var(--fi-qr-queue-tone-bg);
+    color: var(--fi-qr-queue-tone-text);
+    padding: 0.5rem 0.75rem;
+}
+
+.fi-qr-queue-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.fi-qr-queue-status[data-tone='primary'] {
+    --fi-qr-queue-tone-bg: var(--primary-50, #eff6ff);
+    --fi-qr-queue-tone-border: var(--primary-300, #93c5fd);
+    --fi-qr-queue-tone-text: var(--primary-800, #1e40af);
+}
+
+.fi-qr-queue-status[data-tone='success'] {
+    --fi-qr-queue-tone-bg: var(--success-50, #f0fdf4);
+    --fi-qr-queue-tone-border: var(--success-300, #86efac);
+    --fi-qr-queue-tone-text: var(--success-800, #166534);
+}
+
+.fi-qr-queue-failed {
+    --fi-qr-queue-tone-bg: var(--danger-50, #fef2f2);
+    --fi-qr-queue-tone-border: var(--danger-300, #fca5a5);
+    --fi-qr-queue-tone-text: var(--danger-800, #991b1b);
+}
+
+.dark .fi-qr-queue-status {
+    --fi-qr-queue-tone-bg: var(--warning-950, #451a03);
+    --fi-qr-queue-tone-border: var(--warning-700, #b45309);
+    --fi-qr-queue-tone-text: var(--warning-200, #fde68a);
+}
+
+.dark .fi-qr-queue-status[data-tone='primary'] {
+    --fi-qr-queue-tone-bg: var(--primary-950, #172554);
+    --fi-qr-queue-tone-border: var(--primary-700, #1d4ed8);
+    --fi-qr-queue-tone-text: var(--primary-200, #bfdbfe);
+}
+
+.dark .fi-qr-queue-status[data-tone='success'] {
+    --fi-qr-queue-tone-bg: var(--success-950, #052e16);
+    --fi-qr-queue-tone-border: var(--success-700, #15803d);
+    --fi-qr-queue-tone-text: var(--success-200, #bbf7d0);
+}
+
+.dark .fi-qr-queue-failed {
+    --fi-qr-queue-tone-bg: var(--danger-950, #450a0a);
+    --fi-qr-queue-tone-border: var(--danger-700, #b91c1c);
+    --fi-qr-queue-tone-text: var(--danger-200, #fecaca);
+}
+
+.fi-qr-queue-icon {
+    flex-shrink: 0;
+    margin-top: 0.125rem;
+}
+
+.fi-qr-queue-icon svg {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.fi-qr-queue-body,
+.fi-qr-queue-failed-text {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.fi-qr-queue-headline {
+    margin: 0;
+    font-weight: 500;
+}
+
+.fi-qr-queue-detail {
+    display: block;
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+}
+
+.fi-qr-queue-progress {
+    display: block;
+    width: 100%;
+    height: 0.375rem;
+    margin-top: 0.5rem;
+    accent-color: var(--primary-600, #2563eb);
+}
+
+.fi-qr-queue-held {
+    margin: 0.25rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+.fi-qr-queue-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.5rem;
+}
+
+.fi-qr-queue-failed-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.fi-qr-queue-failed-list {
+    margin: 0.25rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fi-qr-queue-failed-list > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+}
+
+.fi-qr-queue-failed-list > li + li {
+    border-top: 1px solid var(--fi-qr-queue-tone-border);
+}
+
+.fi-qr-queue-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.fi-qr-queue-notice {
+    margin: 0;
+    font-weight: 500;
+    color: var(--danger-700, #b91c1c);
+}
+
+.dark .fi-qr-queue-notice {
+    color: var(--danger-300, #fca5a5);
+}

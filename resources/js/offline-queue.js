@@ -16,6 +16,7 @@ export function memoryStorage() {
     const data = new Map();
 
     return {
+        memory: true,
         get length() {
             return data.size;
         },
@@ -105,9 +106,18 @@ function writeEntries(storage, key, entries) {
     storage.setItem(key, JSON.stringify(entries));
 }
 
+const MAX_FAILED = 50;
+
+const isFailed = (entry) => entry.status === 'failed';
+
 /**
  * One component's queue. Every call reads storage again, so another tab's
  * changes are seen; each change is one synchronous read-modify-write.
+ *
+ * A scan the server decided against (rejected, final error) or that waited
+ * past the TTL is kept as a failed entry (`status: 'failed'`, `failure`) so
+ * the operator can retry or discard it; failed entries are not replayed and
+ * do not count against `maxItems`.
  */
 export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 200, ttlMs = 12 * 60 * 60 * 1000, now = () => Date.now() }) {
     const entries = () => readEntries(storage, key);
@@ -115,15 +125,18 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
     return {
         key,
         entries,
-        size: () => entries().length,
+        pending: () => entries().filter((entry) => !isFailed(entry)),
+        failed: () => entries().filter(isFailed),
+        /** Scans still waiting to be sent. */
+        size: () => entries().filter((entry) => !isFailed(entry)).length,
 
         /** Add a scan. A full queue rejects the new scan; `single` keeps only the newest. */
         enqueue({ id, code, source = 'camera', queuedAt = null }, { single = false } = {}) {
             const current = entries();
-            const superseded = single ? current : [];
-            const kept = single ? [] : current;
+            const superseded = single ? current.filter((entry) => !isFailed(entry)) : [];
+            const kept = single ? current.filter(isFailed) : current;
 
-            if (kept.length >= maxItems) {
+            if (kept.filter((entry) => !isFailed(entry)).length >= maxItems) {
                 return { ok: false, reason: 'full' };
             }
 
@@ -157,14 +170,29 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
             }
         },
 
-        /** Remove and return the scans older than the TTL. */
+        /** Move a scan to the failed list: `{ reason: 'rejected' | 'ledger_unavailable' | 'error', message }`. */
+        fail(id, failure) {
+            markFailed(storage, key, id, failure, now());
+        },
+
+        /**
+         * Scans older than the TTL become failed (`reason: 'expired'`) and are
+         * returned; failed scans older than the TTL are forgotten quietly.
+         */
         purgeExpired() {
             const cutoff = now() - ttlMs;
             const current = entries();
-            const expired = current.filter((entry) => (entry.enqueuedAt ?? 0) < cutoff);
+            const expired = current.filter((entry) => !isFailed(entry) && (entry.enqueuedAt ?? 0) < cutoff);
+            const forgotten = current.filter((entry) => isFailed(entry) && (entry.enqueuedAt ?? 0) < cutoff);
 
-            if (expired.length > 0) {
-                writeEntries(storage, key, current.filter((entry) => !expired.includes(entry)));
+            if (expired.length > 0 || forgotten.length > 0) {
+                const next = current
+                    .filter((entry) => !forgotten.includes(entry))
+                    .map((entry) => (expired.includes(entry)
+                        ? { ...entry, status: 'failed', failure: { reason: 'expired' }, enqueuedAt: now() }
+                        : entry));
+
+                writeEntries(storage, key, trimFailed(next));
             }
 
             return expired;
@@ -172,15 +200,37 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
     };
 }
 
-/** Drop expired scans left by any user or component on this browser (shared terminals). */
-export function purgeExpiredQueues(storage, { now = Date.now(), ttlMs = 12 * 60 * 60 * 1000 } = {}) {
+function trimFailed(list) {
+    const excess = list.filter(isFailed).length - MAX_FAILED;
+
+    if (excess <= 0) return list;
+
+    const drop = new Set(list.filter(isFailed).slice(0, excess));
+
+    return list.filter((entry) => !drop.has(entry));
+}
+
+function markFailed(storage, key, id, failure, at) {
+    const next = readEntries(storage, key).map((entry) => (entry.id === id
+        ? { ...entry, status: 'failed', failure, enqueuedAt: at }
+        : entry));
+
+    try {
+        writeEntries(storage, key, trimFailed(next));
+    } catch {
+        // The scan stays pending; the next replay decides it again from the ledger.
+    }
+}
+
+/** Drop expired scans left by any user or component on this browser (shared terminals), except `skip`: this tab's own queue shows its expired scans as failed. */
+export function purgeExpiredQueues(storage, { now = Date.now(), ttlMs = 12 * 60 * 60 * 1000, skip = null } = {}) {
     try {
         const keys = [];
 
         for (let index = 0; index < storage.length; index++) {
             const key = storage.key(index);
 
-            if (key?.startsWith(QUEUE_PREFIX) && key !== `${QUEUE_PREFIX}probe`) {
+            if (key?.startsWith(QUEUE_PREFIX) && key !== `${QUEUE_PREFIX}probe` && key !== skip) {
                 keys.push(key);
             }
         }
@@ -234,6 +284,8 @@ export function createReplayer({
     send,
     onSettled = () => {},
     onPaused = () => {},
+    onSending = () => {},
+    onIdle = () => {},
     lockSeconds = 120,
     locks = typeof navigator !== 'undefined' ? navigator.locks : undefined,
     schedule = (fn, ms) => setTimeout(fn, ms),
@@ -255,36 +307,51 @@ export function createReplayer({
     const drain = async () => {
         queue.purgeExpired().forEach((entry) => onSettled(entry, { passes: false, expired: true, code: entry.code, source: entry.source }));
 
-        while (!stopped) {
-            const entry = queue.entries()[0];
+        try {
+            while (!stopped) {
+                const entry = queue.pending()[0];
 
-            if (!entry) return;
+                if (!entry) return;
 
-            let result;
+                let result;
 
-            try {
-                result = await send(entry);
-            } catch (error) {
-                result = { passes: false, checked: false, failure: classifyError(error) };
+                onSending(entry);
+
+                try {
+                    result = await send(entry);
+                } catch (error) {
+                    result = { passes: false, checked: false, failure: classifyError(error) };
+                }
+
+                if (result?.failure === 'transient' || result?.inFlight) {
+                    const attempts = (entry.attempts ?? 0) + 1;
+                    queue.update(entry.id, { attempts });
+                    retryLater(attempts);
+
+                    return;
+                }
+
+                if (result?.failure === 'session_expired' || result?.failure === 'unauthorized') {
+                    onPaused(result.failure, entry);
+
+                    return;
+                }
+
+                // Decided. An accepted scan is done; a rejection, a ledger that cannot
+                // lock or another final error stays on the failed list.
+                if (result?.passes === true) {
+                    queue.remove(entry.id);
+                } else {
+                    queue.fail(entry.id, {
+                        reason: result?.ledgerUnavailable ? 'ledger_unavailable' : (result?.failure === 'fatal' ? 'error' : 'rejected'),
+                        message: result?.message ?? null,
+                    });
+                }
+
+                onSettled(entry, result);
             }
-
-            if (result?.failure === 'transient' || result?.inFlight) {
-                const attempts = (entry.attempts ?? 0) + 1;
-                queue.update(entry.id, { attempts });
-                retryLater(attempts);
-
-                return;
-            }
-
-            if (result?.failure === 'session_expired' || result?.failure === 'unauthorized') {
-                onPaused(result.failure, entry);
-
-                return;
-            }
-
-            // Decided (accepted or rejected), a ledger that cannot lock, or another final error.
-            queue.remove(entry.id);
-            onSettled(entry, result);
+        } finally {
+            onIdle();
         }
     };
 

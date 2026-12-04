@@ -1,5 +1,10 @@
 <x-filament-panels::page>
-    {{ $this->form }}
+    <form wire:submit="save" class="space-y-4">
+        {{ $this->form }}
+
+        <x-filament::button type="submit">Save</x-filament::button>
+    </form>
 
     <output data-testid="applied" x-data x-text="JSON.stringify($wire.applied)"></output>
+    <output data-testid="saves" x-data x-text="$wire.saves"></output>
 </x-filament-panels::page>
