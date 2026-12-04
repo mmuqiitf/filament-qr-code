@@ -10,6 +10,7 @@ use Filament\Schemas\Schema;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Livewire\Component;
 use Livewire\Livewire;
@@ -26,6 +27,7 @@ use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
+use Mmuqiitf\FilamentQrCode\Tests\Fixtures\NoLockTestStore;
 use RuntimeException;
 
 class ScanReplayTestComponent extends Component implements HasForms
@@ -40,6 +42,8 @@ class ScanReplayTestComponent extends Component implements HasForms
 
     public bool $failNext = false;
 
+    public bool $hostInFlight = false;
+
     public function form(Schema $form): Schema
     {
         return $form
@@ -47,6 +51,10 @@ class ScanReplayTestComponent extends Component implements HasForms
                 QrScanner::make('sku')
                     ->validateUsing(['not_in:BAD'])
                     ->onScanned(function (string $code): void {
+                        if ($this->hostInFlight) {
+                            throw new ScanReplayInFlightException(REPLAY_ID);
+                        }
+
                         if ($this->failNext) {
                             $this->failNext = false;
 
@@ -486,4 +494,62 @@ it('dedupes a listener GS1 burst by scan id but still refills the mapped fields'
         ->assertReturned(fn (array $result): bool => $result['passes'] === true && $result['duplicate'] === true);
 
     Event::assertDispatchedTimes(QrCodeScanned::class, 1);
+});
+
+it('answers in_flight, not a rejection, when the host side effect is still running elsewhere', function (): void {
+    Event::fake([ScanRejected::class, ScanAccepted::class]);
+    $test = Livewire::test(ScanReplayTestComponent::class)->set('data.sku', 'BEFORE')->set('hostInFlight', true);
+
+    replayScan($test, 'SKU-1', ['scanId' => REPLAY_ID])
+        ->assertSet('data.sku', 'BEFORE')
+        ->assertReturned(fn (array $result): bool => $result['in_flight'] === true && $result['passes'] === false);
+
+    Event::assertNotDispatched(ScanRejected::class);
+
+    // Not remembered: once the other request is done, the same id is processed.
+    $test->set('hostInFlight', false);
+    replayScan($test, 'SKU-1', ['scanId' => REPLAY_ID])
+        ->assertSet('scanned', ['SKU-1'])
+        ->assertReturned(fn (array $result): bool => $result['passes'] === true && ! isset($result['duplicate']));
+});
+
+it('gives a final ledger_unavailable answer when the ledger store cannot lock, without running the scan', function (): void {
+    Cache::extend('fqc-nolock', fn () => Cache::repository(new NoLockTestStore));
+    config(['cache.stores.fqc-nolock' => ['driver' => 'fqc-nolock'], 'qr-code.scan.queue.ledger.store' => 'fqc-nolock']);
+    $test = Livewire::test(ScanReplayTestComponent::class);
+
+    replayScan($test, 'SKU-1', ['scanId' => REPLAY_ID])
+        ->assertSet('scanned', [])
+        ->assertSet('data.sku', null)
+        ->assertReturned(fn (array $result): bool => $result['ledger_unavailable'] === true
+            && $result['passes'] === false
+            && $result['message'] === __('filament-qr-code::ui.scan_ledger_unavailable'));
+
+    // Scans without an id never touch the ledger and keep working.
+    replayScan($test, 'SKU-2')->assertSet('scanned', ['SKU-2']);
+});
+
+it('gives the listener the same ledger_unavailable answer', function (): void {
+    Cache::extend('fqc-nolock', fn () => Cache::repository(new NoLockTestStore));
+    config(['cache.stores.fqc-nolock' => ['driver' => 'fqc-nolock'], 'qr-code.scan.queue.ledger.store' => 'fqc-nolock']);
+    $test = Livewire::test(ScanReplayListenerComponent::class);
+
+    $test->call('callSchemaComponentMethod', $test->instance()->listenerKey(), 'handleGs1Scan', ['code' => '(10)LOT-7', 'scanId' => REPLAY_ID])
+        ->assertSet('data.batch', null)
+        ->assertReturned(fn (array $result): bool => $result['ledger_unavailable'] === true && $result['passes'] === false);
+});
+
+it('gives each signed-in user an opaque browser queue key for a component', function (): void {
+    $guard = app(ScanReplayGuard::class);
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $first = $guard->queueKey(ScanReplayTestComponent::class, 'data.sku');
+
+    expect($guard->queueKey(ScanReplayTestComponent::class, 'data.sku'))->toBe($first)
+        ->and($guard->queueKey(ScanReplayTestComponent::class, 'data.other'))->not->toBe($first)
+        ->and($first)->toMatch('/^[0-9a-f]{40}$/');
+
+    $this->actingAs(new GenericUser(['id' => 2]));
+
+    expect($guard->queueKey(ScanReplayTestComponent::class, 'data.sku'))->not->toBe($first);
 });

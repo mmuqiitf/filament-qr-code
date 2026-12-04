@@ -10,6 +10,7 @@ use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
 use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
+use Mmuqiitf\FilamentQrCode\Support\OfflineQueueOptions;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanRegion;
 
@@ -42,6 +43,12 @@ trait HasCameraScanning
     protected bool $offlineCustomized = false;
 
     protected bool|Closure|null $blockWhenOffline = null;
+
+    protected bool|Closure|null $queueWhenOffline = null;
+
+    protected ?int $offlineQueueMaxItems = null;
+
+    protected ?int $offlineQueueTtlMinutes = null;
 
     /**
      * @var array<int, BarcodeFormat|string>|Closure
@@ -310,23 +317,86 @@ trait HasCameraScanning
         return $this;
     }
 
+    /**
+     * Keep server-checked scans in the browser while the server cannot be
+     * reached (offline, or the request failed on the way), and send them in
+     * order once it can. Same as offline(OfflineMode::Queue).
+     */
+    public function queueWhenOffline(bool|Closure $condition = true): static
+    {
+        $this->queueWhenOffline = $condition;
+
+        return $this;
+    }
+
+    /**
+     * Queue while offline (queueWhenOffline()) with this surface's own limits:
+     * at most $maxItems waiting scans (a full queue rejects the new scan) and
+     * scans dropped after $ttlMinutes. Null uses `qr-code.scan.queue.*`.
+     */
+    public function offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null): static
+    {
+        $this->queueWhenOffline = true;
+        $this->offlineQueueMaxItems = $maxItems;
+        $this->offlineQueueTtlMinutes = $ttlMinutes;
+
+        return $this;
+    }
+
     public function getOfflineMode(): OfflineMode
     {
         if ($this->blockWhenOffline !== null && (bool) $this->evaluate($this->blockWhenOffline)) {
             return OfflineMode::Block;
         }
 
+        if ($this->queueWhenOffline !== null && (bool) $this->evaluate($this->queueWhenOffline)) {
+            return $this->resolveQueueMode();
+        }
+
         if ($this->offlineCustomized) {
             $mode = $this->evaluate($this->offline);
 
             if ($mode !== null) {
-                return self::parseOfflineMode($mode);
+                return $this->resolveQueueMode(self::parseOfflineMode($mode));
             }
         }
 
         $configured = function_exists('config') ? config('qr-code.scan.offline', OfflineMode::Banner->value) : OfflineMode::Banner->value;
 
-        return self::parseOfflineMode($configured);
+        return $this->resolveQueueMode(self::parseOfflineMode($configured));
+    }
+
+    /** Whether this surface can queue scans offline; the others block instead. */
+    protected function supportsOfflineQueue(): bool
+    {
+        return false;
+    }
+
+    private function resolveQueueMode(OfflineMode $mode = OfflineMode::Queue): OfflineMode
+    {
+        if ($mode === OfflineMode::Queue && ! $this->supportsOfflineQueue()) {
+            return OfflineMode::Block;
+        }
+
+        return $mode;
+    }
+
+    /** @return array{maxItems: int, ttlMinutes: int, lockSeconds: int, storage: string, key: ?string, fullMessage: string} */
+    protected function getOfflineQueuePayload(): array
+    {
+        [$livewireClass, $slot] = $this->getOfflineQueueScope() ?? [null, null];
+
+        return OfflineQueueOptions::payload($this->offlineQueueMaxItems, $this->offlineQueueTtlMinutes, $livewireClass, $slot);
+    }
+
+    /**
+     * The Livewire class and slot that scope this surface's browser queue key.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    protected function getOfflineQueueScope(): ?array
+    {
+        return null;
     }
 
     /** @return array<string, mixed> */
@@ -341,6 +411,10 @@ trait HasCameraScanning
             'offline' => $this->getOfflineMode()->value,
             ...ScanMessages::forCamera(),
         ];
+
+        if ($payload['offline'] === OfflineMode::Queue->value) {
+            $payload['offlineQueue'] = $this->getOfflineQueuePayload();
+        }
 
         $scanRegion = $this->getScanRegion();
         if ($scanRegion !== null) {

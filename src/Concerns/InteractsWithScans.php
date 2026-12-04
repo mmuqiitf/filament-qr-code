@@ -15,6 +15,8 @@ use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
 use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
 use Mmuqiitf\FilamentQrCode\Support\ScanCheckPipeline;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
@@ -93,9 +95,11 @@ trait InteractsWithScans
      * already processed is not run again: the recorded outcome comes back with
      * `duplicate: true`, the state is restored, and onScanned(), the events and
      * the audit log are skipped. `in_flight: true` means another request is still
-     * processing the id; send it again shortly.
+     * processing the id (or a ScanReplay::once() in a callback is); send it again
+     * shortly. `ledger_unavailable: true` means the scan ledger cannot record ids
+     * (a cache store without locks): final, not worth retrying.
      *
-     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool}
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
      */
     #[ExposedLivewireMethod]
     public function handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array
@@ -123,7 +127,7 @@ trait InteractsWithScans
     }
 
     /**
-     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool}
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
      */
     private function handleReplayedScan(string $code, ScanInput $input, ScanReplayContext $replay): array
     {
@@ -131,30 +135,40 @@ trait InteractsWithScans
 
         $context = $this->scanEventContext();
 
-        /** @var array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool} */
-        return $guard->run(
-            $replay,
-            $guard->scope($context['livewireClass'] ?? static::class, $context['statePath'] ?? $this->getName()),
-            function (ScanReplayAttempt $attempt) use ($code, $input, $guard, $replay): array {
-                if ($guard->isStale($replay)) {
-                    $attempt->dontRemember();
+        try {
+            /** @var array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
+            return $guard->run(
+                $replay,
+                $guard->scope($context['livewireClass'] ?? static::class, $context['statePath'] ?? $this->getName()),
+                function (ScanReplayAttempt $attempt) use ($code, $input, $guard, $replay): array {
+                    if ($guard->isStale($replay)) {
+                        $attempt->dontRemember();
 
-                    return ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_replay_expired'))->toClient();
-                }
+                        return ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_replay_expired'))->toClient();
+                    }
 
-                return $this->handleCheckedScan($code, $input, $attempt);
-            },
-            function (array $outcome) use ($input, $replay, $context): void {
-                $this->reapplyRecordedScan($outcome, $input);
+                    return $this->handleCheckedScan($code, $input, $attempt);
+                },
+                function (array $outcome) use ($input, $replay, $context): void {
+                    $this->reapplyRecordedScan($outcome, $input);
 
-                event(new ScanReplayDeduplicated($replay->scanId, $outcome, $this->getName(), ...$context));
-            },
-            fn (): array => [...(new ScanResult(passes: false, code: $code, source: $input))->toClient(), 'in_flight' => true],
-        );
+                    event(new ScanReplayDeduplicated($replay->scanId, $outcome, $this->getName(), ...$context));
+                },
+                fn (): array => [...(new ScanResult(passes: false, code: $code, source: $input))->toClient(), 'in_flight' => true],
+            );
+        } catch (ScanLedgerUnavailableException $exception) {
+            report($exception);
+
+            // Final: retrying cannot help until the ledger store is fixed.
+            return [
+                ...ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_ledger_unavailable'))->toClient(),
+                'ledger_unavailable' => true,
+            ];
+        }
     }
 
     /**
-     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed}
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, in_flight?: bool}
      */
     private function handleCheckedScan(string $code, ScanInput $input, ?ScanReplayAttempt $attempt = null): array
     {
@@ -170,6 +184,13 @@ trait InteractsWithScans
 
         try {
             $this->acceptScan($result);
+        } catch (ScanReplayInFlightException) {
+            // ScanReplay::once() in a callback: another request still runs that side
+            // effect. Not a rejection; the browser sends the scan again shortly.
+            $this->state($previousState);
+            $attempt?->dontRemember();
+
+            return [...(new ScanResult(passes: false, code: $result->code, source: $result->source))->toClient(), 'in_flight' => true];
         } catch (Throwable $exception) {
             report($exception);
 

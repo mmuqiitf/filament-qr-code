@@ -452,7 +452,8 @@ Option reference:
 - `preset(ScannerPreset::Warehouse)` — bundles `formats`, `fps`, `scanRegion`, `preferRearCamera`, and `cameraControls` for `Retail`, `Warehouse`, `Inventory`, `Ticketing`, or `Gs1`. The method or `camera.preset` replaces those camera config keys (`fps`, `scan_region`, `prefer_rear_camera`, `controls`). Explicit setters still win, in either call order. `ScannerPreset::Gs1` only tunes the camera; call `gs1()` as well to parse GS1 labels.
 - `fps()` / `qrbox()` / `scanRegion()` — defaults 25 / 250 / `null`. `qrbox` is a _maximum_ square/band edge, used when no region is active. `scanRegion(width, height)` replaces that box and syncs the reticle (`<= 1.0` = viewfinder ratio such as `0.85, 0.35`; integers `> 1` = pixel maxima such as `320, 140`). `scanRegion()` or `scanRegion(null, null)` clears a preset or config region. `->qrbox()` does the same when `scanRegion()` was not called.
 - `preferRearCamera()` — rear heuristic, but the operator's last camera choice (stored in `localStorage`) always wins.
-- `offline(OfflineMode::Banner)` — default. While `navigator.onLine` is false, the surface shows an offline banner. `offline(OfflineMode::Block)` or `blockWhenOffline()` also rejects new scans until the connection returns. `offline(OfflineMode::Off)` hides the banner. Config: `qr-code.scan.offline` (`banner`, `block`, `off`). Recent rejection reasons stay listed under the field.
+- `offline(OfflineMode::Banner)` — default. While `navigator.onLine` is false, the surface shows an offline banner. `offline(OfflineMode::Block)` or `blockWhenOffline()` also rejects new scans until the connection returns. `offline(OfflineMode::Off)` hides the banner. Config: `qr-code.scan.offline` (`banner`, `block`, `queue`, `off`). Recent rejection reasons stay listed under the field.
+- `queueWhenOffline()` (or `offline(OfflineMode::Queue)`) — on a server-checked `QrScanner`, scans made while the server cannot be reached are held in the browser and sent in order, one at a time, once it can. That covers offline and a request that failed on the way (network error, timeout, 5xx). A held scan is pending, not applied: the field changes when the server answers. Each scan carries an id, so a scan whose answer was lost is not applied twice. `offlineQueue(maxItems: 50, ttlMinutes: 60)` sets this field's limits (`qr-code.scan.queue.*`: 200 scans, 12 hours). A full queue rejects the new scan. A single field keeps only its newest held scan. Held scans live in `localStorage` per browser tab, under a key tied to the signed-in user and the field, and survive a reload; a closed tab's scans are picked up by the next tab that opens the page. Other camera surfaces block instead. `QrHardwareScannerListener::make()->gs1()->queueWhenOffline()` does the same for GS1 bursts. The ledger cache store needs lock support; see [Scan ids](customizing.md#scan-ids-and-exactly-once-side-effects).
 - `allowUpload(false)` — hides the image-file fallback.
 - `beepFrequency()` / `beepDuration()` / `vibrateDuration()` — feedback tuning.
 
@@ -1945,7 +1946,7 @@ $field->handleScan(code: 'SKU-1', source: 'hardware', scanId: (string) Str::uuid
 
 Send the same id again and the server skips `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log, writes the recorded result to the field again (state, GS1 fill, `afterStateUpdated()`, and the looked-up record on `acceptScan()`) so the browser converges, and returns the recorded payload with `duplicate: true` plus a `ScanReplayDeduplicated` event. The replay uses the source from the first request, not the retry. Keep `afterStateUpdated()` free of external side effects and put them in `onScanned()`. If a callback throws, the id is not remembered and a retry is processed. `in_flight: true` means another request is still processing the id.
 
-Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message and does not change the field, unless that scan id was already processed: a later retry is still a duplicate, even after the window. The window is the time the browser claims; omitting `queuedAt` skips it. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user (guard and model) or, for a guest, the session, plus the component. A request with neither does not share a ledger with other anonymous requests. Ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share (`null` uses the default store), or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this.
+Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message and does not change the field, unless that scan id was already processed: a later retry is still a duplicate, even after the window. The window is the time the browser claims; omitting `queuedAt` skips it. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user (guard and model) or, for a guest, the session, plus the component. A request with neither does not share a ledger with other anonymous requests. Ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share (`null` uses the default store), or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this. The store needs lock support (redis, database, memcached, dynamodb, file): on one without it, a scan sent with an id gets a final `ledger_unavailable: true` answer with a translated message, and the doctor warns (fails when `scan.offline` is `queue`). A `ScanReplay::once()` that throws `ScanReplayInFlightException` inside `onScanned()` restores the field and answers `in_flight: true`; the browser queue sends the scan again later.
 
 For side effects the funnels do not cover, wrap them in `ScanReplay::once()`. It takes the id from the `$scanId` or `$replay` argument that `onScanned()` and `onRejected()` can ask for:
 
@@ -2136,6 +2137,10 @@ Every event the package fires or listens for. Browser events are dispatched on `
 | `qr-scan-paused` | `{ field }` | a continuous field with `pauseOnReject()` paused after a rejection, or the field was paused |
 | `qr-scan-resumed` | `{ field }` | the operator or page code resumed a paused field |
 | `qr-hardware-scanned` | `{ value, field }` | a keyboard-wedge burst was delivered to a field |
+| `qr-scan-queued` | `{ value, field, source, scanId, queued, mode }` | `queueWhenOffline()`: the scan is held in the browser (pending, not applied); `queued` is how many are waiting |
+| `qr-scan-replayed` | `{ value, field, source, scanId, queuedAt, passes, duplicate, message, queued }` | a held scan got its answer. `qr-scan-accepted` / `qr-scan-rejected` / `qr-scanned` fire for it too, with `replayed: true` and no beep |
+| `qr-scan-queue-dropped` | `{ value, field, source, scanId, reason }` | a held scan was dropped: `expired` (older than `queue.ttl_minutes`) or `superseded` (a single field got a newer scan) |
+| `qr-scan-queue-paused` | `{ field, reason, queued }` | replay stopped: `session_expired` (419; reload the page, the scans are kept) or `unauthorized` (401/403). It resumes on the next scan, `online` event or page show |
 
 `source` is `camera`, `hardware`, `upload` or `manual`. `mode` is `single` or `continuous` (see [Continuous mode](scanning.md#continuous-mode)).
 
@@ -2328,11 +2333,14 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `continuous.keep_camera_open`  | `false`   | `false` closes the camera after each scan (`keepCameraOpen()`) |
 | `continuous.cooldown_ms`       | `300`     | repeat window for continuous fields (`cooldown()` wins) |
 | `sync_options`                 | `'morph'` | when the browser picks up server option changes: `'morph'` (every re-render) or `'refresh'` (only on a `qr-scanner-refresh` / `qr-sequence-refresh` event); `syncOptions()` per field |
-| `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `off` does neither (`offline()` / `blockWhenOffline()`) |
+| `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner` scans until the server can be reached (other camera surfaces block), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
+| `queue.max_items`              | `200`     | offline queue: most scans one field holds in the browser. A full queue rejects the new scan |
+| `queue.ttl_minutes`            | `720`     | offline queue: a held scan older than this is dropped in the browser (`qr-scan-queue-dropped`) |
+| `queue.storage`                | `'local'` | offline queue: `local` (localStorage, survives a reload; falls back to memory) or `memory` (this page only) |
 | `queue.ledger.store`           | `null`    | cache store name for processed scan ids. `null` uses the default store. Use one every web worker shares. The `array` and `null` drivers forget ids between requests; a `null` name is not the `null` driver |
 | `queue.ledger.ttl_minutes`     | `1440`    | how long a processed scan id is remembered |
 | `queue.ledger.max_age_minutes` | `1440`    | a never-applied scan queued longer ago than this is rejected and does not change the field; an id already processed stays a duplicate. Keep it at or below `ttl_minutes` |
-| `queue.ledger.lock_seconds`    | `120`     | how long one request may hold a scan id. Keep it longer than the slowest scan handler. Finishing a request does not release a lock another request took over |
+| `queue.ledger.lock_seconds`    | `120`     | how long one request may hold a scan id. Keep it longer than the slowest scan handler. Finishing a request does not release a lock another request took over. The browser queue backs off past it before sending a busy scan again |
 
 ### `sequence`
 
@@ -2448,7 +2456,7 @@ Browsers only allow camera access on secure origins: `https`, or `localhost` dur
 
 ## Does scanning work offline?
 
-The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. The package has no offline queue.
+The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. With `queueWhenOffline()`, a server-checked `QrScanner` holds scans in the browser while the server cannot be reached and sends them in order once it can; see [Offline](scanning.md).
 
 ## Do I need special drivers for a handheld gun?
 
@@ -3683,6 +3691,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `normalizeUsing(Closure $normalizer): static` | Live-scan normalizer (runs on every Livewire state update, including camera and hardware scans). Shorthand for afterStateUpdated() so the live hook is discoverable next to the programmatic-only scanFormat(). |
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
+| `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null): static` | Queue while offline (queueWhenOffline()) with this surface's own limits: at most $maxItems waiting scans (a full queue rejects the new scan) and scans dropped after $ttlMinutes. Null uses `qr-code.scan.queue.*`. |
 | `onRejected(?Closure $callback): static` | Callback run on a rejected server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). |
 | `onScan(?Closure $callback): static` | Programmatic-only callback. Invoke via triggerOnScan() in custom flows — live scans dispatch the `qr-scanned` window event and update Livewire state directly instead. |
 | `onScanned(?Closure $callback): static` | Callback run on an accepted server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). |
@@ -3691,6 +3700,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
 | `preset(ScannerPreset\|Closure\|string\|null $preset): static` | Bundle camera defaults (`formats`, `fps`, `scanRegion`, `preferRearCamera`, `cameraControls`) for a common workflow; explicit setters always win regardless of call order. |
 | `qrbox(Closure\|int $qrbox): static` | Maximum decode-box edge in pixels; the real box scales to the viewfinder (config `camera.qrbox`). |
+| `queueWhenOffline(Closure\|bool $condition = true): static` | Keep server-checked scans in the browser while the server cannot be reached (offline, or the request failed on the way), and send them in order once it can. Same as offline(OfflineMode::Queue). |
 | `rejectWhen(Closure $predicate, Closure\|string $message): static` | Immediately reject a live scan matching $predicate: the state is cleared and a `qr-scan-rejected` browser event (with message) is dispatched so the app can notify the operator. Camera and gun scans are checked on the server first, so a rejected scan is never announced as added. A typed value is cleared before the field's other `afterStateUpdated()` hooks run, so they do not see the rejected value. |
 | `runScanChecks(string $code, ?ScanInput $source): ScanResult` | Run the field's live-scan checks (rules, lookup, closures, piped stages) on an already normalized code. The first failure stops the run. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
@@ -3723,13 +3733,14 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
+| `queueWhenOffline(Closure\|bool $condition = true): static` | GS1 mode: keep bursts in the browser while the server cannot be reached and send them in order once it can, each with a scan id so a burst the server already applied is not applied twice. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
 | `sound(Closure\|bool $condition = true): static` | Play the synthesized beep on a successful scan (config `feedback.sound`). |
 | `vibrate(Closure\|bool $condition = true, ?array $success = null, ?array $error = null): static` | Vibrate on a successful scan; success / error patterns apply to server-checked fields. |
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getComponentScanPayload()`, `getFeedbackScanPayload()`, `getFields()`, `getGs1StorePath()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getScanPayload()`, `getScanTimeoutMs()`, `getTerminators()`, `getVibrateDurationMs()`, `hasSound()`, `hasVibration()`, `isAutoFocusNext()`, `isGs1()`, `isHardwareScannerEnabled()`, `shouldFallbackToAnyInput()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getComponentScanPayload()`, `getFeedbackScanPayload()`, `getFields()`, `getGs1StorePath()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getScanPayload()`, `getScanTimeoutMs()`, `getTerminators()`, `getVibrateDurationMs()`, `hasSound()`, `hasVibration()`, `isAutoFocusNext()`, `isGs1()`, `isHardwareScannerEnabled()`, `shouldFallbackToAnyInput()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldQueueWhenOffline()`
 
 ### `QrScanSequence`
 
@@ -3770,6 +3781,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `normalizeStepUsing(?Closure $normalizer): static` | Live-step normalizer, applied by getSequenceState() and mergeSequenceState() (e.g. strtoupper(trim($value))). This is the live-scan counterpart to the programmatic-only scanFormat(). |
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
+| `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null): static` | Queue while offline (queueWhenOffline()) with this surface's own limits: at most $maxItems waiting scans (a full queue rejects the new scan) and scans dropped after $ttlMinutes. Null uses `qr-code.scan.queue.*`. |
 | `onCompleted(?Closure $callback): static` | Callback run with every step value once the whole sequence is complete. |
 | `onInvalidSequence(InvalidSequenceBehavior\|Closure\|null $behavior): static` | What a failed validateAllUsing() check does: jump back to the failing step or restart. |
 | `onStepAccepted(?Closure $callback): static` | Side effect after a step accepts a live scan (log, notify). Receives $step, $result, $code, $record, $values; its return value is ignored. |
@@ -3778,6 +3790,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
 | `preset(ScannerPreset\|Closure\|string\|null $preset): static` | Bundle camera defaults (`formats`, `fps`, `scanRegion`, `preferRearCamera`, `cameraControls`) for a common workflow; explicit setters always win regardless of call order. |
 | `qrbox(Closure\|int $qrbox): static` | Maximum decode-box edge in pixels; the real box scales to the viewfinder (config `camera.qrbox`). |
+| `queueWhenOffline(Closure\|bool $condition = true): static` | Keep server-checked scans in the browser while the server cannot be reached (offline, or the request failed on the way), and send them in order once it can. Same as offline(OfflineMode::Queue). |
 | `resetAfterSubmit(Closure\|bool\|null $condition = true): static` | Clear the non-sticky steps after a successful submit. |
 | `resetSequence(bool $keepSticky = true, array $values = []): void` | Start the sequence over from page code: sticky values stay unless $keepSticky is false; $values seeds steps. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
@@ -3851,10 +3864,12 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
+| `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null): static` | Queue while offline (queueWhenOffline()) with this surface's own limits: at most $maxItems waiting scans (a full queue rejects the new scan) and scans dropped after $ttlMinutes. Null uses `qr-code.scan.queue.*`. |
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
 | `preset(ScannerPreset\|Closure\|string\|null $preset): static` | Bundle camera defaults (`formats`, `fps`, `scanRegion`, `preferRearCamera`, `cameraControls`) for a common workflow; explicit setters always win regardless of call order. |
 | `qrbox(Closure\|int $qrbox): static` | Maximum decode-box edge in pixels; the real box scales to the viewfinder (config `camera.qrbox`). |
 | `quantity(Closure\|bool $condition = true): static` | Track a quantity per unique code so rescans increment the count instead of rejecting duplicates. |
+| `queueWhenOffline(Closure\|bool $condition = true): static` | Keep server-checked scans in the browser while the server cannot be reached (offline, or the request failed on the way), and send them in order once it can. Same as offline(OfflineMode::Queue). |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanRegion(Closure\|int\|float\|null $width = null, Closure\|int\|float\|null $height = null): static` | Explicit decode box and reticle dimensions (config `camera.scan_region`). Values <= 1.0 are viewfinder ratios (e.g. 0.85, 0.35); integers > 1 are pixel maxima. Pass `scanRegion()` or `scanRegion(null, null)` to clear a preset or config region. |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
@@ -3882,10 +3897,12 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
+| `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null): static` | Queue while offline (queueWhenOffline()) with this surface's own limits: at most $maxItems waiting scans (a full queue rejects the new scan) and scans dropped after $ttlMinutes. Null uses `qr-code.scan.queue.*`. |
 | `onScan(?Closure $callback): static` | Callback run for each collected code. |
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
 | `preset(ScannerPreset\|Closure\|string\|null $preset): static` | Bundle camera defaults (`formats`, `fps`, `scanRegion`, `preferRearCamera`, `cameraControls`) for a common workflow; explicit setters always win regardless of call order. |
 | `qrbox(Closure\|int $qrbox): static` | Maximum decode-box edge in pixels; the real box scales to the viewfinder (config `camera.qrbox`). |
+| `queueWhenOffline(Closure\|bool $condition = true): static` | Keep server-checked scans in the browser while the server cannot be reached (offline, or the request failed on the way), and send them in order once it can. Same as offline(OfflineMode::Queue). |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanRegion(Closure\|int\|float\|null $width = null, Closure\|int\|float\|null $height = null): static` | Explicit decode box and reticle dimensions (config `camera.scan_region`). Values <= 1.0 are viewfinder ratios (e.g. 0.85, 0.35); integers > 1 are pixel maxima. Pass `scanRegion()` or `scanRegion(null, null)` to clear a preset or config region. |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
@@ -4491,6 +4508,9 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `scan.cooldown_ms` | `1500` |
 | `scan.clear_on_reject` | `true` |
 | `scan.offline` | `'banner'` |
+| `scan.queue.max_items` | `200` |
+| `scan.queue.ttl_minutes` | `720` |
+| `scan.queue.storage` | `'local'` |
 | `scan.queue.ledger.store` | `null` |
 | `scan.queue.ledger.ttl_minutes` | `1440` |
 | `scan.queue.ledger.max_age_minutes` | `1440` |

@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Scannen fortsetzen',
     'scan_failed' => 'Der Scan konnte nicht geprüft werden. Bitte erneut versuchen.',
     'scan_replay_expired' => 'Dieser Scan wurde zu lange zurückgehalten und nicht übernommen. Bitte erneut scannen.',
+    'scan_ledger_unavailable' => 'Der Server kann keine Scan-IDs speichern, daher wurde dieser Scan nicht übernommen. Bitte einen Administrator, den Cache-Speicher des Scan-Ledgers zu prüfen.',
     'step_inactive' => 'Dieser Schritt gilt gerade nicht.',
     'repeat_full' => 'Dieser Schritt hat bereits :count Codes.',
     'duplicate_in_step' => '„:code“ wurde in diesem Schritt bereits gescannt.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Schließen',
     'offline_banner' => 'Diese Seite ist offline. Serverprüfungen laufen erst wieder, wenn die Verbindung da ist.',
     'offline_blocked' => 'Scannen ist blockiert, solange diese Seite offline ist.',
+    'offline_queue_full' => 'Die Offline-Warteschlange ist voll. Bitte erst wieder verbinden, damit die wartenden Scans gesendet werden.',
     'rejection_reasons' => 'Letzte Ablehnungen',
     'fake_scan_accepted' => 'Angenommen: :code',
 ];

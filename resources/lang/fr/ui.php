@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Reprendre le scan',
     'scan_failed' => 'Le scan n\'a pas pu être vérifié. Veuillez réessayer.',
     'scan_replay_expired' => 'Ce scan a été retenu trop longtemps et n\'a pas été appliqué. Scannez-le à nouveau.',
+    'scan_ledger_unavailable' => 'Le serveur ne peut pas enregistrer les identifiants de scan : ce scan n\'a pas été appliqué. Demandez à un administrateur de vérifier le cache du registre des scans.',
     'step_inactive' => 'Cette étape ne s\'applique pas pour le moment.',
     'repeat_full' => 'Cette étape a déjà :count codes.',
     'duplicate_in_step' => '« :code » a déjà été scanné à cette étape.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Fermer',
     'offline_banner' => 'Cette page est hors ligne. Les contrôles serveur ne s\'exécutent pas tant que la connexion n\'est pas revenue.',
     'offline_blocked' => 'Le scan est bloqué tant que cette page est hors ligne.',
+    'offline_queue_full' => 'La file hors ligne est pleine. Reconnectez-vous pour envoyer d\'abord les scans en attente.',
     'rejection_reasons' => 'Rejets récents',
     'fake_scan_accepted' => 'Accepté : :code',
 ];
