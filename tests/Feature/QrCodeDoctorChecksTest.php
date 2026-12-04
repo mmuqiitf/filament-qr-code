@@ -5,7 +5,9 @@ declare(strict_types=1);
 use Filament\Support\Assets\Asset;
 use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Mmuqiitf\FilamentQrCode\Tests\Fixtures\NoLockTestStore;
 
 /** @return list<Asset> */
 function doctorPackageAssets(): array
@@ -179,7 +181,7 @@ it('warns when the configured offline mode cannot be used', function (mixed $mod
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('[WARN] qr-code.scan.offline must be banner, block, or off.');
+        ->expectsOutputToContain('[WARN] qr-code.scan.offline must be banner, block, queue, or off.');
 })->with([
     'unknown string' => ['airplane'],
     'boolean' => [true],
@@ -202,7 +204,7 @@ it('warns when the scan ledger cannot remember scan ids or outlives its window',
         ->assertSuccessful()
         ->expectsOutputToContain("[WARN] {$message}");
 })->with([
-    'array store' => [['cache.stores.array.driver' => 'array', 'qr-code.scan.queue.ledger.store' => 'array'], 'The scan ledger uses the [array] cache store (array driver)'],
+    'array store in queue mode' => [['cache.stores.array.driver' => 'array', 'qr-code.scan.queue.ledger.store' => 'array', 'qr-code.scan.offline' => 'queue'], 'The scan ledger uses the [array] cache store (array driver)'],
     'window longer than ttl' => [['cache.stores.file.driver' => 'file', 'qr-code.scan.queue.ledger.store' => 'file', 'qr-code.scan.queue.ledger.max_age_minutes' => 2000], 'qr-code.scan.queue.ledger.max_age_minutes is longer than ttl_minutes'],
 ]);
 
@@ -214,3 +216,31 @@ it('passes the scan ledger check on a persistent store', function () {
         ->assertSuccessful()
         ->expectsOutputToContain('[PASS] Scan ledger store [file] persists scan ids');
 });
+
+it('only notes a forgetful scan ledger store when queue mode is not the default', function () {
+    publishDoctorAssets();
+    config()->set(['cache.stores.array.driver' => 'array', 'qr-code.scan.queue.ledger.store' => 'array']);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[INFO] The scan ledger uses the [array] cache store')
+        ->doesntExpectOutputToContain('[WARN] The scan ledger uses');
+});
+
+it('flags a scan ledger store without lock support, failing in queue mode', function (?string $offline, string $level, bool $fails) {
+    publishDoctorAssets();
+    Cache::extend('fqc-nolock', fn () => Cache::repository(new NoLockTestStore));
+    config()->set([
+        'cache.stores.fqc-nolock' => ['driver' => 'fqc-nolock'],
+        'qr-code.scan.queue.ledger.store' => 'fqc-nolock',
+        'qr-code.scan.offline' => $offline,
+    ]);
+
+    $command = $this->artisan('qr-code:doctor')
+        ->expectsOutputToContain("[{$level}] The scan ledger cache store [fqc-nolock] has no lock support");
+
+    $fails ? $command->assertFailed() : $command->assertSuccessful();
+})->with([
+    'banner default' => [null, 'WARN', false],
+    'queue default' => ['queue', 'FAIL', true],
+]);

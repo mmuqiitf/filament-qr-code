@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Reanudar escaneo',
     'scan_failed' => 'No se pudo comprobar el escaneo. Inténtelo de nuevo.',
     'scan_replay_expired' => 'Este escaneo se retuvo demasiado tiempo y no se aplicó. Vuelva a escanearlo.',
+    'scan_ledger_unavailable' => 'El servidor no puede registrar los identificadores de escaneo, así que este escaneo no se aplicó. Pida a un administrador que revise el almacén de caché del registro de escaneos.',
     'step_inactive' => 'Este paso no aplica ahora.',
     'repeat_full' => 'Este paso ya tiene :count códigos.',
     'duplicate_in_step' => '«:code» ya se escaneó en este paso.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Cerrar',
     'offline_banner' => 'Esta página está sin conexión. Las comprobaciones del servidor no se ejecutan hasta que vuelva la conexión.',
     'offline_blocked' => 'El escaneo está bloqueado mientras esta página esté sin conexión.',
+    'offline_queue_full' => 'La cola sin conexión está llena. Vuelva a conectarse para enviar primero los escaneos en espera.',
     'rejection_reasons' => 'Rechazos recientes',
     'fake_scan_accepted' => 'Aceptado: :code',
 ];

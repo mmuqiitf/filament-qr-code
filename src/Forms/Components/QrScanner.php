@@ -28,6 +28,7 @@ use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Gs1\Gs1;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
+use Throwable;
 
 class QrScanner extends Field
 {
@@ -245,6 +246,23 @@ class QrScanner extends Field
         return $elements instanceof ElementString
             ? $elements->bracketed()
             : ScanResult::reject($code, $source, $elements);
+    }
+
+    protected function supportsOfflineQueue(): bool
+    {
+        return true;
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    protected function getOfflineQueueScope(): ?array
+    {
+        try {
+            $statePath = $this->getStatePath();
+
+            return is_string($statePath) && $statePath !== '' ? [$this->getLivewire()::class, $statePath] : null;
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     protected function hasScanCodePreparation(): bool

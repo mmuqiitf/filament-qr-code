@@ -1,3 +1,5 @@
+import { classifyError } from './offline-queue.js';
+
 export function createScanDeduper({ now = () => Date.now() } = {}) {
     let lastCode = null;
     let lastDeliveredAt = 0;
@@ -23,12 +25,13 @@ export function createScanDeduper({ now = () => Date.now() } = {}) {
     };
 }
 
-export function normalizeScanResult(result, { code, source, scanFailedMessage }) {
+export function normalizeScanResult(result, { code, source, scanFailedMessage, failure = 'transient' }) {
     if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
-        return { passes: false, code, source, message: scanFailedMessage, recordKey: null, checked: false };
+        // The check never got a decision from the server (network, HTTP error, odd body).
+        return { passes: false, code, source, message: scanFailedMessage, recordKey: null, checked: false, failure };
     }
 
-    return {
+    const normalized = {
         passes: result.passes,
         code: result.code ?? code,
         source: result.source ?? source,
@@ -36,19 +39,67 @@ export function normalizeScanResult(result, { code, source, scanFailedMessage })
         recordKey: result.record_key ?? null,
         // The server decided; in single mode it also put a rejection in the field's error bag.
         checked: true,
+        failure: null,
     };
+
+    // Scan-id answers (handleScan with scanId): see InteractsWithScans::handleScan().
+    if (result.in_flight === true) normalized.inFlight = true;
+    if (result.duplicate === true) normalized.duplicate = true;
+    if (result.ledger_unavailable === true) normalized.ledgerUnavailable = true;
+
+    return normalized;
 }
 
-export async function requestScanCheck(wire, { componentKey, code, source, scanFailedMessage }) {
+/**
+ * Send one scan to the field's handleScan(). Never throws: a call that did
+ * not reach a decision comes back with checked: false and `failure`
+ * ('transient', 'session_expired', 'unauthorized' or 'fatal', see
+ * classifyError()), so callers can tell a transport problem from a rejection.
+ * With a scanId, Livewire's own error modal is skipped for transient
+ * failures: the offline queue retries them.
+ */
+export async function requestScanCheck(wire, { componentKey, code, source, scanFailedMessage, scanId = null, queuedAt = null, method = 'handleScan' }) {
+    const args = method === 'handleScan' ? { code, source } : { code };
+
+    if (scanId) args.scanId = scanId;
+    if (scanId && queuedAt) args.queuedAt = queuedAt;
+
+    const stopIntercepting = scanId ? quietTransientErrors(wire, scanId) : () => {};
+
     try {
-        const result = await wire.callSchemaComponentMethod(componentKey, 'handleScan', { code, source });
+        const result = await wire.callSchemaComponentMethod(componentKey, method, args);
 
         return normalizeScanResult(result, { code, source, scanFailedMessage });
     } catch (error) {
-        console.error('QR scan check failed:', error);
+        const failure = classifyError(error);
 
-        return normalizeScanResult(null, { code, source, scanFailedMessage });
+        if (!scanId) {
+            console.error('QR scan check failed:', error);
+        }
+
+        return normalizeScanResult(null, { code, source, scanFailedMessage, failure });
+    } finally {
+        stopIntercepting();
     }
+}
+
+/** Keep Livewire's error modal away from a queued scan's retryable failure (5xx, 429, empty body). */
+function quietTransientErrors(wire, scanId) {
+    if (typeof wire?.$intercept !== 'function') return () => {};
+
+    const stop = wire.$intercept('callSchemaComponentMethod', ({ action, onError }) => {
+        const args = action?.params?.[2];
+
+        if (!args || args.scanId !== scanId) return;
+
+        onError(({ response, preventDefault }) => {
+            if (classifyError({ status: response?.status ?? null }) === 'transient') {
+                preventDefault();
+            }
+        });
+    });
+
+    return typeof stop === 'function' ? stop : () => {};
 }
 
 /**

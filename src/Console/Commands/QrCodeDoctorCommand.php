@@ -6,6 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Console\Commands;
 
 use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
@@ -187,7 +188,7 @@ class QrCodeDoctorCommand extends Command
 
         $offline = config('qr-code.scan.offline', OfflineMode::Banner->value);
         if (! $offline instanceof OfflineMode && (! is_string($offline) || OfflineMode::tryFrom($offline) === null)) {
-            $this->warn('  [WARN] qr-code.scan.offline must be banner, block, or off.');
+            $this->warn('  [WARN] qr-code.scan.offline must be banner, block, queue, or off.');
             $problems++;
         }
 
@@ -267,8 +268,34 @@ class QrCodeDoctorCommand extends Command
         $store = is_string($configured) && $configured !== '' ? $configured : $this->stringConfig('cache.default');
         $driver = $this->stringConfig("cache.stores.{$store}.driver");
 
+        // Per-field queueWhenOffline() cannot be seen from here, so only the
+        // config default makes these hard warnings; otherwise they are notes.
+        $queueByDefault = $this->offlineModeIsQueue();
+
         if (in_array($driver, ['array', 'null'], true)) {
-            $this->warn("  [WARN] The scan ledger uses the [{$store}] cache store ({$driver} driver), which forgets scan ids between requests: a scan sent again is applied twice. Set qr-code.scan.queue.ledger.store to a store every web worker shares.");
+            $message = "The scan ledger uses the [{$store}] cache store ({$driver} driver), which forgets scan ids between requests: a scan sent again is applied twice. Set qr-code.scan.queue.ledger.store to a store every web worker shares.";
+            $queueByDefault
+                ? $this->warn("  [WARN] {$message}")
+                : $this->line("  [INFO] {$message} Only matters for fields that use queueWhenOffline().");
+            $ok = false;
+        }
+
+        try {
+            $locks = Cache::store($store)->getStore() instanceof LockProvider;
+        } catch (Throwable) {
+            $locks = null;
+        }
+
+        if ($locks === false) {
+            $message = "The scan ledger cache store [{$store}] has no lock support: scans sent with a scan id (queueWhenOffline()) are refused with scan_ledger_unavailable. Set qr-code.scan.queue.ledger.store to redis, database, memcached, dynamodb or file.";
+
+            if ($queueByDefault) {
+                $this->error("  [FAIL] {$message}");
+
+                return 1;
+            }
+
+            $this->warn("  [WARN] {$message}");
             $ok = false;
         }
 
@@ -277,6 +304,13 @@ class QrCodeDoctorCommand extends Command
         }
 
         return 0;
+    }
+
+    private function offlineModeIsQueue(): bool
+    {
+        $offline = config('qr-code.scan.offline');
+
+        return $offline === OfflineMode::Queue || $offline === OfflineMode::Queue->value;
     }
 
     private function stringConfig(string $key): string

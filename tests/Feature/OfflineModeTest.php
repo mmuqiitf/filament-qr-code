@@ -40,3 +40,26 @@ it('reads qr-code.scan.offline and ignores an unknown value', function (): void 
 
     expect(QrScanner::make('sku')->getOfflineMode())->toBe(OfflineMode::Banner);
 });
+
+it('queues server-checked scanner scans when asked, with config defaults and per-field limits', function (): void {
+    $field = QrScanner::make('sku')->queueWhenOffline();
+
+    expect($field->getOfflineMode())->toBe(OfflineMode::Queue)
+        ->and($field->getScanPayload()['offline'])->toBe('queue')
+        ->and($field->getScanPayload()['offlineQueue'])->toMatchArray(['maxItems' => 200, 'ttlMinutes' => 720, 'lockSeconds' => 120, 'storage' => 'local'])
+        ->and(QrScanner::make('sku')->offlineQueue(maxItems: 50, ttlMinutes: 60)->getScanPayload()['offlineQueue'])->toMatchArray(['maxItems' => 50, 'ttlMinutes' => 60])
+        ->and(QrScanner::make('sku')->offline(OfflineMode::Queue)->getOfflineMode())->toBe(OfflineMode::Queue)
+        ->and(QrScanner::make('sku')->queueWhenOffline()->blockWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('offlineQueue');
+});
+
+it('blocks instead of queueing on surfaces that cannot queue yet', function (object $component): void {
+    config(['qr-code.scan.offline' => 'queue']);
+
+    expect($component->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and($component->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanner::make('sku')->getOfflineMode())->toBe(OfflineMode::Queue);
+})->with([
+    'collector' => fn () => QrCollector::make('codes'),
+    'sequence' => fn () => QrScanSequence::make(['po']),
+]);

@@ -207,4 +207,27 @@ describe('QrHardwareScannerListener with gs1()', () => {
         expect(router.isActive()).toBe(true);
         expect(wire.methodCalls.map(([, method, args]) => [method, args.code])).toEqual([['handleGs1Scan', '0109506000134352']]);
     });
+
+    it('queues GS1 bursts while offline and sends them, with ids, once online', async () => {
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false });
+        const { listener, wire } = mountGs1Listener(
+            (key, method, { code }) => Promise.resolve({ passes: true, code: `(01)${code}`, message: null }),
+            { offline: 'queue', offlineQueue: { key: 'gs1', storage: 'memory', maxItems: 10, ttlMinutes: 60, lockSeconds: 120, fullMessage: 'Full.' } },
+        );
+        const scanned = captureWindowEvent('qr-hardware-scanned');
+
+        const held = await listener.handleGlobalScan('0109506000134352');
+
+        expect(held).toMatchObject({ queued: true });
+        expect(wire.methodCalls).toEqual([]);
+        expect(listener.queuedCount).toBe(1);
+
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => true });
+        window.dispatchEvent(new Event('online'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(wire.methodCalls).toEqual([['form.listener', 'handleGs1Scan', { code: '0109506000134352', scanId: held.scanId, queuedAt: expect.any(String) }]]);
+        expect(scanned).toEqual([{ value: '(01)0109506000134352', field: null, gs1: true, replayed: true }]);
+        expect(listener.queuedCount).toBe(0);
+    });
 });

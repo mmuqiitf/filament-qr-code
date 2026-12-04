@@ -55,7 +55,7 @@ describe('normalizeScanResult', () => {
                 { passes: true, code: 'SKU-1', source: 'hardware', message: null, record_key: 7 },
                 context,
             ),
-        ).toEqual({ passes: true, code: 'SKU-1', source: 'hardware', message: null, recordKey: 7, checked: true });
+        ).toEqual({ passes: true, code: 'SKU-1', source: 'hardware', message: null, recordKey: 7, checked: true, failure: null });
     });
 
     it.each([[null], [undefined], ['oops'], [{}], [{ passes: 'yes' }]])('treats %j as a failed check', (result) => {
@@ -66,6 +66,7 @@ describe('normalizeScanResult', () => {
             message: 'Check failed',
             recordKey: null,
             checked: false,
+            failure: 'transient',
         });
     });
 });
@@ -120,6 +121,7 @@ describe('requestScanCheck', () => {
             message: 'Check failed',
             recordKey: null,
             checked: false,
+            failure: 'transient',
         });
         expect(errors).toHaveBeenCalledTimes(1);
     });
@@ -141,5 +143,71 @@ describe('normalizeCode', () => {
 
     it('keeps whitespace when trim is off and ignores empty prefixes', () => {
         expect(normalizeCode(' ab ', { trim: false, uppercase: false, stripPrefixes: [''] })).toBe(' ab ');
+    });
+});
+
+describe('requestScanCheck with a scan id', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('sends scanId and queuedAt and reports in_flight and duplicate answers', async () => {
+        const calls = [];
+        const wire = {
+            callSchemaComponentMethod(...args) {
+                calls.push(args);
+
+                return Promise.resolve({ passes: false, code: 'SKU-1', source: 'camera', message: null, record_key: null, in_flight: true });
+            },
+        };
+
+        const result = await requestScanCheck(wire, {
+            componentKey: 'form.sku', code: 'SKU-1', source: 'camera', scanFailedMessage: 'x', scanId: 'id-1', queuedAt: '2026-01-01T00:00:00.000Z',
+        });
+
+        expect(calls).toEqual([['form.sku', 'handleScan', { code: 'SKU-1', source: 'camera', scanId: 'id-1', queuedAt: '2026-01-01T00:00:00.000Z' }]]);
+        expect(result).toMatchObject({ passes: false, checked: true, inFlight: true, failure: null });
+    });
+
+    it.each([
+        [{ status: null, body: null, json: null, errors: null }, 'transient'],
+        [{ status: 503, body: '', json: null, errors: null }, 'transient'],
+        [{ status: 419, body: '', json: null, errors: null }, 'session_expired'],
+    ])('tells a Livewire failure %j apart from a rejection', async (error, failure) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const wire = { callSchemaComponentMethod: () => Promise.reject(error) };
+
+        const result = await requestScanCheck(wire, { componentKey: 'k', code: 'A', source: 'camera', scanFailedMessage: 'x', scanId: 'id-1' });
+
+        expect(result).toMatchObject({ passes: false, checked: false, failure });
+    });
+
+    it('stops Livewire showing its error modal for a retryable failure of this scan only', async () => {
+        let interceptor = null;
+        const stop = vi.fn();
+        const wire = {
+            $intercept: (name, callback) => {
+                interceptor = { name, callback };
+
+                return stop;
+            },
+            callSchemaComponentMethod: () => Promise.reject({ status: 503 }),
+        };
+        const prevented = {};
+        const fire = (scanId, status) => {
+            let onError = null;
+            interceptor.callback({ action: { params: ['k', 'handleScan', { scanId }] }, onError: (cb) => { onError = cb; } });
+            onError?.({ response: { status }, preventDefault: () => { prevented[`${scanId}:${status}`] = true; } });
+        };
+
+        const pending = requestScanCheck(wire, { componentKey: 'k', code: 'A', source: 'camera', scanFailedMessage: 'x', scanId: 'mine' });
+        fire('mine', 503);
+        fire('mine', 419);
+        fire('other', 503);
+        await pending;
+
+        expect(interceptor.name).toBe('callSchemaComponentMethod');
+        expect(prevented).toEqual({ 'mine:503': true });
+        expect(stop).toHaveBeenCalled();
     });
 });
