@@ -6,12 +6,11 @@ import { emitScanFeedback } from './qr-camera-core.js';
 import { registerSubmitGuard } from './submit-guard.js';
 
 const SYNCED_NOTICE_MS = 5000;
-const HELD_PREVIEW = 5;
 
 /**
  * State and actions behind the offline-queue status partial
- * (components/offline-queue-status): held scans, replay progress, the failed
- * list with Retry and Discard, the paused prompt and the submit guard. Spread
+ * (components/offline-queue-status): one status pill (held, sending, sent,
+ * paused), a failed-scans disclosure with Retry and Discard, and the submit guard. Spread
  * into a component that owns `offlineQueue` (scanner-offline-queue.js) and
  * provides `queueMessageSource()`, `queueFieldName()`, `queueSingle()` and
  * `queueFeedbackSettings()`.
@@ -22,6 +21,7 @@ export function offlineQueueUiMixin() {
         queuedCount: 0,
         heldScans: [],
         failedScans: [],
+        failedOpen: false,
         queuePaused: null,
         queueSyncing: false,
         queueDone: 0,
@@ -284,11 +284,12 @@ export function offlineQueueUiMixin() {
                 detail: { value: entry.code, field: this.queueFieldName(), source: entry.source, scanId: entry.id, reason: 'discarded' },
             }));
             this.refreshQueueView();
+            if (this.failedScans.length === 0) this.failedOpen = false;
             this.focusAfterQueueAction();
         },
 
-        discardAllFailed() {
-            this.failedScans.map((entry) => entry.id).forEach((id) => this.discardFailed(id));
+        toggleFailed() {
+            this.failedOpen = !this.failedOpen;
         },
 
         /** Keep keyboard focus in the field after a row disappears. */
@@ -299,13 +300,13 @@ export function offlineQueueUiMixin() {
 
             this.$nextTick(() => setTimeout(() => {
                 const visible = (element) => element.getClientRects().length > 0;
-                const buttons = [...(root?.querySelectorAll('[data-qr-part="queue.failed"] button') ?? [])].filter(visible);
+                const buttons = [...(root?.querySelectorAll('[data-qr-part="queue.failed-item"] button') ?? [])].filter(visible);
 
                 (buttons[0] ?? root?.querySelector('input, textarea'))?.focus();
             }, 0));
         },
 
-        // What the status partial shows.
+        // What the status pill shows.
         queueView() {
             if (this.queuedCount > 0) {
                 if (this.queuePaused) return 'paused';
@@ -315,41 +316,48 @@ export function offlineQueueUiMixin() {
                 return this.heldScans.some((scan) => scan.attempts > 0) ? 'retrying' : 'waiting';
             }
 
-            return this.queueSynced > 0 ? 'synced' : 'idle';
+            if (this.queueSynced > 0) return 'synced';
+
+            return this.queueOnline === false ? 'offline' : 'idle';
+        },
+
+        /** A single field holds one scan: say so quietly, without a count. */
+        queueIsHint() {
+            return this.queueSingle() && this.queuedCount === 1 && ['offline', 'retrying', 'waiting'].includes(this.queueView());
+        },
+
+        queueTone() {
+            const view = this.queueView();
+
+            if (this.queueIsHint()) return 'gray';
+            if (view === 'syncing') return 'primary';
+
+            return view === 'synced' ? 'success' : 'warning';
         },
 
         queueHeadline() {
-            const view = this.queueView();
+            switch (this.queueView()) {
+                case 'syncing': return this.queueText('queueSyncingMessage', { current: this.queueDone + 1, total: this.queueDone + this.queuedCount });
+                case 'synced': return this.queueText('queueSyncedMessage');
+                case 'paused': return this.queueText(this.queuePaused === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage');
+                case 'idle': return '';
+                default:
+                    if (this.queueIsHint()) return this.queueText('queueHeldSingleMessage');
 
-            if (view === 'syncing') {
-                return this.queueText('queueSyncingMessage', { current: this.queueDone + 1, total: this.queueDone + this.queuedCount });
+                    return this.queueText({ offline: 'queueOfflineMessage', retrying: 'queueRetryingMessage' }[this.queueView()] ?? 'queueHeldMessage');
             }
-
-            if (view === 'synced') return this.queueText('queueSyncedMessage', { count: this.queueSynced });
-
-            if (view === 'idle') return '';
-
-            return this.queueSingle() && this.queuedCount === 1
-                ? this.queueText('queueHeldSingleMessage', { code: this.heldScans[0].code })
-                : this.queueText('queueHeldMessage', { count: this.queuedCount });
         },
 
-        queueDetail() {
+        /** The count beside the headline; empty when the headline already says it. */
+        queueBadge() {
             switch (this.queueView()) {
-                case 'offline': return this.queueText('queueOfflineDetail');
-                case 'retrying': return this.queueText('queueRetryingDetail');
-                case 'paused': return this.queueText(this.queuePaused === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage');
+                case 'synced': return String(this.queueSynced);
+                case 'waiting':
+                case 'retrying':
+                case 'paused':
+                case 'offline': return this.queueIsHint() || this.queuedCount === 0 ? '' : String(this.queuedCount);
                 default: return '';
             }
-        },
-
-        /** The first few held codes; the rest are summed in the headline. */
-        queuePreview() {
-            return this.queueSingle() ? [] : this.heldScans.slice(0, HELD_PREVIEW);
-        },
-
-        queueProgress() {
-            return { value: this.queueDone, max: this.queueDone + this.queuedCount };
         },
     };
 }

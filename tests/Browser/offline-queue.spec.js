@@ -28,6 +28,7 @@ const shot = async (page, theme, name) => {
     if (!shotsDir) return;
 
     mkdirSync(shotsDir, { recursive: true });
+    await page.waitForTimeout(300); // let the 150 ms fade-in finish
     await page.locator('.fi-main').screenshot({ path: `${shotsDir}/${theme}-${name}.png` });
 };
 
@@ -58,10 +59,10 @@ for (const theme of ['light', 'dark']) {
             await typeBurst(page, 'queued', 'Q-3');
             await typeBurst(page, 'single', 'ONE-1');
 
-            await expect(part(page, 'queued', 'queue.headline')).toHaveText('Scans waiting to send: 3');
-            await expect(part(page, 'queued', 'queue.held')).toContainText('BAD-2');
-            await expect(part(page, 'single', 'queue.headline')).toHaveText('Held, waiting to send: ONE-1');
-            await expect(part(page, 'queued', 'offline.banner')).toContainText('Scans are saved and sent');
+            await expect(part(page, 'queued', 'queue.headline')).toHaveText('Offline. Scans are saved and sent later.');
+            await expect(part(page, 'queued', 'queue.badge')).toHaveText('3');
+            await expect(part(page, 'single', 'queue.headline')).toHaveText('Held, will send automatically');
+            await expect(part(page, 'queued', 'offline.banner')).toBeHidden();
             await expect(field(page, 'queued')).toHaveAttribute('data-qr-queue-pending', 'true');
             await shot(page, theme, '1-held-offline');
             expect(await axe(page)).toEqual([]);
@@ -83,7 +84,6 @@ for (const theme of ['light', 'dark']) {
             await page.evaluate(() => window.dispatchEvent(new Event('online')));
             await expect(part(page, 'queued', 'queue.headline')).toHaveText(/Sending \d of 3/);
             await shot(page, theme, '3-sending');
-            await expect(part(page, 'queued', 'queue.progress')).toBeVisible();
             slow = false;
 
             // Done: the rejected scan is on the failed list; the others were applied once.
@@ -91,10 +91,20 @@ for (const theme of ['light', 'dark']) {
             await expect.poll(async () => JSON.parse(await page.getByTestId('applied').textContent()).sort(), { timeout: 20000 })
                 .toEqual(['ONE-1', 'Q-1', 'Q-3']);
             const failed = part(page, 'queued', 'queue.failed');
-            await expect(failed).toBeVisible();
+            const toggle = part(page, 'queued', 'queue.failed-toggle');
+            await expect(part(page, 'queued', 'queue.headline')).toHaveText('All sent');
+            await expect(part(page, 'queued', 'queue.badge')).toHaveText('2');
+            await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+            await expect(failed).toBeHidden();
+            await shot(page, theme, '4a-sent-failed-collapsed');
+            expect(await axe(page)).toEqual([]);
+
+            // The failed list opens from the toggle, by keyboard too.
+            await toggle.focus();
+            await page.keyboard.press('Enter');
+            await expect(toggle).toHaveAttribute('aria-expanded', 'true');
             await expect(failed).toContainText('BAD-2');
             await expect(failed).toContainText('Bad label');
-            await expect(part(page, 'queued', 'queue.headline')).toHaveText('Held scans sent: 2');
             await shot(page, theme, '4-sent-with-failed');
             expect(await axe(page)).toEqual([]);
 
@@ -107,6 +117,7 @@ for (const theme of ['light', 'dark']) {
             // Discard clears it and keeps focus in the field.
             await failed.getByRole('button', { name: 'Discard scan BAD-2' }).press('Enter');
             await expect(failed).toBeHidden();
+            await expect(toggle).toBeHidden();
             await expect(page.locator(':focus')).toBeVisible();
 
             // The save goes through once nothing is held.
@@ -125,7 +136,7 @@ for (const theme of ['light', 'dark']) {
             await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
             const status = part(page, 'queued', 'queue.status');
-            await expect(status).toContainText('session has expired');
+            await expect(status).toContainText('Session expired');
             await expect(status.getByRole('button', { name: 'Reload page' })).toBeVisible();
             await shot(page, theme, '5-paused-session-expired');
             expect(await axe(page)).toEqual([]);
@@ -149,13 +160,14 @@ test('held scans survive a reload while requests fail, then apply once each, in 
     await typeBurst(page, 'queued', 'R-1');
     await typeBurst(page, 'queued', 'BAD-2');
     await typeBurst(page, 'queued', 'R-3');
-    await expect(part(page, 'queued', 'queue.headline')).toHaveText('Scans waiting to send: 3');
+    await expect(part(page, 'queued', 'queue.headline')).toHaveText('Offline. Scans are saved and sent later.');
+    await expect(part(page, 'queued', 'queue.badge')).toHaveText('3');
 
     await context.setOffline(false);
     await page.route(livewireUpdate, (route) => route.abort('internetdisconnected'));
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
-    await expect(part(page, 'queued', 'queue.headline')).toHaveText('Scans waiting to send: 3');
+    await expect(part(page, 'queued', 'queue.badge')).toHaveText('3');
     await page.evaluate(() => {
         window.replayed = [];
         window.addEventListener('qr-scan-replayed', (event) => window.replayed.push([event.detail.value, event.detail.passes]));
