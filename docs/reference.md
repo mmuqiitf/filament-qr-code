@@ -122,6 +122,10 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `continuous.cooldown_ms`       | `300`     | repeat window for continuous fields (`cooldown()` wins) |
 | `sync_options`                 | `'morph'` | when the browser picks up server option changes: `'morph'` (every re-render) or `'refresh'` (only on a `qr-scanner-refresh` / `qr-sequence-refresh` event); `syncOptions()` per field |
 | `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `off` does neither (`offline()` / `blockWhenOffline()`) |
+| `queue.ledger.store`           | `null`    | cache store name for processed scan ids. `null` uses the default store. Use one every web worker shares. The `array` and `null` drivers forget ids between requests; a `null` name is not the `null` driver |
+| `queue.ledger.ttl_minutes`     | `1440`    | how long a processed scan id is remembered |
+| `queue.ledger.max_age_minutes` | `1440`    | a never-applied scan queued longer ago than this is rejected and does not change the field; an id already processed stays a duplicate. Keep it at or below `ttl_minutes` |
+| `queue.ledger.lock_seconds`    | `120`     | how long one request may hold a scan id. Keep it longer than the slowest scan handler. Finishing a request does not release a lock another request took over |
 
 ### `sequence`
 

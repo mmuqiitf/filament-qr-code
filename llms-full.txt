@@ -1933,7 +1933,33 @@ Event::listen(QrCodeScanned::class, function (QrCodeScanned $event): void {
 });
 ```
 
-The event carries `code`, `source`, `field`, and `context`.
+The event carries `code`, `source`, `field`, and `context`. When the scan came with a scan id, `context` also has `scan_id`, `queued_at` and `replayed`, and the audit log includes them.
+
+## Scan ids and exactly-once side effects
+
+A scan the browser sends twice must not be applied twice: a response can be lost after the server already handled the scan, and a held-back scan is sent again later. Give `handleScan()` (and the station listener's `handleGs1Scan()`) a `scanId` (a UUID) and the server remembers its outcome:
+
+```php
+$field->handleScan(code: 'SKU-1', source: 'hardware', scanId: (string) Str::uuid());
+```
+
+Send the same id again and the server skips `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log, writes the recorded result to the field again (state, GS1 fill, `afterStateUpdated()`, and the looked-up record on `acceptScan()`) so the browser converges, and returns the recorded payload with `duplicate: true` plus a `ScanReplayDeduplicated` event. The replay uses the source from the first request, not the retry. Keep `afterStateUpdated()` free of external side effects and put them in `onScanned()`. If a callback throws, the id is not remembered and a retry is processed. `in_flight: true` means another request is still processing the id.
+
+Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message and does not change the field, unless that scan id was already processed: a later retry is still a duplicate, even after the window. The window is the time the browser claims; omitting `queuedAt` skips it. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user (guard and model) or, for a guest, the session, plus the component. A request with neither does not share a ledger with other anonymous requests. Ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share (`null` uses the default store), or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this.
+
+For side effects the funnels do not cover, wrap them in `ScanReplay::once()`. It takes the id from the `$scanId` or `$replay` argument that `onScanned()` and `onRejected()` can ask for:
+
+```php
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
+
+QrScanner::make('sku')
+    ->onScanned(function (string $code, ?string $scanId): void {
+        ScanReplay::once($scanId, fn () => StockMovement::create(['sku' => $code]), scope: 'stock-movement');
+    });
+```
+
+It returns `true` when the callback ran and `false` when that id was already finished for that `scope`. If another request still holds the id, it throws `ScanReplayInFlightException` so you can retry: `false` does not mean the callback is still running. A `null` id always runs.
 
 ## Step closures get `$get`, `$values` and `$step`
 
@@ -2053,7 +2079,8 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | Step hooks | `->onStepAccepted(fn ($step, $result, $code, $record, $source, $values) => ...)`, `->onStepRejected(...)`, `->onCompleted(fn (array $values) => ...)` | [customizing.md](customizing.md#step-hooks-onstepaccepted--onsteprejected) |
 | Conditional steps | `ScanStep::when(fn ($values) => bool)` | [scanning.md](scanning.md#step-order-optional-skips-and-when) |
 | Server control | `goToStep()`, `resetSequence()`, `refreshSequence()`, `setRepeatCount()` | [scanning.md](scanning.md#driving-a-sequence-from-page-code) |
-| Laravel events | `QrCodeScanned`, `ScanAccepted`, `ScanRejected`, `ScanSequenceCompleted` | [events.md](events.md#laravel-events) |
+| Scan ledger | bind your own `Contracts\ScanLedger` (`claim`, `outcome`, `complete`, `release`) to keep scan ids somewhere other than the cache; `ScanReplay::once()` for your own side effects | [customizing.md](customizing.md#scan-ids-and-exactly-once-side-effects) |
+| Laravel events | `QrCodeScanned`, `ScanAccepted`, `ScanRejected`, `ScanReplayDeduplicated`, `ScanSequenceCompleted` | [events.md](events.md#laravel-events) |
 | Macros | `QrScanner::macro()`, `QrScanSequence::macro()`, `QrCollector::macro()`, `ScanStep::macro()` | [customizing.md](customizing.md#macros) |
 | Global defaults | Filament's `QrScanner::configureUsing(fn (QrScanner $field) => ...)` (any component), plus `config/qr-code.php` | [reference.md](reference.md#configuration) |
 | Reusable fields | `php artisan make:qr-scan-field Name [--sequence]`, publishable stubs | [customizing.md](customizing.md#reusable-field-classes-makeqr-scan-field) |
@@ -2164,9 +2191,12 @@ All live in `Mmuqiitf\FilamentQrCode\Events`. Listen with `Event::listen()` or a
 | Event | Properties | Fired when |
 | --- | --- | --- |
 | `QrCodeScanned` | `string $code`, `string $source`, `?string $field`, `array $context` | every scan the server sees: `handleScan()`, `triggerOnScan()`, an accepted server check, an accepted sequence step, a `QrCollectAction` scan |
-| `ScanAccepted` | `ScanResult $result`, `string $field`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId`, `?string $sequence`, `array $values` | a server check passed (a field, or a sequence step: then `$field` is the step key, `$sequence` the sequence's state path and `$values` the values at the time) |
+| `ScanAccepted` | `ScanResult $result`, `string $field`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId`, `?string $sequence`, `array $values`, `?ScanReplayContext $replay` | a server check passed (a field, or a sequence step: then `$field` is the step key, `$sequence` the sequence's state path and `$values` the values at the time) |
 | `ScanRejected` | same as `ScanAccepted` | a server check failed |
+| `ScanReplayDeduplicated` | `string $scanId`, `array $outcome`, `?string $field`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId` | a scan id the server already processed arrived again; its side effects and other events did not run again (see [Scan ids](customizing.md#scan-ids-and-exactly-once-side-effects)) |
 | `ScanSequenceCompleted` | `array $values`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId` | a sequence completed on the server and the whole-set check passed |
+
+`$replay` is `null` unless the scan came with a scan id. Then it carries `$scanId`, `$queuedAt` (when a queued scan was scanned, as the browser claims) and `replayed()`; `QrCodeScanned::$context` gets the same as `scan_id`, `queued_at` and `replayed`.
 
 With `audit.enabled`, the package's own `Listeners\LogQrCodeScanListener` logs every `QrCodeScanned` (see [Audit scans](customizing.md#audit-scans)).
 
@@ -2299,6 +2329,10 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `continuous.cooldown_ms`       | `300`     | repeat window for continuous fields (`cooldown()` wins) |
 | `sync_options`                 | `'morph'` | when the browser picks up server option changes: `'morph'` (every re-render) or `'refresh'` (only on a `qr-scanner-refresh` / `qr-sequence-refresh` event); `syncOptions()` per field |
 | `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `off` does neither (`offline()` / `blockWhenOffline()`) |
+| `queue.ledger.store`           | `null`    | cache store name for processed scan ids. `null` uses the default store. Use one every web worker shares. The `array` and `null` drivers forget ids between requests; a `null` name is not the `null` driver |
+| `queue.ledger.ttl_minutes`     | `1440`    | how long a processed scan id is remembered |
+| `queue.ledger.max_age_minutes` | `1440`    | a never-applied scan queued longer ago than this is rejected and does not change the field; an id already processed stays a duplicate. Keep it at or below `ttl_minutes` |
+| `queue.ledger.lock_seconds`    | `120`     | how long one request may hold a scan id. Keep it longer than the slowest scan handler. Finishing a request does not release a lock another request took over |
 
 ### `sequence`
 
@@ -3636,7 +3670,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
-| `handleScan(string $code, string $source): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
+| `handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
 | `hardwareInput(HardwareInputScope\|Closure $scope = HardwareInputScope::Focus, Closure\|bool $enabled = true): static` | Focus: wedge scans reach this field only while it has focus (default). Page: the field also catches wedge scans when no scan field has focus. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `keepCameraOpen(Closure\|bool $condition = true): static` | Continuous mode: keep the camera running between scans. |
@@ -3649,9 +3683,9 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `normalizeUsing(Closure $normalizer): static` | Live-scan normalizer (runs on every Livewire state update, including camera and hardware scans). Shorthand for afterStateUpdated() so the live hook is discoverable next to the programmatic-only scanFormat(). |
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
-| `onRejected(?Closure $callback): static` | Callback run on a rejected server-checked scan (injects $code, $record, $source, $result). |
+| `onRejected(?Closure $callback): static` | Callback run on a rejected server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). |
 | `onScan(?Closure $callback): static` | Programmatic-only callback. Invoke via triggerOnScan() in custom flows — live scans dispatch the `qr-scanned` window event and update Livewire state directly instead. |
-| `onScanned(?Closure $callback): static` | Callback run on an accepted server-checked scan (injects $code, $record, $source, $result). |
+| `onScanned(?Closure $callback): static` | Callback run on an accepted server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). |
 | `pauseOnReject(Closure\|bool $condition = true): static` | Continuous mode: pause until the error is dismissed instead of scanning on. |
 | `pipe(ScanCheckStage\|string ...$stages): static` | Add custom checks that run after the rules, lookup and closures. |
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
@@ -3685,7 +3719,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `fallbackToAnyInput(Closure\|bool $condition = true): static` | Fill the first empty input in this listener's form when no registered field is free; false dispatches `qr-scan-unrouted` (config `hardware_scanner.fallback_to_any_input`). |
 | `fields(Closure\|array $fields): static` | Field names (dot paths allowed) the listener routes scans into. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
-| `handleGs1Scan(string $code): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
+| `handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
@@ -4326,7 +4360,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [])` | Dispatched when a server-checked scan passes its checks. |
+| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [], ?ScanReplayContext $replay = null)` | Dispatched when a server-checked scan passes its checks. |
 
 ### `ScanRejected`
 
@@ -4334,7 +4368,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [])` | Dispatched when a server-checked scan fails its checks. |
+| `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [], ?ScanReplayContext $replay = null)` | Dispatched when a server-checked scan fails its checks. |
 
 ### `ScanSequenceCompleted`
 
@@ -4457,6 +4491,10 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `scan.cooldown_ms` | `1500` |
 | `scan.clear_on_reject` | `true` |
 | `scan.offline` | `'banner'` |
+| `scan.queue.ledger.store` | `null` |
+| `scan.queue.ledger.ttl_minutes` | `1440` |
+| `scan.queue.ledger.max_age_minutes` | `1440` |
+| `scan.queue.ledger.lock_seconds` | `120` |
 | `scan.continuous.display` | `'empty'` |
 | `scan.continuous.pause_on_reject` | `false` |
 | `scan.continuous.keep_camera_open` | `false` |

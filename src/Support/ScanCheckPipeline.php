@@ -42,6 +42,25 @@ final readonly class ScanCheckPipeline
         public ?object $component = null,
     ) {}
 
+    /**
+     * The looked-up record for a replay, or null when there is no lookup or it misses.
+     * Does not re-run rules, closures, or stages.
+     */
+    public function lookupRecord(string $code, ?ScanInput $source, Closure $evaluate): mixed
+    {
+        if ($this->lookupModel === null && $this->lookupResolver === null) {
+            return null;
+        }
+
+        try {
+            $record = $this->lookUp($code, $source, $evaluate, []);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $record instanceof ScanResult ? null : $record;
+    }
+
     public function hasChecks(): bool
     {
         return $this->rules !== []

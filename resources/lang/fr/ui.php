@@ -63,6 +63,7 @@ return [
     'scanning_paused' => 'Scan en pause.',
     'resume_scanning' => 'Reprendre le scan',
     'scan_failed' => 'Le scan n\'a pas pu être vérifié. Veuillez réessayer.',
+    'scan_replay_expired' => 'Ce scan a été retenu trop longtemps et n\'a pas été appliqué. Scannez-le à nouveau.',
     'step_inactive' => 'Cette étape ne s\'applique pas pour le moment.',
     'repeat_full' => 'Cette étape a déjà :count codes.',
     'duplicate_in_step' => '« :code » a déjà été scanné à cette étape.',

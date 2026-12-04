@@ -193,3 +193,24 @@ it('stays quiet about a usable offline mode', function () {
         ->assertSuccessful()
         ->doesntExpectOutputToContain('[WARN] qr-code.scan.offline');
 });
+
+it('warns when the scan ledger cannot remember scan ids or outlives its window', function (array $config, string $message) {
+    publishDoctorAssets();
+    config()->set($config);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain("[WARN] {$message}");
+})->with([
+    'array store' => [['cache.stores.array.driver' => 'array', 'qr-code.scan.queue.ledger.store' => 'array'], 'The scan ledger uses the [array] cache store (array driver)'],
+    'window longer than ttl' => [['cache.stores.file.driver' => 'file', 'qr-code.scan.queue.ledger.store' => 'file', 'qr-code.scan.queue.ledger.max_age_minutes' => 2000], 'qr-code.scan.queue.ledger.max_age_minutes is longer than ttl_minutes'],
+]);
+
+it('passes the scan ledger check on a persistent store', function () {
+    publishDoctorAssets();
+    config()->set(['cache.stores.file.driver' => 'file', 'qr-code.scan.queue.ledger.store' => 'file']);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[PASS] Scan ledger store [file] persists scan ids');
+});

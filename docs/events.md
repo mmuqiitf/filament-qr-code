@@ -71,8 +71,11 @@ All live in `Mmuqiitf\FilamentQrCode\Events`. Listen with `Event::listen()` or a
 | Event | Properties | Fired when |
 | --- | --- | --- |
 | `QrCodeScanned` | `string $code`, `string $source`, `?string $field`, `array $context` | every scan the server sees: `handleScan()`, `triggerOnScan()`, an accepted server check, an accepted sequence step, a `QrCollectAction` scan |
-| `ScanAccepted` | `ScanResult $result`, `string $field`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId`, `?string $sequence`, `array $values` | a server check passed (a field, or a sequence step: then `$field` is the step key, `$sequence` the sequence's state path and `$values` the values at the time) |
+| `ScanAccepted` | `ScanResult $result`, `string $field`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId`, `?string $sequence`, `array $values`, `?ScanReplayContext $replay` | a server check passed (a field, or a sequence step: then `$field` is the step key, `$sequence` the sequence's state path and `$values` the values at the time) |
 | `ScanRejected` | same as `ScanAccepted` | a server check failed |
+| `ScanReplayDeduplicated` | `string $scanId`, `array $outcome`, `?string $field`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId` | a scan id the server already processed arrived again; its side effects and other events did not run again (see [Scan ids](customizing.md#scan-ids-and-exactly-once-side-effects)) |
 | `ScanSequenceCompleted` | `array $values`, `?string $statePath`, `?string $livewireClass`, `?string $livewireId` | a sequence completed on the server and the whole-set check passed |
+
+`$replay` is `null` unless the scan came with a scan id. Then it carries `$scanId`, `$queuedAt` (when a queued scan was scanned, as the browser claims) and `replayed()`; `QrCodeScanned::$context` gets the same as `scan_id`, `queued_at` and `replayed`.
 
 With `audit.enabled`, the package's own `Listeners\LogQrCodeScanListener` logs every `QrCodeScanned` (see [Audit scans](customizing.md#audit-scans)).

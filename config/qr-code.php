@@ -97,6 +97,25 @@ return [
         // banner: show an offline notice. block: also reject new scans until
         // the browser is online. off: neither. Per field: offline() / blockWhenOffline().
         'offline' => 'banner',
+        // Scan ids: a scan the browser sends again with the same id (a retry
+        // after a lost response, or a queued scan replayed after a reconnect)
+        // is applied once. ledger.store: cache store name for the ids. null
+        // uses the default cache store, which is fine when that store is shared
+        // by every web worker. Do not point it at a store whose driver is
+        // array or null: those forget ids between requests.
+        // ledger.ttl_minutes: how long a processed id is remembered.
+        // ledger.max_age_minutes: a scan queued longer ago is rejected, unless
+        // that id was already processed.
+        // ledger.lock_seconds: how long one request may hold an id. Keep it
+        // longer than the slowest scan handler.
+        'queue' => [
+            'ledger' => [
+                'store' => null,
+                'ttl_minutes' => 1440,
+                'max_age_minutes' => 1440,
+                'lock_seconds' => 120,
+            ],
+        ],
         'continuous' => [
             'display' => 'empty',
             'pause_on_reject' => false,
