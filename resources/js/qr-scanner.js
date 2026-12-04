@@ -25,6 +25,7 @@ import { FLASH_CLASSES, flashElement, playOutcomeFeedback } from './feedback.js'
 import { changedKeys, feedSource, listenForControlEvents, observeOptions, readOptionsAttribute } from './runtime-control.js';
 import { bindOnlineState, offlineBlockResult, rememberRejection } from './online-state.js';
 import { createScanQueue } from './scanner-offline-queue.js';
+import { offlineQueueUiMixin } from './queue-ui.js';
 
 const DEFAULT_OPTIONS = {
     nextField: null,
@@ -80,6 +81,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
     return {
         ...cameraControlsMixin(),
         ...announcerMixin(),
+        ...offlineQueueUiMixin(),
         // State
         value: state,
         statePath: statePath,
@@ -98,9 +100,6 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         isPaused: false,
         isOnline: true,
         offlineMode: 'banner',
-        offlineQueue: null,
-        queuedCount: 0,
-        queuePaused: null,
         rejectionMessage: '',
         rejectionReasons: [],
         queuedScan: null,
@@ -566,6 +565,15 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 return false;
             }
 
+            // Offline (or scans already waiting) in queue mode: hold the typed code like a scan
+            // instead of a submit that cannot reach the server.
+            if (this.offlineQueue && (this.isOnline === false || this.offlineQueue.size() > 0)) {
+                event.preventDefault();
+                await this.handleScanResult(typed, 'manual');
+
+                return false;
+            }
+
             if (!this.options.serverCheck || typeof this.$wire?.$commit !== 'function') return undefined;
 
             event.preventDefault();
@@ -763,7 +771,9 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 this.emitDefaultFeedback();
             }
 
-            this.announceAccepted(code);
+            if (!replayed) {
+                this.announceAccepted(code);
+            }
 
             const extra = replayed ? { replayed: true } : {};
             window.dispatchEvent(new CustomEvent('qr-scan-accepted', { detail: { value: code, field, source, recordKey, mode, ...extra } }));
@@ -811,6 +821,15 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         applyRejected({ code, source, message, checked }, field, { replayed = false } = {}) {
             const { clearOnReject, pauseOnReject, errorFeedback, beepFrequency, beepDurationMs, mode } = this.options;
 
+            // A held scan the server refused went to the failed list (queue-ui.js). The
+            // operator may be gone or busy with the next item: no beep, no pause, no
+            // clearing of what is in the field now, and the summary is announced once.
+            if (replayed) {
+                window.dispatchEvent(new CustomEvent('qr-scan-rejected', { detail: { value: code, field, source, message, mode, replayed: true } }));
+
+                return;
+            }
+
             if (clearOnReject) {
                 this.value = '';
             }
@@ -824,142 +843,112 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 this.rejectionMessage = message ?? '';
             }
 
-            if (this.isContinuous() && pauseOnReject && !replayed) {
+            if (this.isContinuous() && pauseOnReject) {
                 this.isPaused = true;
                 window.dispatchEvent(new CustomEvent('qr-scan-paused', { detail: { field } }));
             }
 
-            if (!replayed) {
-                playOutcomeFeedback('error', errorFeedback, {
-                    element: this.flashTargetFor('error', errorFeedback),
-                    beepFrequency,
-                    beepDurationMs,
-                });
-            }
+            playOutcomeFeedback('error', errorFeedback, {
+                element: this.flashTargetFor('error', errorFeedback),
+                beepFrequency,
+                beepDurationMs,
+            });
 
             this.announceRejected(code, message);
 
-            const extra = replayed ? { replayed: true } : {};
-            window.dispatchEvent(new CustomEvent('qr-scan-rejected', { detail: { value: code, field, source, message, mode, ...extra } }));
+            window.dispatchEvent(new CustomEvent('qr-scan-rejected', { detail: { value: code, field, source, message, mode } }));
         },
 
         setUpOfflineQueue() {
             const { serverCheck, componentKey, scanFailedMessage } = this.options;
 
-            this.offlineQueue = this.offlineMode === 'queue' && serverCheck
+            const queue = this.offlineMode === 'queue' && serverCheck
                 ? createScanQueue({
                     options: this.options,
                     wire: this.$wire,
                     componentKey,
                     scanFailedMessage,
-                    single: () => !this.isContinuous(),
-                    onChange: (size) => {
-                        this.queuedCount = size;
-                    },
+                    single: () => this.queueSingle(),
+                    ...this.queueHandlers(),
                     onSettled: (entry, result) => this.settleQueuedScan(entry, result),
-                    onPaused: (reason) => {
-                        this.queuePaused = reason;
-                        window.dispatchEvent(new CustomEvent('qr-scan-queue-paused', { detail: { field: this.fieldName(), reason, queued: this.queuedCount } }));
-                    },
                 })
                 : null;
 
-            if (!this.offlineQueue) {
-                this.queuedCount = 0;
-
-                return;
+            if (queue) {
+                this.attachQueue(queue);
+            } else {
+                this.refreshQueueView();
             }
-
-            this.kickOfflineQueue = () => {
-                this.queuePaused = null;
-                this.offlineQueue?.kick({ force: true });
-            };
-            this.kickWhenVisible = () => {
-                if (document.visibilityState === 'visible') this.kickOfflineQueue();
-            };
-            window.addEventListener('online', this.kickOfflineQueue);
-            document.addEventListener('visibilitychange', this.kickWhenVisible);
         },
 
         tearDownOfflineQueue() {
-            if (this.kickOfflineQueue) {
-                window.removeEventListener('online', this.kickOfflineQueue);
-                document.removeEventListener('visibilitychange', this.kickWhenVisible);
-                this.kickOfflineQueue = null;
-                this.kickWhenVisible = null;
-            }
+            this.detachQueue();
+        },
 
-            this.offlineQueue?.stop();
-            this.offlineQueue = null;
+        // What the shared queue UI (queue-ui.js) needs from a scanner field.
+        queueMessageSource() {
+            return this.options;
+        },
+
+        queueFieldName() {
+            return this.fieldName();
+        },
+
+        queueSingle() {
+            return !this.isContinuous();
+        },
+
+        queueFeedbackSettings() {
+            return this.options;
         },
 
         /** A scan held back: pending, not applied. A full queue rejects the new scan. */
         queueScan(scan, field, { failed = false } = {}) {
             const { code, source } = scan;
-            const added = this.offlineQueue.add(scan);
+            const held = this.holdForQueue(scan, { failed });
 
-            if (!added.ok) {
+            if (!held.ok) {
                 const rejected = { passes: false, code, source, message: this.offlineQueue.fullMessage, recordKey: null, checked: false, failure: null };
                 this.applyRejected(rejected, field);
 
                 return rejected;
             }
 
-            // Pending, not applied: a continuous field's input is ready for the next scan.
-            if (this.isContinuous()) {
+            // The input is ready for the next scan; a typed value is held, not left behind.
+            if (this.isContinuous() || source === 'manual') {
                 this.value = '';
             }
 
-            added.superseded.forEach((entry) => window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                detail: { value: entry.code, field, source: entry.source, scanId: entry.id, reason: 'superseded' },
-            })));
-
-            window.dispatchEvent(new CustomEvent('qr-scan-queued', {
-                detail: { value: code, field, source, scanId: added.entry.id, queued: this.queuedCount, mode: this.options.mode },
-            }));
-
-            // A scan that just failed waits out the first backoff; others go now if they can.
-            if (failed) {
-                this.offlineQueue.backoff(1);
-            } else {
-                this.offlineQueue.kick();
-            }
-
-            return { passes: false, queued: true, code, source, scanId: added.entry.id };
+            return { passes: false, queued: true, code, source, scanId: held.entry.id };
         },
 
         settleQueuedScan(entry, result) {
-            const field = this.fieldName();
+            if (!result.expired) {
+                const settled = { ...result, code: result.code ?? entry.code, source: entry.source };
+                const field = this.fieldName();
 
-            if (result.expired) {
-                window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                    detail: { value: entry.code, field, source: entry.source, scanId: entry.id, reason: 'expired' },
+                if (settled.passes) {
+                    this.applyAccepted(settled, field, { replayed: true });
+                } else {
+                    this.applyRejected(settled, field, { replayed: true });
+                }
+
+                window.dispatchEvent(new CustomEvent('qr-scan-replayed', {
+                    detail: {
+                        value: settled.code,
+                        field,
+                        source: entry.source,
+                        scanId: entry.id,
+                        queuedAt: entry.queuedAt,
+                        passes: settled.passes === true,
+                        duplicate: settled.duplicate === true,
+                        message: settled.message ?? null,
+                        queued: this.queuedCount,
+                    },
                 }));
-
-                return;
             }
 
-            const settled = { ...result, code: result.code ?? entry.code, source: entry.source };
-
-            if (settled.passes) {
-                this.applyAccepted(settled, field, { replayed: true });
-            } else {
-                this.applyRejected(settled, field, { replayed: true });
-            }
-
-            window.dispatchEvent(new CustomEvent('qr-scan-replayed', {
-                detail: {
-                    value: settled.code,
-                    field,
-                    source: entry.source,
-                    scanId: entry.id,
-                    queuedAt: entry.queuedAt,
-                    passes: settled.passes === true,
-                    duplicate: settled.duplicate === true,
-                    message: settled.message ?? null,
-                    queued: this.queuedCount,
-                },
-            }));
+            this.queueSettled(entry, result);
         },
 
         advanceFocus(targetFieldName) {

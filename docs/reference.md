@@ -124,6 +124,7 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner` scans until the server can be reached (other camera surfaces block), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
 | `queue.max_items`              | `200`     | offline queue: most scans one field holds in the browser. A full queue rejects the new scan |
 | `queue.ttl_minutes`            | `720`     | offline queue: a held scan older than this is dropped in the browser (`qr-scan-queue-dropped`) |
+| `queue.submit_guard`           | `'block'` | offline queue: a form submit while scans are held. `block` stops it, `warn` asks for confirmation, `off` does nothing (`queueSubmitGuard()`) |
 | `queue.storage`                | `'local'` | offline queue: `local` (localStorage, survives a reload; falls back to memory) or `memory` (this page only) |
 | `queue.ledger.store`           | `null`    | cache store name for processed scan ids. `null` uses the default store. Use one every web worker shares. The `array` and `null` drivers forget ids between requests; a `null` name is not the `null` driver |
 | `queue.ledger.ttl_minutes`     | `1440`    | how long a processed scan id is remembered |

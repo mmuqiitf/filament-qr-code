@@ -30,9 +30,16 @@ class OfflineQueueSmoke extends Page
     /** @var list<string> */
     public array $applied = [];
 
+    public int $saves = 0;
+
     public function mount(): void
     {
         $this->form->fill();
+    }
+
+    public function save(): void
+    {
+        $this->saves++;
     }
 
     public function form(Schema $schema): Schema
@@ -43,6 +50,15 @@ class OfflineQueueSmoke extends Page
                 QrScanner::make('queued')
                     ->label('Queued')
                     ->mode(ScanMode::Continuous)
+                    ->queueWhenOffline()
+                    ->rejectWhen(fn (?string $state): bool => str_starts_with((string) $state, 'BAD'), 'Bad label')
+                    ->onScanned(function (ScanResult $result): void {
+                        $this->applied[] = $result->code;
+                    })
+                    ->sound(false)
+                    ->vibrate(false),
+                QrScanner::make('single')
+                    ->label('Single')
                     ->queueWhenOffline()
                     ->rejectWhen(fn (?string $state): bool => str_starts_with((string) $state, 'BAD'), 'Bad label')
                     ->onScanned(function (ScanResult $result): void {

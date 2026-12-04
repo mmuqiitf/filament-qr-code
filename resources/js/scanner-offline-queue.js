@@ -24,7 +24,7 @@ function webLocks() {
  * `onChange(size)`, `onSettled(entry, result)`, `onPaused(reason)` and
  * `single()` (a single-value field keeps only its newest scan).
  */
-export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', single, onChange, onSettled, onPaused }) {
+export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', single, onChange, onSettled, onPaused, onSending, onIdle }) {
     const config = options.offlineQueue ?? {};
 
     if (!config.key || !componentKey || !wire) {
@@ -37,7 +37,7 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
     const ownKey = `${baseKey}:${tabId()}`;
     const locks = webLocks();
 
-    purgeExpiredQueues(storage, { ttlMs });
+    purgeExpiredQueues(storage, { ttlMs, skip: ownKey });
 
     const releaseOwner = holdOwnerLock(locks, ownKey);
     const queue = createOfflineQueue({ key: ownKey, storage, maxItems: Math.max(1, Number(config.maxItems) || 200), ttlMs });
@@ -60,11 +60,15 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
             onSettled(entry, result);
         },
         onPaused: (reason, entry) => onPaused(reason, entry),
+        onSending,
+        onIdle,
     });
 
     const api = {
         queue,
         fullMessage: config.fullMessage || '',
+        submitGuard: ['block', 'warn', 'off'].includes(config.submitGuard) ? config.submitGuard : 'block',
+        volatile: storage.memory === true,
         size: () => queue.size(),
         newScanId,
 

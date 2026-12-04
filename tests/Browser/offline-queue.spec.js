@@ -1,42 +1,161 @@
+import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+// FQC_SCREENSHOTS=/some/dir saves a picture of every state, light and dark.
+const shotsDir = process.env.FQC_SCREENSHOTS;
+
 const field = (page, name) => page.locator(`[data-field-name="${name}"]`).first();
+const part = (page, name, key) => field(page, name).locator(`[data-qr-part="${key}"]`);
+const livewireUpdate = (url) => /\/livewire[^/]*\/update/.test(url.pathname);
 
 const typeBurst = async (page, name, value) => {
-    const input = field(page, name).locator('[data-qr-part="scanner.input"]');
-    await input.focus();
+    await field(page, name).locator('[data-qr-part="scanner.input"]').focus();
     await page.keyboard.type(value, { delay: 8 });
     await page.keyboard.press('Enter');
 };
 
-test('queueWhenOffline holds scans made offline and applies each once, in order, when back online', async ({ page, context }) => {
+const axe = async (page) => (await new AxeBuilder({ page })
+    .include('.fi-main')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
+    .analyze()).violations.map((violation) => ({
+    id: violation.id,
+    impact: violation.impact,
+    targets: violation.nodes.map((node) => node.target.join(' ')),
+}));
+
+const shot = async (page, theme, name) => {
+    if (!shotsDir) return;
+
+    mkdirSync(shotsDir, { recursive: true });
+    await page.locator('.fi-main').screenshot({ path: `${shotsDir}/${theme}-${name}.png` });
+};
+
+const open = async (page) => {
     await page.goto('/workbench/offline-queue-smoke');
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => {
         Object.keys(localStorage).filter((key) => key.startsWith('fqc:queue:')).forEach((key) => localStorage.removeItem(key));
+    });
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+};
+
+for (const theme of ['light', 'dark']) {
+    test.describe(`queue states (${theme})`, () => {
+        test.beforeEach(async ({ page }) => {
+            await page.addInitScript((mode) => localStorage.setItem('filament:theme:mode', mode), theme);
+            await page.emulateMedia({ colorScheme: theme });
+        });
+
+        test('held, sending, sent, failed (retry and discard), paused and the submit guard', async ({ page, context }) => {
+            await open(page);
+
+            // Offline: held scans, and a single field says what it holds.
+            await context.setOffline(true);
+            await typeBurst(page, 'queued', 'Q-1');
+            await typeBurst(page, 'queued', 'BAD-2');
+            await typeBurst(page, 'queued', 'Q-3');
+            await typeBurst(page, 'single', 'ONE-1');
+
+            await expect(part(page, 'queued', 'queue.headline')).toHaveText('Scans waiting to send: 3');
+            await expect(part(page, 'queued', 'queue.held')).toContainText('BAD-2');
+            await expect(part(page, 'single', 'queue.headline')).toHaveText('Held, waiting to send: ONE-1');
+            await expect(part(page, 'queued', 'offline.banner')).toContainText('Scans are saved and sent');
+            await expect(field(page, 'queued')).toHaveAttribute('data-qr-queue-pending', 'true');
+            await shot(page, theme, '1-held-offline');
+            expect(await axe(page)).toEqual([]);
+
+            // The submit guard stops a save with scans still held.
+            await page.getByRole('button', { name: 'Save' }).click();
+            await expect(part(page, 'queued', 'queue.submit-notice')).toContainText('Scans are still waiting to be sent (4)');
+            await expect(page.getByTestId('saves')).toHaveText('0');
+            await shot(page, theme, '2-submit-blocked');
+            expect(await axe(page)).toEqual([]);
+
+            // Back online, with a slow server: progress while sending.
+            await context.setOffline(false);
+            let slow = true;
+            await page.route(livewireUpdate, async (route) => {
+                if (slow) await new Promise((resolve) => setTimeout(resolve, 900));
+                await route.continue();
+            });
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(part(page, 'queued', 'queue.headline')).toHaveText(/Sending \d of 3/);
+            await shot(page, theme, '3-sending');
+            await expect(part(page, 'queued', 'queue.progress')).toBeVisible();
+            slow = false;
+
+            // Done: the rejected scan is on the failed list; the others were applied once.
+            // (Each field has its own queue, so the two fields may interleave.)
+            await expect.poll(async () => JSON.parse(await page.getByTestId('applied').textContent()).sort(), { timeout: 20000 })
+                .toEqual(['ONE-1', 'Q-1', 'Q-3']);
+            const failed = part(page, 'queued', 'queue.failed');
+            await expect(failed).toBeVisible();
+            await expect(failed).toContainText('BAD-2');
+            await expect(failed).toContainText('Bad label');
+            await expect(part(page, 'queued', 'queue.headline')).toHaveText('Held scans sent: 2');
+            await shot(page, theme, '4-sent-with-failed');
+            expect(await axe(page)).toEqual([]);
+
+            // Keyboard: Retry is a button; a retried scan that is refused again lands back on the list.
+            await failed.getByRole('button', { name: 'Retry scan BAD-2' }).focus();
+            await page.keyboard.press('Enter');
+            await expect(failed.locator('[data-qr-part="queue.failed-item"]')).toHaveCount(1);
+            await expect(failed).toContainText('BAD-2');
+
+            // Discard clears it and keeps focus in the field.
+            await failed.getByRole('button', { name: 'Discard scan BAD-2' }).press('Enter');
+            await expect(failed).toBeHidden();
+            await expect(page.locator(':focus')).toBeVisible();
+
+            // The save goes through once nothing is held.
+            await page.getByRole('button', { name: 'Save' }).click();
+            await expect(page.getByTestId('saves')).toHaveText('1');
+        });
+
+        test('pauses with a reload prompt when the session expired, and keeps the scans', async ({ page, context }) => {
+            await open(page);
+            await context.setOffline(true);
+            await typeBurst(page, 'queued', 'S-1');
+            await context.setOffline(false);
+
+            page.on('dialog', (dialog) => dialog.dismiss());
+            await page.route(livewireUpdate, (route) => route.fulfill({ status: 419, body: 'CSRF token mismatch' }));
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+            const status = part(page, 'queued', 'queue.status');
+            await expect(status).toContainText('session has expired');
+            await expect(status.getByRole('button', { name: 'Reload page' })).toBeVisible();
+            await shot(page, theme, '5-paused-session-expired');
+            expect(await axe(page)).toEqual([]);
+
+            // The scans were kept: after a reload (new session) the page sends them.
+            await page.unroute(livewireUpdate);
+            await page.reload();
+            await expect(page.getByTestId('applied')).toHaveText('["S-1"]', { timeout: 20000 });
+        });
+    });
+}
+
+test('held scans survive a reload while requests fail, then apply once each, in order', async ({ page, context }) => {
+    await open(page);
+    await page.evaluate(() => {
         window.replayed = [];
         window.addEventListener('qr-scan-replayed', (event) => window.replayed.push([event.detail.value, event.detail.passes]));
     });
 
     await context.setOffline(true);
-    await expect(field(page, 'queued').locator('[data-qr-part="offline.banner"]')).toBeVisible();
-
-    await typeBurst(page, 'queued', 'Q-1');
+    await typeBurst(page, 'queued', 'R-1');
     await typeBurst(page, 'queued', 'BAD-2');
-    await typeBurst(page, 'queued', 'Q-3');
+    await typeBurst(page, 'queued', 'R-3');
+    await expect(part(page, 'queued', 'queue.headline')).toHaveText('Scans waiting to send: 3');
 
-    const count = field(page, 'queued').locator('[data-qr-part="offline.queue-count"]');
-    await expect(count).toHaveText('3');
-    await expect(page.getByTestId('applied')).toHaveText('[]');
-
-    // Held scans survive a reload of the same tab.
     await context.setOffline(false);
-    const livewireUpdate = (url) => /\/livewire[^/]*\/update/.test(url.pathname);
     await page.route(livewireUpdate, (route) => route.abort('internetdisconnected'));
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
-    await expect(field(page, 'queued').locator('[data-qr-part="offline.queue-count"]')).toHaveText('3');
+    await expect(part(page, 'queued', 'queue.headline')).toHaveText('Scans waiting to send: 3');
     await page.evaluate(() => {
         window.replayed = [];
         window.addEventListener('qr-scan-replayed', (event) => window.replayed.push([event.detail.value, event.detail.passes]));
@@ -44,14 +163,6 @@ test('queueWhenOffline holds scans made offline and applies each once, in order,
     await page.unroute(livewireUpdate);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
-    await expect(page.getByTestId('applied')).toHaveText('["Q-1","Q-3"]', { timeout: 15000 });
-    await expect(field(page, 'queued').locator('[data-qr-part="offline.queue-count"]')).toBeHidden();
-    expect(await page.evaluate(() => window.replayed)).toEqual([['Q-1', true], ['BAD-2', false], ['Q-3', true]]);
-
-    const axeResults = await new AxeBuilder({ page })
-        .include('.fi-main')
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
-        .analyze();
-
-    expect(axeResults.violations.map((violation) => violation.id)).toEqual([]);
+    await expect(page.getByTestId('applied')).toHaveText('["R-1","R-3"]', { timeout: 20000 });
+    expect(await page.evaluate(() => window.replayed)).toEqual([['R-1', true], ['BAD-2', false], ['R-3', true]]);
 });

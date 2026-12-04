@@ -17,8 +17,8 @@ Every event the package fires or listens for. Browser events are dispatched on `
 | `qr-scan-resumed` | `{ field }` | the operator or page code resumed a paused field |
 | `qr-hardware-scanned` | `{ value, field }` | a keyboard-wedge burst was delivered to a field |
 | `qr-scan-queued` | `{ value, field, source, scanId, queued, mode }` | `queueWhenOffline()`: the scan is held in the browser (pending, not applied); `queued` is how many are waiting |
-| `qr-scan-replayed` | `{ value, field, source, scanId, queuedAt, passes, duplicate, message, queued }` | a held scan got its answer. `qr-scan-accepted` / `qr-scan-rejected` / `qr-scanned` fire for it too, with `replayed: true` and no beep |
-| `qr-scan-queue-dropped` | `{ value, field, source, scanId, reason }` | a held scan was dropped: `expired` (older than `queue.ttl_minutes`) or `superseded` (a single field got a newer scan) |
+| `qr-scan-replayed` | `{ value, field, source, scanId, queuedAt, passes, duplicate, message, queued }` | a held scan got its answer. `qr-scan-accepted` / `qr-scan-rejected` / `qr-scanned` fire for it too, with `replayed: true`. A replayed rejection makes no sound, does not pause the field and does not clear it: the scan goes to the failed list for Retry or Discard |
+| `qr-scan-queue-dropped` | `{ value, field, source, scanId, reason }` | a held scan was dropped: `expired` (older than `queue.ttl_minutes`; the scan also appears in the failed list), `superseded` (a single field got a newer scan) or `discarded` (the operator discarded a failed scan) |
 | `qr-scan-queue-paused` | `{ field, reason, queued }` | replay stopped: `session_expired` (419; reload the page, the scans are kept) or `unauthorized` (401/403). It resumes on the next scan, `online` event or page show |
 
 `source` is `camera`, `hardware`, `upload` or `manual`. `mode` is `single` or `continuous` (see [Continuous mode](scanning.md#continuous-mode)).
