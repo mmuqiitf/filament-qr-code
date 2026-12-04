@@ -202,7 +202,7 @@ describe('qrScanner offline queue: what the operator sees', () => {
         expect(dropped).toEqual([expect.objectContaining({ value: 'F-2', reason: 'discarded' })]);
     });
 
-    it('walks through offline, sending and sent, with progress', async () => {
+    it('walks through offline, sending and sent', async () => {
         const open = [];
         const { scanner } = mountQueued({
             respond: (key, method, { code }) => new Promise((resolve) => open.push(() => resolve({ passes: true, code, source: 'manual', message: null, record_key: null }))),
@@ -214,27 +214,28 @@ describe('qrScanner offline queue: what the operator sees', () => {
         await scanner.handleScanResult('P-2', 'manual');
 
         expect(scanner.queueView()).toBe('offline');
-        expect(scanner.queueHeadline()).toBe('Scans waiting to send: 2');
-        expect(scanner.queueDetail()).toContain('sent automatically');
+        expect(scanner.queueHeadline()).toBe('Offline. Scans are saved and sent later.');
+        expect(scanner.queueBadge()).toBe('2');
 
         setOnline(true);
         await settle();
 
         expect(scanner.queueView()).toBe('syncing');
         expect(scanner.queueHeadline()).toBe('Sending 1 of 2');
+        expect(scanner.queueBadge()).toBe('');
 
         open.shift()();
         await settle();
 
         expect(scanner.queueHeadline()).toBe('Sending 2 of 2');
-        expect(scanner.queueProgress()).toEqual({ value: 1, max: 2 });
 
         open.shift()();
         await settle();
         await settle();
 
         expect(scanner.queueView()).toBe('synced');
-        expect(scanner.queueHeadline()).toBe('Held scans sent: 2');
+        expect(scanner.queueHeadline()).toBe('All sent');
+        expect(scanner.queueBadge()).toBe('2');
     });
 
     it('says plainly when a single field holds a scan, and leaves its value alone', async () => {
@@ -244,8 +245,9 @@ describe('qrScanner offline queue: what the operator sees', () => {
         setOnline(false);
         await scanner.handleScanResult('ONE-1', 'camera');
 
-        expect(scanner.queueHeadline()).toBe('Held, waiting to send: ONE-1');
-        expect(scanner.queuePreview()).toEqual([]);
+        expect(scanner.queueHeadline()).toBe('Held, will send automatically');
+        expect(scanner.queueTone()).toBe('gray');
+        expect(scanner.queueBadge()).toBe('');
         expect(scanner.value).not.toBe('ONE-1');
     });
 
@@ -266,7 +268,7 @@ describe('qrScanner offline queue: what the operator sees', () => {
         await settle();
 
         expect(scanner.queueView()).toBe('paused');
-        expect(scanner.queueDetail()).toContain('session has expired');
+        expect(scanner.queueHeadline()).toContain('Session expired');
         expect(paused).toEqual([expect.objectContaining({ reason: 'session_expired', queued: 1 })]);
 
         expired = false;
