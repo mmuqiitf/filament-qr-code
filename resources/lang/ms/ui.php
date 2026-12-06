@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Sambung pengimbasan',
     'scan_failed' => 'Imbasan tidak dapat disemak. Sila cuba lagi.',
     'scan_replay_expired' => 'Imbasan ini ditahan terlalu lama dan tidak digunakan. Imbas sekali lagi.',
+    'scan_ledger_unavailable' => 'Pelayan tidak dapat merekod ID imbasan, jadi imbasan ini tidak digunakan. Minta pentadbir menyemak storan cache lejar imbasan.',
     'step_inactive' => 'Langkah ini tidak terpakai sekarang.',
     'repeat_full' => 'Langkah ini sudah mempunyai :count kod.',
     'duplicate_in_step' => '":code" sudah diimbas dalam langkah ini.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Tutup',
     'offline_banner' => 'Halaman ini di luar talian. Semakan pelayan tidak berjalan sehingga sambungan kembali.',
     'offline_blocked' => 'Pengimbasan disekat semasa halaman ini di luar talian.',
+    'offline_queue_full' => 'Baris gilir luar talian penuh. Sambung semula untuk menghantar imbasan yang menunggu dahulu.',
     'rejection_reasons' => 'Penolakan terkini',
     'fake_scan_accepted' => 'Diterima: :code',
 ];

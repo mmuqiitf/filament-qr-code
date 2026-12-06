@@ -1,0 +1,103 @@
+import {
+    QUEUE_PREFIX,
+    adoptOrphanQueues,
+    createOfflineQueue,
+    createReplayer,
+    holdOwnerLock,
+    newScanId,
+    purgeExpiredQueues,
+    resolveStorage,
+    tabId,
+} from './offline-queue.js';
+import { requestScanCheck } from './scan-pipeline.js';
+
+const MINUTE = 60 * 1000;
+
+function webLocks() {
+    return typeof navigator !== 'undefined' ? navigator.locks : undefined;
+}
+
+/**
+ * offline: 'queue' for a server-checked field. Scans made while the server
+ * cannot be reached wait in the browser (pending, not applied) and are sent
+ * FIFO, one at a time, each with its scan id, once it can. The host supplies
+ * `onChange(size)`, `onSettled(entry, result)`, `onPaused(reason)` and
+ * `single()` (a single-value field keeps only its newest scan).
+ */
+export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', single, onChange, onSettled, onPaused }) {
+    const config = options.offlineQueue ?? {};
+
+    if (!config.key || !componentKey || !wire) {
+        return null;
+    }
+
+    const storage = resolveStorage(config.storage ?? 'local');
+    const ttlMs = Math.max(1, Number(config.ttlMinutes) || 720) * MINUTE;
+    const baseKey = `${QUEUE_PREFIX}${config.key}`;
+    const ownKey = `${baseKey}:${tabId()}`;
+    const locks = webLocks();
+
+    purgeExpiredQueues(storage, { ttlMs });
+
+    const releaseOwner = holdOwnerLock(locks, ownKey);
+    const queue = createOfflineQueue({ key: ownKey, storage, maxItems: Math.max(1, Number(config.maxItems) || 200), ttlMs });
+    const replayer = createReplayer({
+        queue,
+        lockName: `fqc-queue:${ownKey}`,
+        lockSeconds: Number(config.lockSeconds) || 120,
+        locks,
+        send: (entry) => requestScanCheck(wire, {
+            componentKey,
+            code: entry.code,
+            source: entry.source,
+            scanFailedMessage,
+            scanId: entry.id,
+            queuedAt: entry.queuedAt,
+            method,
+        }),
+        onSettled: (entry, result) => {
+            onChange(queue.size());
+            onSettled(entry, result);
+        },
+        onPaused: (reason, entry) => onPaused(reason, entry),
+    });
+
+    const api = {
+        queue,
+        fullMessage: config.fullMessage || '',
+        size: () => queue.size(),
+        newScanId,
+
+        /** @returns {{ok: true, entry: object, superseded: object[]} | {ok: false, reason: string}} */
+        add(scan) {
+            const added = queue.enqueue(scan, { single: single() });
+            onChange(queue.size());
+
+            return added;
+        },
+
+        kick({ force = false } = {}) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                return Promise.resolve();
+            }
+
+            return replayer.kick({ force });
+        },
+
+        backoff: (attempts) => replayer.backoff(attempts),
+
+        stop() {
+            replayer.stop();
+            releaseOwner();
+        },
+    };
+
+    adoptOrphanQueues({ storage, baseKey, ownKey, locks })
+        .catch(() => {})
+        .finally(() => {
+            onChange(queue.size());
+            api.kick();
+        });
+
+    return api;
+}

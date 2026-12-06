@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Resume scanning',
     'scan_failed' => 'The scan could not be checked. Please try again.',
     'scan_replay_expired' => 'This scan was held back too long ago and was not applied. Scan it again.',
+    'scan_ledger_unavailable' => 'The server cannot record scan ids, so this scan was not applied. Ask an administrator to check the scan ledger cache store.',
     'step_inactive' => 'This step does not apply right now.',
     'repeat_full' => 'This step already has :count codes.',
     'duplicate_in_step' => '":code" was already scanned in this step.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Dismiss',
     'offline_banner' => 'This page is offline. Server checks will not run until the connection returns.',
     'offline_blocked' => 'Scanning is blocked while this page is offline.',
+    'offline_queue_full' => 'The offline queue is full. Reconnect to send the waiting scans first.',
     'rejection_reasons' => 'Recent rejections',
     'fake_scan_accepted' => 'Accepted: :code',
 ];

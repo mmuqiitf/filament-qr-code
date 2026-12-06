@@ -15,8 +15,10 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
+use Mmuqiitf\FilamentQrCode\Support\OfflineQueueOptions;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
@@ -42,6 +44,8 @@ class QrHardwareScannerListener extends Component
     protected bool|Closure|null $fallbackToAnyInput = null;
 
     protected string|Closure|null $gs1Store = null;
+
+    protected bool|Closure $queueWhenOffline = false;
 
     /**
      * Create a Station Listener routing gun scans into these fields.
@@ -106,7 +110,7 @@ class QrHardwareScannerListener extends Component
      * recorded outcome with `duplicate: true`, without a second QrCodeScanned
      * event; `in_flight: true` means send it again shortly.
      *
-     * @return array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool}
+     * @return array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
      */
     #[ExposedLivewireMethod]
     public function handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array
@@ -128,33 +132,39 @@ class QrHardwareScannerListener extends Component
         $livewire = $this->getLivewire();
         $scope = $guard->scope($livewire::class, (string) $this->getKey());
 
-        /** @var array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool} */
-        return $guard->run(
-            $replay,
-            $scope,
-            function (ScanReplayAttempt $attempt) use ($code, $replay, $guard): array {
-                if ($guard->isStale($replay)) {
-                    $attempt->dontRemember();
+        try {
+            /** @var array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
+            return $guard->run(
+                $replay,
+                $scope,
+                function (ScanReplayAttempt $attempt) use ($code, $replay, $guard): array {
+                    if ($guard->isStale($replay)) {
+                        $attempt->dontRemember();
 
-                    return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
-                }
-
-                return $this->checkGs1Burst($code, $replay);
-            },
-            function (array $outcome) use ($replay, $livewire): void {
-                if (($outcome['passes'] ?? false) === true && is_string($outcome['code'] ?? null)) {
-                    $check = $this->getGs1ScanCheck();
-                    $elements = $check->inspect($outcome['code']);
-
-                    if ($elements instanceof ElementString) {
-                        $this->applyGs1Elements($elements, $check);
+                        return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
                     }
-                }
 
-                event(new ScanReplayDeduplicated($replay->scanId, $outcome, null, null, $livewire::class, $livewire->getId()));
-            },
-            fn (): array => ['passes' => false, 'code' => $code, 'message' => null, 'in_flight' => true],
-        );
+                    return $this->checkGs1Burst($code, $replay);
+                },
+                function (array $outcome) use ($replay, $livewire): void {
+                    if (($outcome['passes'] ?? false) === true && is_string($outcome['code'] ?? null)) {
+                        $check = $this->getGs1ScanCheck();
+                        $elements = $check->inspect($outcome['code']);
+
+                        if ($elements instanceof ElementString) {
+                            $this->applyGs1Elements($elements, $check);
+                        }
+                    }
+
+                    event(new ScanReplayDeduplicated($replay->scanId, $outcome, null, null, $livewire::class, $livewire->getId()));
+                },
+                fn (): array => ['passes' => false, 'code' => $code, 'message' => null, 'in_flight' => true],
+            );
+        } catch (ScanLedgerUnavailableException $exception) {
+            report($exception);
+
+            return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_ledger_unavailable'), 'ledger_unavailable' => true];
+        }
     }
 
     /** @return array{passes: bool, code: string, message: ?string} */
@@ -188,6 +198,23 @@ class QrHardwareScannerListener extends Component
         if ($store !== null) {
             $this->makeSetUtility()($store, $elements->bracketed());
         }
+    }
+
+    /**
+     * GS1 mode: keep bursts in the browser while the server cannot be reached
+     * and send them in order once it can, each with a scan id so a burst the
+     * server already applied is not applied twice.
+     */
+    public function queueWhenOffline(bool|Closure $condition = true): static
+    {
+        $this->queueWhenOffline = $condition;
+
+        return $this;
+    }
+
+    public function shouldQueueWhenOffline(): bool
+    {
+        return $this->isGs1() && (bool) $this->evaluate($this->queueWhenOffline);
     }
 
     /** The field that receives the bracketed label, relative to the listener, or null. */
@@ -270,6 +297,23 @@ class QrHardwareScannerListener extends Component
             return $payload;
         }
 
-        return blank($key) ? $payload : [...$payload, 'componentKey' => $key];
+        if (blank($key)) {
+            return $payload;
+        }
+
+        $payload['componentKey'] = $key;
+
+        if ($this->shouldQueueWhenOffline()) {
+            try {
+                $livewireClass = $this->getLivewire()::class;
+            } catch (Throwable) {
+                $livewireClass = null;
+            }
+
+            $payload['offline'] = 'queue';
+            $payload['offlineQueue'] = OfflineQueueOptions::payload(null, null, $livewireClass, (string) $key);
+        }
+
+        return $payload;
     }
 }

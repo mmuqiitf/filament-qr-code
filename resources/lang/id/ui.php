@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Lanjutkan pemindaian',
     'scan_failed' => 'Pindaian tidak dapat diperiksa. Silakan coba lagi.',
     'scan_replay_expired' => 'Pindaian ini tertahan terlalu lama dan tidak diterapkan. Pindai lagi.',
+    'scan_ledger_unavailable' => 'Server tidak dapat mencatat ID pindaian, sehingga pindaian ini tidak diterapkan. Minta administrator memeriksa penyimpanan cache ledger pindaian.',
     'step_inactive' => 'Langkah ini tidak berlaku saat ini.',
     'repeat_full' => 'Langkah ini sudah berisi :count kode.',
     'duplicate_in_step' => '":code" sudah dipindai di langkah ini.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Tutup',
     'offline_banner' => 'Halaman ini sedang offline. Pemeriksaan server tidak berjalan sampai koneksi kembali.',
     'offline_blocked' => 'Pemindaian diblokir selagi halaman ini offline.',
+    'offline_queue_full' => 'Antrean offline penuh. Sambungkan kembali agar pindaian yang menunggu dikirim lebih dulu.',
     'rejection_reasons' => 'Penolakan terbaru',
     'fake_scan_accepted' => 'Diterima: :code',
 ];

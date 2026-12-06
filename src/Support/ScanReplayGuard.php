@@ -30,6 +30,18 @@ final class ScanReplayGuard
         return hash('sha256', implode('|', [$this->principal(), $livewireClass, $slot]));
     }
 
+    /**
+     * The browser's offline-queue key for one component of the signed-in user:
+     * an HMAC with the app key, so it reveals nothing about the user and a
+     * shared terminal never replays another user's scans.
+     */
+    public function queueKey(string $livewireClass, string $slot): string
+    {
+        $secret = function_exists('config') ? config('app.key') : null;
+
+        return substr(hash_hmac('sha256', 'offline-queue|'.$this->scope($livewireClass, $slot), is_string($secret) ? $secret : ''), 0, 40);
+    }
+
     public function key(string $scope, string $scanId): string
     {
         return hash('sha256', $scope.'|'.$scanId);

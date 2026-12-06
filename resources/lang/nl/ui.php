@@ -64,6 +64,7 @@ return [
     'resume_scanning' => 'Scannen hervatten',
     'scan_failed' => 'De scan kon niet worden gecontroleerd. Probeer het opnieuw.',
     'scan_replay_expired' => 'Deze scan werd te lang vastgehouden en is niet toegepast. Scan opnieuw.',
+    'scan_ledger_unavailable' => 'De server kan geen scan-ID\'s vastleggen, dus deze scan is niet toegepast. Vraag een beheerder de cache-opslag van het scanregister te controleren.',
     'step_inactive' => 'Deze stap geldt nu niet.',
     'repeat_full' => 'Deze stap heeft al :count codes.',
     'duplicate_in_step' => '„:code” is in deze stap al gescand.',
@@ -102,6 +103,7 @@ return [
     'dismiss' => 'Sluiten',
     'offline_banner' => 'Deze pagina is offline. Servercontroles lopen pas weer als de verbinding terug is.',
     'offline_blocked' => 'Scannen is geblokkeerd zolang deze pagina offline is.',
+    'offline_queue_full' => 'De offline wachtrij is vol. Maak eerst weer verbinding zodat de wachtende scans worden verzonden.',
     'rejection_reasons' => 'Recente weigeringen',
     'fake_scan_accepted' => 'Geaccepteerd: :code',
 ];

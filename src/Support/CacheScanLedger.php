@@ -9,7 +9,7 @@ use Illuminate\Contracts\Cache\Factory;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockProvider;
 use Mmuqiitf\FilamentQrCode\Contracts\ScanLedger;
-use RuntimeException;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException;
 
 /**
  * The default ScanLedger: Laravel's cache, with no migration. Use a store that
@@ -34,7 +34,7 @@ final class CacheScanLedger implements ScanLedger
         $store = $this->repository()->getStore();
 
         if (! $store instanceof LockProvider) {
-            throw new RuntimeException('The scan ledger cache store cannot lock scan ids.');
+            throw new ScanLedgerUnavailableException('The scan ledger cache store cannot lock scan ids. Set qr-code.scan.queue.ledger.store to a store with lock support (redis, database, memcached, dynamodb, file).');
         }
 
         $lock = $store->lock(
@@ -91,7 +91,7 @@ final class CacheScanLedger implements ScanLedger
         $repository = $this->cache->store(is_string($store) && $store !== '' ? $store : null);
 
         if (! $repository instanceof Repository) {
-            throw new RuntimeException('The scan ledger needs a Laravel cache repository.');
+            throw new ScanLedgerUnavailableException('The scan ledger needs a Laravel cache repository.');
         }
 
         return $repository;

@@ -95,7 +95,10 @@ return [
         'cooldown_ms' => 1500,
         'clear_on_reject' => true,
         // banner: show an offline notice. block: also reject new scans until
-        // the browser is online. off: neither. Per field: offline() / blockWhenOffline().
+        // the browser is online. queue: show the notice and keep server-checked
+        // scans in the browser, then send them in order (QrScanner; other camera
+        // surfaces block). off: neither. Per field: offline() /
+        // blockWhenOffline() / queueWhenOffline().
         'offline' => 'banner',
         // Scan ids: a scan the browser sends again with the same id (a retry
         // after a lost response, or a queued scan replayed after a reconnect)
@@ -109,6 +112,13 @@ return [
         // ledger.lock_seconds: how long one request may hold an id. Keep it
         // longer than the slowest scan handler.
         'queue' => [
+            // offline 'queue' (queueWhenOffline()): the browser keeps at most
+            // max_items waiting scans per field (a full queue rejects the new
+            // scan) for ttl_minutes, in 'local' storage (localStorage, so they
+            // survive a reload) or 'memory' (this page only).
+            'max_items' => 200,
+            'ttl_minutes' => 720,
+            'storage' => 'local',
             'ledger' => [
                 'store' => null,
                 'ttl_minutes' => 1440,

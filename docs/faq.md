@@ -14,7 +14,7 @@ Browsers only allow camera access on secure origins: `https`, or `localhost` dur
 
 ## Does scanning work offline?
 
-The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. The package has no offline queue.
+The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. With `queueWhenOffline()`, a server-checked `QrScanner` holds scans in the browser while the server cannot be reached and sends them in order once it can; see [Offline](scanning.md).
 
 ## Do I need special drivers for a handheld gun?
 
