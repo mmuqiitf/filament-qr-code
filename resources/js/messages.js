@@ -39,6 +39,8 @@ export const fallbackMessages = Object.freeze({
     queueSentFailedAnnouncement: 'Held scans sent: :count. Not applied: :failed. Review them below the field.',
     queueSubmitBlockedMessage: 'Scans are still waiting to be sent (:count). Wait until they are sent, then save.',
     queueSubmitWarnMessage: 'Scans are still waiting to be sent (:count). Saving now leaves them out. Save anyway?',
+    queueCloseBlockedMessage: 'Scans are still waiting to be sent (:count). Keep this open until they are sent.',
+    queueCloseWarnMessage: 'Scans are still waiting to be sent (:count). Closing now stops sending them until you open this again. Close anyway?',
     maxItemsMessage: 'Maximum of :max items reached.',
     csvImportSummary: 'Imported :added row(s), :rejected rejected.',
     csvImportSuccess: 'Imported :added row(s).',

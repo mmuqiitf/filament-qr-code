@@ -61,6 +61,8 @@ final class ScanMessages
         'queueSentFailedAnnouncement' => 'filament-qr-code::ui.queue_announce_sent_failed',
         'queueSubmitBlockedMessage' => 'filament-qr-code::ui.queue_submit_blocked',
         'queueSubmitWarnMessage' => 'filament-qr-code::ui.queue_submit_warn',
+        'queueCloseBlockedMessage' => 'filament-qr-code::ui.queue_close_blocked',
+        'queueCloseWarnMessage' => 'filament-qr-code::ui.queue_close_warn',
     ];
 
     private const Collector = [

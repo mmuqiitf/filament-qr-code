@@ -214,7 +214,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `beepFrequency(Closure\|int $hertz): static` | Beep pitch in hertz (config `feedback.beep_frequency`). |
 | `blockWhenOffline(Closure\|bool $condition = true): static` | Reject new scans while the browser is offline, and show the offline banner. |
 | `cameraControls(Closure\|bool $condition = true): static` | Torch and zoom controls appear when the running camera supports them; pass false to keep the viewfinder free of them. |
-| `checkCollectorItem(string $code): array` | Live check used by the collector. Empty rules pass. |
+| `checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Live check used by the collector. Empty rules pass. |
 | `csv(Closure\|bool $import = true, Closure\|bool $export = true, Closure\|string\|null $fileName = null): static` | Enable both CSV import and CSV export on this collector. |
 | `csvExport(Closure\|bool $condition = true, Closure\|string\|null $fileName = null): static` | Enable exporting collected items as a CSV download. |
 | `csvImport(Closure\|bool $condition = true): static` | Enable importing collected items from a CSV file (respects normalizeWith(), gs1(), itemRules(), and maxItems()). |

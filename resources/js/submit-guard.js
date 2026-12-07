@@ -57,3 +57,48 @@ export function registerSubmitGuard({ element, pending, mode = 'block', message,
         }
     };
 }
+
+/** The bubbling event a guarded modal's Done button sends before it closes (QrCollectAction). */
+export const CLOSE_REQUEST_EVENT = 'qr-collect-close';
+
+/**
+ * Close guard for a field inside a Filament modal: closing the modal ends the
+ * field, so its held scans stop sending until it opens again. With scans still
+ * pending, a close (the X, Escape, a click outside, or a Done button that sends
+ * CLOSE_REQUEST_EVENT) is blocked or asks to confirm, like the submit guard.
+ * Returns a no-op outside a modal.
+ *
+ * @param {{ element: Element, pending: () => number, mode: 'block'|'warn'|'off', message: (count: number) => string, onBlocked?: (message: string) => void }} guard
+ * @returns {() => void} unregister
+ */
+export function registerCloseGuard({ element, pending, mode = 'block', message, onBlocked = () => {} }) {
+    const modal = element?.closest?.('[data-fi-modal-id]');
+
+    if (!modal || mode === 'off') return () => {};
+
+    const modalId = modal.getAttribute('data-fi-modal-id');
+
+    const onClose = (event) => {
+        const ours = event.type === CLOSE_REQUEST_EVENT
+            ? modal.contains(event.target)
+            : event.detail?.id === modalId;
+        const count = ours ? pending() : 0;
+
+        if (count === 0) return;
+
+        if (mode === 'warn' && window.confirm(message(count))) return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        if (mode === 'block') onBlocked(message(count));
+    };
+
+    window.addEventListener('close-modal', onClose, true);
+    window.addEventListener(CLOSE_REQUEST_EVENT, onClose, true);
+
+    return () => {
+        window.removeEventListener('close-modal', onClose, true);
+        window.removeEventListener(CLOSE_REQUEST_EVENT, onClose, true);
+    };
+}

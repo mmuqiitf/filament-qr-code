@@ -1,6 +1,8 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { normalizeCode } from './scan-pipeline.js';
+import { normalizeCode, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
+import { createScanQueue } from './scanner-offline-queue.js';
+import { offlineQueueUiMixin } from './queue-ui.js';
 import { inputRouter } from './input-router.js';
 import { announcerMixin, formatMessage } from './announcer.js';
 import { messagesFrom } from './messages.js';
@@ -99,6 +101,7 @@ export default function qrCollectorComponent({
     componentKey = null,
     offline = 'banner',
     offlineBlockedMessage = null,
+    offlineQueue = null,
     ...messageOptions
 } = {}) {
     const messages = messagesFrom(messageOptions);
@@ -110,6 +113,7 @@ export default function qrCollectorComponent({
     return {
         ...cameraControlsMixin(),
         ...announcerMixin(),
+        ...offlineQueueUiMixin(),
         state,
         items: initialItems,
         lastAddedCode: null,
@@ -130,9 +134,11 @@ export default function qrCollectorComponent({
         html5Qrcode: null,
         elementId: '',
         unregisterTarget: null,
+        stateDeferred: false,
 
         init() {
             bindOnlineState(this);
+            this.setUpOfflineQueue();
             if (this.items.length === 0 && Array.isArray(this.state) && this.state.length > 0) {
                 this.items = normalizeInitialItems(this.state, quantity);
                 this.scannedSet = new Set(this.items.map(i => i.code));
@@ -169,6 +175,7 @@ export default function qrCollectorComponent({
         },
 
         destroy() {
+            this.detachQueue();
             this.unbindOnlineState?.();
             this.stopWatchingVisibility?.();
             this.stopWatchingVisibility = null;
@@ -190,9 +197,27 @@ export default function qrCollectorComponent({
 
         syncState() {
             const payload = this.serializedState();
-            if (this.statePath && this.$wire) {
-                this.$wire.set(this.statePath, payload);
+            if (!this.statePath || !this.$wire) return;
+
+            // Queue mode, while scans wait or replay: write the list locally only.
+            // Livewire sends it with the next request that gets through, and
+            // flushDeferredState() commits it once the queue is empty.
+            if (this.offlineQueue && (this.isOnline === false || this.queueSyncing || this.offlineQueue.size() > 0)) {
+                this.stateDeferred = true;
+                this.$wire.set(this.statePath, payload, false);
+
+                return;
             }
+
+            this.stateDeferred = false;
+            this.$wire.set(this.statePath, payload);
+        },
+
+        flushDeferredState() {
+            if (!this.stateDeferred || this.isOnline === false || (this.offlineQueue?.size() ?? 0) > 0) return;
+
+            this.stateDeferred = false;
+            this.$wire?.$commit?.();
         },
 
         totalQuantity() {
@@ -338,6 +363,10 @@ export default function qrCollectorComponent({
                 return blocked;
             }
 
+            if (this.offlineQueue) {
+                return this.handleQueuedCode(trimmed, source);
+            }
+
             if (!quantity && !allowDuplicates && this.scannedSet.has(trimmed)) {
                 // The code just added is usually still in view: not a new rejection.
                 if (trimmed !== this.lastAddedCode) {
@@ -361,24 +390,34 @@ export default function qrCollectorComponent({
             this.acceptCode(trimmed);
         },
 
-        acceptCode(trimmed) {
-            this.isProcessing = true;
+        /** Put a code on the list (or count it again in quantity mode); returns the list entry. */
+        addItem(trimmed) {
             const existing = quantity ? this.items.find(i => i.code === trimmed) : null;
 
             if (existing) {
                 existing.qty = Math.max(1, parseInt(existing.qty, 10) || 1) + 1;
                 existing.scanned_at = new Date().toLocaleTimeString();
-            } else {
-                this.scannedSet.add(trimmed);
-                const entry = {
-                    code: trimmed,
-                    scanned_at: new Date().toLocaleTimeString(),
-                };
-                if (quantity) {
-                    entry.qty = 1;
-                }
-                this.items.unshift(entry);
+
+                return existing;
             }
+
+            this.scannedSet.add(trimmed);
+            const entry = {
+                code: trimmed,
+                scanned_at: new Date().toLocaleTimeString(),
+            };
+            if (quantity) {
+                entry.qty = 1;
+            }
+            this.items.unshift(entry);
+
+            return entry;
+        },
+
+        acceptCode(trimmed) {
+            this.isProcessing = true;
+            const existing = quantity ? this.items.find(i => i.code === trimmed) : null;
+            this.addItem(trimmed);
 
             this.lastAddedCode = trimmed;
             const countForAnnouncement = quantity ? this.totalQuantity() : this.items.length;
@@ -471,6 +510,249 @@ export default function qrCollectorComponent({
             }
 
             this.acceptCode(stored);
+        },
+
+        /** Why the list cannot take this code now (duplicate or full), or null. */
+        listRejection(code, { pendingCodes = [] } = {}) {
+            const pending = new Set(pendingCodes);
+            const listed = this.scannedSet.has(code);
+
+            if (!quantity && !allowDuplicates && (listed || pending.has(code))) {
+                return messages.duplicateMessage;
+            }
+
+            if (maxItems === null) return null;
+
+            const takesRow = !quantity || (!listed && !pending.has(code));
+            const waitingRows = quantity
+                ? [...pending].filter((pendingCode) => !this.scannedSet.has(pendingCode)).length
+                : pendingCodes.length;
+
+            return takesRow && this.items.length + waitingRows >= maxItems ? this.maxItemsError() : null;
+        },
+
+        // Offline queue (queueWhenOffline()): needs item rules or the host hook,
+        // the server work a scan waits for. Without either the collector
+        // accepts locally and the server sends `banner` instead.
+        setUpOfflineQueue() {
+            if (offline !== 'queue' || !this.$wire || !(hasItemRules || wireScanHandler)) return;
+
+            const queue = createScanQueue({
+                options: { offlineQueue },
+                wire: this.$wire,
+                componentKey,
+                send: (entry) => this.sendCollectorScan(entry),
+                single: () => false,
+                ...this.queueHandlers(),
+                onIdle: () => {
+                    this.queueIdle();
+                    this.flushDeferredState();
+                },
+                onSettled: (entry, result) => this.settleQueuedCode(entry, result),
+            });
+
+            // In the collect action, closing the modal would leave held scans behind.
+            if (queue) this.attachQueue(queue, { guardModalClose: !statePath });
+        },
+
+        // What the shared queue UI (queue-ui.js) needs from the collector.
+        queueMessageSource() {
+            return { ...messageOptions, announcements };
+        },
+
+        queueFieldName() {
+            return statePath;
+        },
+
+        queueSingle() {
+            return false;
+        },
+
+        queueFeedbackSettings() {
+            return { sound, vibrate, beepFrequency, beepDurationMs };
+        },
+
+        /** Waiting scans for the list: newest first, one row per code with its count in quantity mode. */
+        pendingRows() {
+            const rows = [];
+            const byCode = new Map();
+
+            for (const scan of [...this.heldScans].reverse()) {
+                if (quantity && byCode.has(scan.code)) {
+                    byCode.get(scan.code).qty++;
+
+                    continue;
+                }
+
+                const row = quantity ? { key: scan.code, code: scan.code, qty: 1 } : { key: scan.id, code: scan.code };
+                byCode.set(scan.code, row);
+                rows.push(row);
+            }
+
+            return rows;
+        },
+
+        async handleQueuedCode(trimmed, source) {
+            const queue = this.offlineQueue;
+            const reason = this.listRejection(trimmed, { pendingCodes: this.heldScans.map((scan) => scan.code) });
+
+            if (reason !== null) {
+                // The code just taken is usually still in view: not a new rejection.
+                if (trimmed !== this.lastAddedCode) this.rejectCode(trimmed, reason);
+
+                return { passes: false, code: trimmed, message: reason };
+            }
+
+            this.isProcessing = true;
+            const scan = { id: queue.newScanId(), code: trimmed, source };
+            let result;
+
+            if (this.isOnline === false || queue.size() > 0) {
+                result = this.holdCollectorScan(scan);
+            } else {
+                scan.queuedAt = new Date().toISOString();
+                result = await this.sendCollectorScan(scan);
+
+                if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
+                    result = this.holdCollectorScan(scan, { failed: true });
+                } else if (result.passes) {
+                    this.acceptQueuedCode(result.code);
+                } else {
+                    this.rejectCode(result.code ?? trimmed, result.message || messages.scanFailedMessage);
+                }
+            }
+
+            this.releaseProcessing();
+
+            return result;
+        },
+
+        /** Held: pending, not on the list. A full queue rejects the scan. */
+        holdCollectorScan(scan, { failed = false } = {}) {
+            const held = this.holdForQueue(scan, { failed });
+
+            if (!held.ok) {
+                this.rejectCode(scan.code, this.offlineQueue.fullMessage);
+
+                return { passes: false, code: scan.code, message: this.offlineQueue.fullMessage };
+            }
+
+            // A check that passed before the request was lost is not run again.
+            if (scan.checked) {
+                this.offlineQueue.queue.update(held.entry.id, { checked: true, stored: scan.stored });
+            }
+
+            this.lastAddedCode = scan.code;
+
+            return { passes: false, queued: true, code: scan.code, scanId: held.entry.id };
+        },
+
+        /**
+         * One scan's server work, in order: the item check (itemRules/gs1), the
+         * list rules (duplicates, maxItems) against the list as it is now, then
+         * the host hook with the scan id. Progress is kept on the entry, so a
+         * retry after a lost hook call does not check the item again. Answers
+         * like requestScanCheck(): passes, a decided rejection, or `failure`.
+         */
+        async sendCollectorScan(entry) {
+            let stored = entry.stored ?? entry.code;
+
+            if (hasItemRules && !entry.checked) {
+                const check = await requestScanCheck(this.$wire, {
+                    componentKey,
+                    code: entry.code,
+                    source: entry.source,
+                    scanFailedMessage: messages.scanFailedMessage,
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt ?? null,
+                    method: 'checkCollectorItem',
+                });
+
+                if (!check.checked || !check.passes) {
+                    return check.checked ? { ...check, message: check.message || messages.scanFailedMessage } : check;
+                }
+
+                stored = typeof check.code === 'string' && check.code !== '' ? check.code : entry.code;
+                entry.checked = true;
+                entry.stored = stored;
+                this.offlineQueue?.queue.update(entry.id, { checked: true, stored });
+            }
+
+            const reason = this.listRejection(stored);
+
+            if (reason !== null) {
+                return { passes: false, code: stored, source: entry.source, message: reason, checked: true, failure: null };
+            }
+
+            if (wireScanHandler) {
+                const notified = await requestCollectorNotify(this.$wire, { code: stored, scanId: entry.id });
+
+                if (!notified.passes) return notified;
+            }
+
+            return { passes: true, code: stored, source: entry.source, message: null, checked: true, failure: null };
+        },
+
+        /** A live scan whose server work went through: on the list, with the usual feedback. */
+        acceptQueuedCode(code) {
+            const item = this.addItem(code);
+            this.lastAddedCode = code;
+
+            this.announceScan(announceOptions, {
+                code,
+                accepted: true,
+                fallback: formatMessage(messages.addedAnnouncement, { code, count: quantity ? this.totalQuantity() : this.items.length }),
+            });
+            emitScanFeedback(qrFeedback, { sound, vibrate, beepFrequency, beepDurationMs, vibrateDurationMs });
+            this.notifyItemAddedEvent(code, item);
+            this.syncState();
+        },
+
+        /** The client-only channel: hosts without handleCollectorScan() hear about items here. */
+        notifyItemAddedEvent(code, item, extra = {}) {
+            if (wireScanHandler) return;
+
+            window.dispatchEvent(new CustomEvent('qr-collector-item-added', {
+                detail: quantity ? { code, qty: item.qty, ...extra } : { code, ...extra },
+            }));
+        },
+
+        settleQueuedCode(entry, result) {
+            if (!result.expired) {
+                const code = result.code ?? entry.code;
+
+                if (result.passes) {
+                    // Quiet: the queue announces one summary when it is done.
+                    this.notifyItemAddedEvent(code, this.addItem(code), { replayed: true });
+                    this.syncState();
+                }
+
+                window.dispatchEvent(new CustomEvent('qr-scan-replayed', {
+                    detail: {
+                        value: code,
+                        field: statePath,
+                        source: entry.source,
+                        scanId: entry.id,
+                        queuedAt: entry.queuedAt,
+                        passes: result.passes === true,
+                        duplicate: false,
+                        message: result.message ?? null,
+                        queued: this.offlineQueue?.size() ?? 0,
+                    },
+                }));
+            }
+
+            this.queueSettled(entry, result);
+        },
+
+        releaseProcessing() {
+            if (delayBetweenScansMs > 0) {
+                setTimeout(() => {
+                    this.isProcessing = false;
+                }, delayBetweenScansMs);
+            } else {
+                this.isProcessing = false;
+            }
         },
 
         releaseRejectedCode(trimmed, reason) {

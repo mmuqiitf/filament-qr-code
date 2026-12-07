@@ -5,10 +5,16 @@
         autoStart: true,
         cameraStorageKey: @js('filament-qr-code:camera:collect-action:' . ($actionName ?? 'default'))
     })"
+    @if (($scanPayload['offline'] ?? null) === 'queue')
+        x-bind:data-qr-queue-pending="queuedCount > 0 ? 'true' : null"
+    @endif
     class="fi-qr-collector-modal space-y-4"
     wire:ignore
 >
     @include('filament-qr-code::components.offline-banner')
+    @if (($scanPayload['offline'] ?? null) === 'queue')
+        @include('filament-qr-code::components.offline-queue-status')
+    @endif
     @include('filament-qr-code::components.rejection-reasons')
     @include('filament-qr-code::components.announcer')
 
@@ -80,6 +86,9 @@
         </div>
 
         <div class="max-h-48 overflow-y-auto space-y-1">
+            @if (($scanPayload['offline'] ?? null) === 'queue')
+                @include('filament-qr-code::components.collector.pending')
+            @endif
             <template x-for="(item, index) in items" :key="index">
                 <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
                     <span class="font-bold text-gray-900 dark:text-white truncate" x-text="item.code"></span>

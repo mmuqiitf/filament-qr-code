@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Scans retenus envoyés : :count. Non appliqués : :failed. Consultez-les sous le champ.',
     'queue_submit_blocked' => 'Des scans attendent encore d\'être envoyés (:count). Attendez leur envoi, puis enregistrez.',
     'queue_submit_warn' => 'Des scans attendent encore d\'être envoyés (:count). Enregistrer maintenant les laisse de côté. Enregistrer quand même ?',
+    'queue_close_blocked' => 'Des scans attendent encore d\'être envoyés (:count). Gardez cette fenêtre ouverte jusqu\'à leur envoi.',
+    'queue_close_warn' => 'Des scans attendent encore d\'être envoyés (:count). Fermer maintenant suspend leur envoi jusqu\'à la prochaine ouverture. Fermer quand même ?',
     'rejection_reasons' => 'Rejets récents',
     'fake_scan_accepted' => 'Accepté : :code',
 ];

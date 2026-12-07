@@ -3,7 +3,7 @@ import { formatMessage } from './announcer.js';
 import { messagesFrom } from './messages.js';
 import { newScanId } from './offline-queue.js';
 import { emitScanFeedback } from './qr-camera-core.js';
-import { registerSubmitGuard } from './submit-guard.js';
+import { registerCloseGuard, registerSubmitGuard } from './submit-guard.js';
 
 const SYNCED_NOTICE_MS = 5000;
 
@@ -43,8 +43,11 @@ export function offlineQueueUiMixin() {
             this.announce?.(message);
         },
 
-        /** Take over a ready queue (scanner-offline-queue.js): bind page events and the submit guard. */
-        attachQueue(queue) {
+        /**
+         * Take over a ready queue (scanner-offline-queue.js): bind page events and the submit guard.
+         * `guardModalClose`: closing the surrounding modal also waits for held scans (the collect action).
+         */
+        attachQueue(queue, { guardModalClose = false } = {}) {
             this.offlineQueue = queue;
             this.queueOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
@@ -84,6 +87,18 @@ export function offlineQueueUiMixin() {
                 },
             });
 
+            const stopCloseGuard = guardModalClose
+                ? registerCloseGuard({
+                    element: this.$root ?? this.$el,
+                    pending: () => queue.size(),
+                    mode: queue.submitGuard,
+                    message: (count) => this.queueText(queue.submitGuard === 'warn' ? 'queueCloseWarnMessage' : 'queueCloseBlockedMessage', { count }),
+                    onBlocked: (message) => {
+                        this.submitNotice = message;
+                    },
+                })
+                : () => {};
+
             this.stopQueueUi = () => {
                 window.removeEventListener('online', onOnline);
                 window.removeEventListener('offline', onOffline);
@@ -91,6 +106,7 @@ export function offlineQueueUiMixin() {
                 window.removeEventListener('beforeunload', onLeave);
                 document.removeEventListener('visibilitychange', onVisible);
                 stopGuard();
+                stopCloseGuard();
                 clearTimeout(this.queueTimer);
             };
 

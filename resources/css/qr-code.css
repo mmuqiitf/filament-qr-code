@@ -579,6 +579,54 @@
     margin-top: 0.125rem;
 }
 
+/* Collector rows still waiting in the offline queue: dashed, muted, not on the list yet. */
+.fi-qr-collector-pending {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border: 1px dashed var(--gray-300, #d1d5db);
+    border-radius: 0.5rem;
+    margin-block-end: 0.375rem;
+    padding: 0.5rem;
+    color: var(--gray-700, #374151);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    animation: fi-qr-queue-in 150ms ease-out;
+}
+
+.dark .fi-qr-collector-pending {
+    border-color: var(--gray-600, #4b5563);
+    color: var(--gray-300, #d1d5db);
+}
+
+.fi-qr-collector-pending-code {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 600;
+}
+
+.fi-qr-collector-pending-meta {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.fi-qr-collector-pending-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.fi-qr-collector-pending-qty {
+    margin-right: 0.25rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
 @keyframes fi-qr-queue-in {
     from {
         opacity: 0;
@@ -595,6 +643,7 @@
     .fi-qr-queue-line,
     .fi-qr-queue-failed,
     .fi-qr-queue-notice,
+    .fi-qr-collector-pending,
     .fi-qr-queue-line[data-view='syncing'] .fi-qr-queue-dot {
         animation: none;
     }

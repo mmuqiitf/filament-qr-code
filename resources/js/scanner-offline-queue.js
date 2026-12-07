@@ -22,12 +22,14 @@ function webLocks() {
  * cannot be reached wait in the browser (pending, not applied) and are sent
  * FIFO, one at a time, each with its scan id, once it can. The host supplies
  * `onChange(size)`, `onSettled(entry, result)`, `onPaused(reason)` and
- * `single()` (a single-value field keeps only its newest scan).
+ * `single()` (a single-value field keeps only its newest scan). A surface
+ * whose scan is more than one server call (the collector) passes its own
+ * `send(entry)`, answering like requestScanCheck().
  */
-export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', single, onChange, onSettled, onPaused, onSending, onIdle }) {
+export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', send = null, single, onChange, onSettled, onPaused, onSending, onIdle }) {
     const config = options.offlineQueue ?? {};
 
-    if (!config.key || !componentKey || !wire) {
+    if (!config.key || !wire || (!componentKey && !send)) {
         return null;
     }
 
@@ -46,7 +48,7 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         lockName: `fqc-queue:${ownKey}`,
         lockSeconds: Number(config.lockSeconds) || 120,
         locks,
-        send: (entry) => requestScanCheck(wire, {
+        send: send ?? ((entry) => requestScanCheck(wire, {
             componentKey,
             code: entry.code,
             source: entry.source,
@@ -54,7 +56,7 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
             scanId: entry.id,
             queuedAt: entry.queuedAt,
             method,
-        }),
+        })),
         onSettled: (entry, result) => {
             onChange(queue.size());
             onSettled(entry, result);

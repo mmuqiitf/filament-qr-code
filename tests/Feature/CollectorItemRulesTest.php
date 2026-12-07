@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Filament\Forms\Contracts\HasForms;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -63,4 +64,14 @@ it('checks one code through the schema method', function () {
     $test->call('callSchemaComponentMethod', $key, 'checkCollectorItem', ['code' => 'PRD-4']);
 
     expect($test->effects['returns'][0])->toBe(['passes' => true, 'message' => null]);
+});
+
+it('takes a scan id and rejects a queued item scanned too long ago', function () {
+    $collector = QrCollector::make('codes')->itemRules(['regex:/^PRD-\d+$/']);
+    $scanId = (string) Str::uuid();
+
+    expect($collector->checkCollectorItem('PRD-1', $scanId, now()->toIso8601String()))->toBe(['passes' => true, 'message' => null])
+        ->and($collector->checkCollectorItem('NOPE', $scanId)['passes'])->toBeFalse()
+        ->and($collector->checkCollectorItem('PRD-1', $scanId, now()->subDays(3)->toIso8601String()))
+        ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
 });

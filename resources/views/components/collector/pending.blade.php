@@ -1,0 +1,17 @@
+{{--
+    Offline queue (queueWhenOffline()): scans waiting for the server. They are
+    not on the list yet (not in the field state); quantity mode shows one row
+    per code with its count. Part: collector.pending-item.
+--}}
+<template x-for="row in pendingRows()" :key="row.key">
+    <div data-qr-part="collector.pending-item" class="fi-qr-collector-pending">
+        <span class="fi-qr-collector-pending-code" x-text="row.code"></span>
+        <span class="fi-qr-collector-pending-meta">
+            @if($hasQuantity ?? false)
+                <span class="fi-qr-collector-pending-qty" x-text="'×' + row.qty"></span>
+            @endif
+            <x-filament::icon icon="heroicon-m-clock" class="fi-qr-collector-pending-icon" aria-hidden="true" />
+            <span>{{ __('filament-qr-code::ui.queue_held') }}</span>
+        </span>
+    </div>
+</template>

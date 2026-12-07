@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Vastgehouden scans verzonden: :count. Niet toegepast: :failed. Bekijk ze onder het veld.',
     'queue_submit_blocked' => 'Er wachten nog scans om verzonden te worden (:count). Wacht tot ze verzonden zijn en sla dan op.',
     'queue_submit_warn' => 'Er wachten nog scans om verzonden te worden (:count). Als u nu opslaat, ontbreken ze. Toch opslaan?',
+    'queue_close_blocked' => 'Er wachten nog scans op verzending (:count). Houd dit open tot ze verzonden zijn.',
+    'queue_close_warn' => 'Er wachten nog scans op verzending (:count). Als u nu sluit, worden ze pas verzonden wanneer u dit weer opent. Toch sluiten?',
     'rejection_reasons' => 'Recente weigeringen',
     'fake_scan_accepted' => 'Geaccepteerd: :code',
 ];

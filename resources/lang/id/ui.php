@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Pindaian tertahan terkirim: :count. Tidak diterapkan: :failed. Tinjau di bawah kolom.',
     'queue_submit_blocked' => 'Masih ada pindaian yang menunggu dikirim (:count). Tunggu sampai terkirim, lalu simpan.',
     'queue_submit_warn' => 'Masih ada pindaian yang menunggu dikirim (:count). Jika disimpan sekarang, pindaian itu tidak ikut. Tetap simpan?',
+    'queue_close_blocked' => 'Masih ada pindaian yang menunggu dikirim (:count). Biarkan ini terbuka sampai semuanya terkirim.',
+    'queue_close_warn' => 'Masih ada pindaian yang menunggu dikirim (:count). Jika ditutup sekarang, pengiriman berhenti sampai Anda membukanya lagi. Tetap tutup?',
     'rejection_reasons' => 'Penolakan terbaru',
     'fake_scan_accepted' => 'Diterima: :code',
 ];

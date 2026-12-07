@@ -73,6 +73,9 @@
     @endif
 
     <div class="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+        @if(($scanPayload['offline'] ?? null) === 'queue')
+            @include('filament-qr-code::components.collector.pending')
+        @endif
         <template x-for="(item, index) in items" :key="index">
             <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
                 <div class="truncate mr-2">
@@ -123,7 +126,7 @@
                 @if($hasQuantity ?? false)</div>@endif
             </div>
         </template>
-        <div x-show="items.length === 0" class="text-center py-6 text-xs text-gray-500 dark:text-gray-400">
+        <div x-show="items.length === 0 && heldScans.length === 0" class="text-center py-6 text-xs text-gray-500 dark:text-gray-400">
             {{ __('filament-qr-code::ui.empty_collector') }}
         </div>
     </div>

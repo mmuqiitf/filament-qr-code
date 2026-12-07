@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Escaneos retenidos enviados: :count. No aplicados: :failed. Revíselos debajo del campo.',
     'queue_submit_blocked' => 'Aún hay escaneos pendientes de enviar (:count). Espere a que se envíen y luego guarde.',
     'queue_submit_warn' => 'Aún hay escaneos pendientes de enviar (:count). Si guarda ahora, quedarán fuera. ¿Guardar de todos modos?',
+    'queue_close_blocked' => 'Todavía hay escaneos esperando para enviarse (:count). Mantén esto abierto hasta que se envíen.',
+    'queue_close_warn' => 'Todavía hay escaneos esperando para enviarse (:count). Si cierras ahora, no se enviarán hasta que vuelvas a abrir esto. ¿Cerrar de todos modos?',
     'rejection_reasons' => 'Rechazos recientes',
     'fake_scan_accepted' => 'Aceptado: :code',
 ];

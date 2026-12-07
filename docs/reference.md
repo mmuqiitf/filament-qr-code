@@ -121,7 +121,7 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `continuous.keep_camera_open`  | `false`   | `false` closes the camera after each scan (`keepCameraOpen()`) |
 | `continuous.cooldown_ms`       | `300`     | repeat window for continuous fields (`cooldown()` wins) |
 | `sync_options`                 | `'morph'` | when the browser picks up server option changes: `'morph'` (every re-render) or `'refresh'` (only on a `qr-scanner-refresh` / `qr-sequence-refresh` event); `syncOptions()` per field |
-| `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner` scans until the server can be reached (other camera surfaces block), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
+| `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner` and collector scans until the server can be reached (sequences block; a collector with nothing to check shows the banner), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
 | `queue.max_items`              | `200`     | offline queue: most scans one field holds in the browser. A full queue rejects the new scan |
 | `queue.ttl_minutes`            | `720`     | offline queue: a held scan older than this is dropped in the browser (`qr-scan-queue-dropped`) |
 | `queue.submit_guard`           | `'block'` | offline queue: a form submit while scans are held. `block` stops it, `warn` asks for confirmation, `off` does nothing (`queueSubmitGuard()`) |

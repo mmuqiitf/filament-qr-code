@@ -17,7 +17,10 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasGs1Scan;
 use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasRenderHookScopes;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
+use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorItemRules;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorMaxItems;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorQuantity;
@@ -182,11 +185,23 @@ class QrCollector extends Field
     /**
      * Live check used by the collector. Empty rules pass.
      *
+     * $scanId and $queuedAt come from the offline queue (queueWhenOffline()):
+     * a scan queued longer ago than `qr-code.scan.queue.ledger.max_age_minutes`
+     * is rejected. The check has no side effects, so a repeated scan id is
+     * simply checked again; the host's handleCollectorScan($code, $scanId)
+     * dedupes its own work with ScanReplay::once().
+     *
      * @return array{passes: bool, message: ?string, code?: string}
      */
     #[ExposedLivewireMethod]
-    public function checkCollectorItem(string $code): array
+    public function checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array
     {
+        $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
+
+        if ($replay instanceof ScanReplayContext && app(ScanReplayGuard::class)->isStale($replay)) {
+            return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
+        }
+
         $code = $this->applyCodeNormalizer($code);
 
         $this->assertCollectorGs1HasNoFill();
@@ -630,6 +645,34 @@ class QrCollector extends Field
 
         if ($this->getGs1ScanCheck()->fill !== []) {
             throw new InvalidArgumentException('QrCollector::gs1() does not take fill: each collected item is a GS1 string in the list. Pass require: for AIs every item must carry, or use QrScanner / QrScanSequence to write AIs into sibling fields.');
+        }
+    }
+
+    /** Queued scans wait for the item check or the host hook; without either there is nothing to queue. */
+    protected function supportsOfflineQueue(): bool
+    {
+        return $this->collectorNeedsItemCheck() || $this->hostDefinesCollectorScanHandler();
+    }
+
+    /** A collector with no server work accepts locally, so queue mode shows the banner instead. */
+    protected function offlineQueueFallback(): OfflineMode
+    {
+        return OfflineMode::Banner;
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    protected function getOfflineQueueScope(): ?array
+    {
+        if (! isset($this->container)) {
+            return null;
+        }
+
+        try {
+            $statePath = $this->getStatePath();
+
+            return is_string($statePath) && $statePath !== '' ? [$this->getLivewire()::class, $statePath] : null;
+        } catch (\Throwable) {
+            return null;
         }
     }
 

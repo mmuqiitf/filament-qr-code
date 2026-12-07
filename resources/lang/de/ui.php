@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Zurückgehaltene Scans gesendet: :count. Nicht übernommen: :failed. Details stehen unter dem Feld.',
     'queue_submit_blocked' => 'Es warten noch Scans auf das Senden (:count). Warten Sie, bis sie gesendet sind, und speichern Sie dann.',
     'queue_submit_warn' => 'Es warten noch Scans auf das Senden (:count). Beim Speichern jetzt fehlen sie. Trotzdem speichern?',
+    'queue_close_blocked' => 'Scans warten noch auf das Senden (:count). Lassen Sie dieses Fenster offen, bis sie gesendet sind.',
+    'queue_close_warn' => 'Scans warten noch auf das Senden (:count). Beim Schließen werden sie erst wieder gesendet, wenn Sie dies erneut öffnen. Trotzdem schließen?',
     'rejection_reasons' => 'Letzte Ablehnungen',
     'fake_scan_accepted' => 'Angenommen: :code',
 ];

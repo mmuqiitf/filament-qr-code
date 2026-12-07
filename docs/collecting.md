@@ -72,6 +72,33 @@ QrCollector::make('scanned_items')
 
 `->gs1(require: ['01', '17'])` treats every item as a GS1 label: the list stores the normalized bracketed string, and an invalid or incomplete label is rejected before it is added. There is no `fill` — use `QrScanner` or a [sequence step](gs1.md#scanning-gs1-labels) to write AIs into sibling fields. `itemRules` run after the GS1 check and see the bracketed string. The collect action modal does not run `gs1()`. See [Scanning GS1 labels](gs1.md#scanning-gs1-labels).
 
+### Offline queue (`->queueWhenOffline()`)
+
+`queueWhenOffline()` (or `offline(OfflineMode::Queue)`) holds collector scans in the browser while the server cannot be reached, and sends them in order, one at a time, once it can. It applies when a scan waits for the server: `->itemRules()` / `->gs1()` on `QrCollector`, or a `handleCollectorScan()` hook on the host Livewire component (`QrCollector` and `QrCollectAction`). A collector with neither accepts every scan in the browser anyway, so queue mode shows the usual offline banner there instead.
+
+```php
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
+
+QrCollector::make('scanned_items')
+    ->itemRules(['regex:/^PRD-\d+$/'])
+    ->queueWhenOffline();
+
+// On the host Livewire component (page, resource page or custom component):
+public function handleCollectorScan(string $code, ?string $scanId = null): void
+{
+    // Runs once per scan, even when a request is retried after its answer was lost.
+    ScanReplay::once($scanId, fn () => StockMovement::create(['code' => $code]));
+}
+```
+
+- A held scan is pending, not on the list: it shows as a dashed "Waiting to send" row above the list (one row per code with its count in quantity mode) and is not in the field state yet. It joins the list when its item check passes and the host hook has answered.
+- Each scan carries an id. `checkCollectorItem()` and the hook get it (`handleCollectorScan($code, $scanId)`); the item check has no side effects, and the hook dedupes its own work with [`ScanReplay::once()`](customizing.md#scan-ids-and-exactly-once-side-effects). When the check passed but the hook's answer was lost, only the hook is sent again, under the same id. A hook declared as `handleCollectorScan(string $code)` keeps working; it just does not get the id.
+- Duplicates and `maxItems()` hold twice. When scanned, a code that is already listed or already waiting is a duplicate, and waiting rows count toward `maxItems()`. When replayed, the code is checked against the list as it is then. A replayed scan that fails the item check, is now a duplicate (two raw GS1 labels that normalize to the same item) or no longer fits goes behind the **Failed** link with its reason, for **Retry** or **Discard**, instead of the recent rejections list. See [the queue UI](scanning.md#qr-scanner-field-qrscanner) (the `queueWhenOffline()` entry) for the status line, the failed list and the limits (`offlineQueue(maxItems: ..., ttlMinutes: ...)`).
+- The field state is written locally while scans wait or replay and reaches the server with the next request that gets through; it is committed once when the queue is empty.
+- The form-submit guard blocks a save while scans wait (`queueSubmitGuard()`). In the collect action modal, closing the modal (**Done**, the close button, `Escape` or a click outside) is guarded the same way: `Block` keeps it open and says why, `Warn` asks first. A closed modal stops sending until it opens again in that tab; the scans stay in browser storage.
+- The `qr-collector-item-added` window event is browser-only: it fires once when a held scan joins the list (with `replayed: true`). Nothing is queued for it, so a host that forwards it to the server should use the hook instead.
+
 ### Quantity tracking (`->quantity()`)
 
 Quantity tracking is opt-in and off by default (`QrCollector` stores a plain `list<string>` unless `->quantity()` is set). When enabled, rescanning an existing code increments its quantity instead of rejecting a duplicate, and operators can adjust quantities inline with `-`, `+`, or direct number entry.

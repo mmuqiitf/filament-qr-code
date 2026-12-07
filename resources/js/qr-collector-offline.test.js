@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import qrCollectorComponent from './qr-collector.js';
 import { inputRouter } from './input-router.js';
 import { mountComponent } from './alpine-test-harness.js';
+import { resolveStorage } from './offline-queue.js';
 
 function mountCollector() {
     const host = document.createElement('div');
@@ -52,5 +53,253 @@ describe('collector offline block', () => {
         collector.offlineBlockedMessage = 'Scanning is blocked while this page is offline.';
 
         expect(deliver('GUN-1').source).toBe('hardware');
+    });
+});
+
+function setOnline(online) {
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+}
+
+const settle = async (rounds = 3) => {
+    for (let round = 0; round < rounds; round++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+/** A $wire that records item checks, host-hook calls and state syncs. */
+function collectorWire({ check = ({ code }) => ({ passes: true, message: null, code }), hook = () => null } = {}) {
+    const wire = {
+        checks: [],
+        hooks: [],
+        sets: [],
+        commits: 0,
+        callSchemaComponentMethod(key, method, args) {
+            wire.checks.push(args);
+
+            return Promise.resolve().then(() => check(args));
+        },
+        handleCollectorScan(...args) {
+            wire.hooks.push(args);
+
+            return Promise.resolve().then(() => hook(...args));
+        },
+        set(path, value, live = true) {
+            wire.sets.push({ path, value, live });
+
+            return Promise.resolve();
+        },
+        $commit() {
+            wire.commits++;
+
+            return Promise.resolve();
+        },
+    };
+
+    return wire;
+}
+
+const queueMounts = [];
+
+function mountQueuedCollector({ wire = collectorWire(), offlineQueue = {}, ...options } = {}) {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const collector = mountComponent(qrCollectorComponent({
+        state: [],
+        statePath: 'data.codes',
+        hardwareScanner: false,
+        sound: false,
+        vibrate: false,
+        delayBetweenScansMs: 0,
+        hasItemRules: true,
+        componentKey: 'form.codes',
+        offline: 'queue',
+        offlineQueue: { key: 'col', maxItems: 200, ttlMinutes: 720, lockSeconds: 120, storage: 'memory', fullMessage: 'Queue full.', submitGuard: 'block' },
+        duplicateMessage: 'Duplicate codes are not allowed.',
+        ...options,
+        ...(Object.keys(offlineQueue).length ? { offlineQueue: { key: 'col', storage: 'memory', fullMessage: 'Queue full.', ...offlineQueue } } : {}),
+    }), { element: host, wire });
+
+    queueMounts.push(collector);
+
+    return { collector, wire };
+}
+
+describe('collector offline queue', () => {
+    beforeEach(() => setOnline(true));
+
+    afterEach(() => {
+        queueMounts.splice(0).forEach((collector) => collector.destroy());
+        const memory = resolveStorage('memory');
+        for (let index = memory.length - 1; index >= 0; index--) memory.removeItem(memory.key(index));
+        setOnline(true);
+    });
+
+    it('holds offline scans as pending, then checks them in order with their ids and syncs the list once at drain', async () => {
+        const { collector, wire } = mountQueuedCollector();
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('A-1');
+        await collector.handleDetectedCode('A-2');
+
+        expect(collector.items).toEqual([]);
+        expect(collector.pendingRows().map((row) => row.code)).toEqual(['A-2', 'A-1']);
+        expect(wire.checks).toEqual([]);
+
+        setOnline(true);
+        await settle(8);
+
+        expect(wire.checks.map((args) => args.code)).toEqual(['A-1', 'A-2']);
+        expect(wire.checks[0]).toMatchObject({ scanId: expect.any(String), queuedAt: expect.any(String) });
+        expect(collector.items.map((item) => item.code)).toEqual(['A-2', 'A-1']);
+        expect(collector.pendingRows()).toEqual([]);
+        // Replayed items ride along with the next request; one flush when the queue is empty.
+        expect(wire.sets.every((set) => set.live === false)).toBe(true);
+        expect(wire.sets.at(-1).value).toEqual(['A-2', 'A-1']);
+        expect(wire.commits).toBe(1);
+    });
+
+    it('puts a replayed rejection on the failed list with its reason instead of the list', async () => {
+        const { collector } = mountQueuedCollector({
+            wire: collectorWire({ check: ({ code }) => (code === 'BAD' ? { passes: false, message: 'Unknown SKU.' } : { passes: true, message: null }) }),
+        });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('BAD');
+        await collector.handleDetectedCode('OK-1');
+        setOnline(true);
+        await settle(8);
+
+        expect(collector.items.map((item) => item.code)).toEqual(['OK-1']);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['BAD', 'Unknown SKU.']]);
+        expect(collector.rejectionReasons).toEqual([]);
+    });
+
+    it('rejects a second scan of a waiting code at once, and a replay that lands on a listed code', async () => {
+        // GS1: two raw scans the server normalizes to the same item.
+        const { collector } = mountQueuedCollector({
+            wire: collectorWire({ check: () => ({ passes: true, message: null, code: '(01)09506000134352' }) }),
+        });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('RAW-1');
+        await collector.handleDetectedCode('RAW-2');
+        await collector.handleDetectedCode('RAW-1');
+
+        expect(collector.queuedCount).toBe(2);
+        expect(collector.rejectionReasons).toContain('Duplicate codes are not allowed.');
+
+        setOnline(true);
+        await settle(8);
+
+        expect(collector.items.map((item) => item.code)).toEqual(['(01)09506000134352']);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['RAW-2', 'Duplicate codes are not allowed.']]);
+    });
+
+    it('counts waiting scans of one code as its quantity and adds them all on replay', async () => {
+        const { collector, wire } = mountQueuedCollector({ quantity: true });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('Q-1');
+        await collector.handleDetectedCode('Q-1');
+        await collector.handleDetectedCode('Q-1');
+
+        expect(collector.pendingRows()).toMatchObject([{ code: 'Q-1', qty: 3 }]);
+
+        setOnline(true);
+        await settle(10);
+
+        expect(collector.items).toMatchObject([{ code: 'Q-1', qty: 3 }]);
+        expect(wire.sets.at(-1).value).toEqual([{ code: 'Q-1', qty: 3 }]);
+    });
+
+    it('keeps maxItems at replay: waiting scans count toward it, and a full list fails the replay', async () => {
+        const { collector } = mountQueuedCollector({ maxItems: 1, maxItemsMessage: 'Maximum of :max items reached.' });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('M-1');
+        await collector.handleDetectedCode('M-2');
+
+        expect(collector.queuedCount).toBe(1);
+        expect(collector.rejectionReasons).toContain('Maximum of 1 items reached.');
+
+        // The failed-list Retry path skips the scan-time check; the replay still holds the limit.
+        collector.holdForQueue({ id: collector.offlineQueue.newScanId(), code: 'M-3', source: 'manual' });
+        setOnline(true);
+        await settle(10);
+
+        expect(collector.items.map((item) => item.code)).toEqual(['M-1']);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['M-3', 'Maximum of 1 items reached.']]);
+    });
+
+    it('notifies the host hook with the scan id, and retries only the hook when it was lost after the check', async () => {
+        let hookCalls = 0;
+        const wire = collectorWire({
+            hook: () => {
+                if (++hookCalls === 1) throw { status: null };
+
+                return null;
+            },
+        });
+        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('H-1');
+        setOnline(true);
+        await settle(8);
+
+        expect(wire.checks).toHaveLength(1);
+        expect(wire.hooks).toHaveLength(1);
+        expect(collector.items).toEqual([]);
+
+        window.dispatchEvent(new Event('online'));
+        await settle(8);
+
+        expect(wire.checks).toHaveLength(1);
+        expect(wire.hooks.map(([code]) => code)).toEqual(['H-1', 'H-1']);
+        expect(wire.hooks[1][1]).toBe(wire.hooks[0][1]);
+        expect(wire.hooks[0][1]).toBe(wire.checks[0].scanId);
+        expect(collector.items.map((item) => item.code)).toEqual(['H-1']);
+    });
+
+    it('queues a live scan lost on the way under the same id', async () => {
+        let checks = 0;
+        const wire = collectorWire({
+            check: ({ code }) => {
+                if (++checks === 1) throw { status: null };
+
+                return { passes: true, message: null, code };
+            },
+        });
+        const { collector } = mountQueuedCollector({ wire });
+        await settle();
+
+        await collector.handleDetectedCode('L-1');
+
+        expect(collector.items).toEqual([]);
+        expect(collector.queuedCount).toBe(1);
+
+        window.dispatchEvent(new Event('online'));
+        await settle(8);
+
+        expect(wire.checks.map((args) => args.scanId)).toEqual([wire.checks[0].scanId, wire.checks[0].scanId]);
+        expect(collector.items.map((item) => item.code)).toEqual(['L-1']);
+    });
+
+    it('accepts online scans straight away with a live sync, like before', async () => {
+        const { collector, wire } = mountQueuedCollector({ wireScanHandler: true });
+        await settle();
+
+        await collector.handleDetectedCode('N-1');
+
+        expect(collector.items.map((item) => item.code)).toEqual(['N-1']);
+        expect(wire.hooks).toEqual([['N-1', wire.checks[0].scanId]]);
+        expect(wire.sets.at(-1)).toEqual({ path: 'data.codes', value: ['N-1'], live: true });
+        expect(collector.queuedCount).toBe(0);
     });
 });

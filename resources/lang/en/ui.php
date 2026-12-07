@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Held scans sent: :count. Not applied: :failed. Review them below the field.',
     'queue_submit_blocked' => 'Scans are still waiting to be sent (:count). Wait until they are sent, then save.',
     'queue_submit_warn' => 'Scans are still waiting to be sent (:count). Saving now leaves them out. Save anyway?',
+    'queue_close_blocked' => 'Scans are still waiting to be sent (:count). Keep this open until they are sent.',
+    'queue_close_warn' => 'Scans are still waiting to be sent (:count). Closing now stops sending them until you open this again. Close anyway?',
     'rejection_reasons' => 'Recent rejections',
     'fake_scan_accepted' => 'Accepted: :code',
 ];

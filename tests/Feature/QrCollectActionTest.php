@@ -50,3 +50,24 @@ it('tells the browser whether the host defines handleCollectorScan (#35)', funct
         ->and(QrCollectAction::make()->livewire($withoutHook)->getScanPayload()['wireScanHandler'])->toBeFalse()
         ->and(QrCollectAction::make()->livewire($withHook)->getScanPayload()['wireScanHandler'])->toBeTrue();
 });
+
+it('queues offline scans only when the host has handleCollectorScan to replay', function () {
+    $withHook = new class extends Component
+    {
+        public function handleCollectorScan(string $code, ?string $scanId = null): void {}
+    };
+
+    $queued = QrCollectAction::make()->livewire($withHook)->queueWhenOffline()->getScanPayload();
+
+    expect($queued['offline'])->toBe('queue')
+        ->and($queued['offlineQueue']['key'])->toBeString()
+        ->and($queued['queueCloseBlockedMessage'])->toBe(__('filament-qr-code::ui.queue_close_blocked'))
+        ->and(QrCollectAction::make()->livewire(new class extends Component {})->queueWhenOffline()->getScanPayload()['offline'])->toBe('banner')
+        ->and(QrCollectAction::make()->queueWhenOffline()->getScanPayload()['offline'])->toBe('banner');
+});
+
+it('asks the collector before Done closes the modal', function () {
+    expect(QrCollectAction::make()->getModalCancelAction()?->getAlpineClickHandler())
+        ->toContain("'qr-collect-close'")
+        ->toContain('close()');
+});

@@ -126,6 +126,8 @@ return [
     'queue_announce_sent_failed' => 'Imbasan tertahan dihantar: :count. Tidak digunakan: :failed. Semak di bawah medan.',
     'queue_submit_blocked' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Tunggu sehingga dihantar, kemudian simpan.',
     'queue_submit_warn' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Jika disimpan sekarang, imbasan itu tertinggal. Simpan juga?',
+    'queue_close_blocked' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Biarkan ini terbuka sehingga semuanya dihantar.',
+    'queue_close_warn' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Jika ditutup sekarang, penghantaran berhenti sehingga anda membukanya semula. Tutup juga?',
     'rejection_reasons' => 'Penolakan terkini',
     'fake_scan_accepted' => 'Diterima: :code',
 ];

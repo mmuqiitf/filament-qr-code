@@ -392,10 +392,16 @@ trait HasCameraScanning
         return false;
     }
 
+    /** What queue mode becomes on a surface that cannot queue (supportsOfflineQueue() is false). */
+    protected function offlineQueueFallback(): OfflineMode
+    {
+        return OfflineMode::Block;
+    }
+
     private function resolveQueueMode(OfflineMode $mode = OfflineMode::Queue): OfflineMode
     {
         if ($mode === OfflineMode::Queue && ! $this->supportsOfflineQueue()) {
-            return OfflineMode::Block;
+            return $this->offlineQueueFallback();
         }
 
         return $mode;
