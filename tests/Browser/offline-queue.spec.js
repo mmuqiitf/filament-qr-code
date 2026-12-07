@@ -24,6 +24,15 @@ const axe = async (page) => (await new AxeBuilder({ page })
     targets: violation.nodes.map((node) => node.target.join(' ')),
 }));
 
+// The queue UI fades in over 150 ms. Axe reads contrast mid-animation and
+// fails a half-transparent control. Wait until the new element is opaque.
+const waitForFade = async (...locators) => {
+    for (const locator of locators) {
+        await expect(locator).toBeVisible();
+        await expect(locator).toHaveCSS('opacity', '1');
+    }
+};
+
 const shot = async (page, theme, name) => {
     if (!shotsDir) return;
 
@@ -65,6 +74,7 @@ for (const theme of ['light', 'dark']) {
             await expect(part(page, 'queued', 'offline.banner')).toBeHidden();
             await expect(field(page, 'queued')).toHaveAttribute('data-qr-queue-pending', 'true');
             await shot(page, theme, '1-held-offline');
+            await waitForFade(part(page, 'queued', 'queue.status'), part(page, 'single', 'queue.status'));
             expect(await axe(page)).toEqual([]);
 
             // The submit guard stops a save with scans still held.
@@ -72,6 +82,7 @@ for (const theme of ['light', 'dark']) {
             await expect(part(page, 'queued', 'queue.submit-notice')).toContainText('Scans are still waiting to be sent (4)');
             await expect(page.getByTestId('saves')).toHaveText('0');
             await shot(page, theme, '2-submit-blocked');
+            await waitForFade(part(page, 'queued', 'queue.submit-notice'), part(page, 'single', 'queue.submit-notice'));
             expect(await axe(page)).toEqual([]);
 
             // Back online, with a slow server: progress while sending.
@@ -97,6 +108,7 @@ for (const theme of ['light', 'dark']) {
             await expect(toggle).toHaveAttribute('aria-expanded', 'false');
             await expect(failed).toBeHidden();
             await shot(page, theme, '4a-sent-failed-collapsed');
+            await waitForFade(part(page, 'queued', 'queue.status'), toggle);
             expect(await axe(page)).toEqual([]);
 
             // The failed list opens from the toggle, by keyboard too.
@@ -106,6 +118,7 @@ for (const theme of ['light', 'dark']) {
             await expect(failed).toContainText('BAD-2');
             await expect(failed).toContainText('Bad label');
             await shot(page, theme, '4-sent-with-failed');
+            await waitForFade(failed);
             expect(await axe(page)).toEqual([]);
 
             // Keyboard: Retry is a button; a retried scan that is refused again lands back on the list.
@@ -129,16 +142,19 @@ for (const theme of ['light', 'dark']) {
             await open(page);
             await context.setOffline(true);
             await typeBurst(page, 'queued', 'S-1');
-            await context.setOffline(false);
 
+            // Route the 419 before the page comes back online, or a replay can
+            // leave before the handler is in place and the pause never appears.
             page.on('dialog', (dialog) => dialog.dismiss());
             await page.route(livewireUpdate, (route) => route.fulfill({ status: 419, body: 'CSRF token mismatch' }));
+            await context.setOffline(false);
             await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
             const status = part(page, 'queued', 'queue.status');
             await expect(status).toContainText('Session expired');
             await expect(status.getByRole('button', { name: 'Reload page' })).toBeVisible();
             await shot(page, theme, '5-paused-session-expired');
+            await waitForFade(status);
             expect(await axe(page)).toEqual([]);
 
             // The scans were kept: after a reload (new session) the page sends them.
@@ -163,8 +179,10 @@ test('held scans survive a reload while requests fail, then apply once each, in 
     await expect(part(page, 'queued', 'queue.headline')).toHaveText('Offline. Scans are saved and sent later.');
     await expect(part(page, 'queued', 'queue.badge')).toHaveText('3');
 
-    await context.setOffline(false);
+    // Fail requests before the page comes back online, or a replay can apply
+    // a scan before the reload and the badge will no longer be 3.
     await page.route(livewireUpdate, (route) => route.abort('internetdisconnected'));
+    await context.setOffline(false);
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
     await expect(part(page, 'queued', 'queue.badge')).toHaveText('3');
