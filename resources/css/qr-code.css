@@ -323,7 +323,7 @@
     border-radius: 0.25rem;
 }
 
-/* Offline queue (queueWhenOffline()), design A: a quiet text line with a state
+/* Offline queue (queueWhenOffline()): a quiet text line with a state
    dot, a "Failed" link and a plain list. Colors follow Filament's palette
    variables (--warning-*, --primary-*, --success-*, --danger-*, --gray-*). */
 .fi-qr-queue {
@@ -402,6 +402,23 @@
 
 .dark .fi-qr-queue-toggle:hover {
     color: var(--gray-100, #f3f4f6);
+}
+
+/* Failures use the danger colour so the disclosure stands out from the status line. */
+.fi-qr-queue-toggle[data-tone='danger'] {
+    color: var(--danger-800, #991b1b);
+}
+
+.dark .fi-qr-queue-toggle[data-tone='danger'] {
+    color: var(--danger-300, #fca5a5);
+}
+
+.fi-qr-queue-toggle[data-tone='danger']:hover {
+    color: var(--danger-900, #7f1d1d);
+}
+
+.dark .fi-qr-queue-toggle[data-tone='danger']:hover {
+    color: var(--danger-200, #fecaca);
 }
 
 .fi-qr-queue-link {

@@ -9,7 +9,7 @@ const SYNCED_NOTICE_MS = 5000;
 
 /**
  * State and actions behind the offline-queue status partial
- * (components/offline-queue-status): one status pill (held, sending, sent,
+ * (components/offline-queue-status): a quiet text line (held, sending, sent,
  * paused), a failed-scans disclosure with Retry and Discard, and the submit guard. Spread
  * into a component that owns `offlineQueue` (scanner-offline-queue.js) and
  * provides `queueMessageSource()`, `queueFieldName()`, `queueSingle()` and
@@ -306,7 +306,7 @@ export function offlineQueueUiMixin() {
             }, 0));
         },
 
-        // What the status pill shows.
+        // What the status line shows.
         queueView() {
             if (this.queuedCount > 0) {
                 if (this.queuePaused) return 'paused';

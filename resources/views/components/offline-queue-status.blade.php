@@ -1,7 +1,7 @@
 {{--
-    Offline queue (queueWhenOffline()), design A: a quiet text line under the
-    field. A coloured dot says the state, the words say the rest. Failed scans
-    sit behind a "Failed" link. Alpine state comes from resources/js/queue-ui.js.
+    Offline queue (queueWhenOffline()): a quiet text line under the field.
+    A coloured dot says the state, the words say the rest. Failed scans sit
+    behind a "Failed" link. Alpine state comes from resources/js/queue-ui.js.
     Parts: queue, queue.status, queue.headline, queue.badge, queue.failed-toggle,
     queue.failed, queue.failed-item, queue.submit-notice.
 --}}
