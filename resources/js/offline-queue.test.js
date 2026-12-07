@@ -72,6 +72,67 @@ describe('createOfflineQueue', () => {
     });
 });
 
+describe('failed scans', () => {
+    it('keeps a failed scan out of the pending count and the replay order, and across a reload', () => {
+        const { storage, queue } = queueWith();
+        queue.enqueue({ id: 'a', code: 'A' });
+        queue.enqueue({ id: 'b', code: 'B' });
+
+        queue.fail('a', { reason: 'rejected', message: 'Out of stock' });
+
+        expect(queue.size()).toBe(1);
+        expect(queue.pending().map((entry) => entry.id)).toEqual(['b']);
+        expect(createOfflineQueue({ key: queue.key, storage }).failed()).toMatchObject([
+            { id: 'a', code: 'A', failure: { reason: 'rejected', message: 'Out of stock' } },
+        ]);
+    });
+
+    it('does not count failed scans against the limit, and a single field only replaces its pending scan', () => {
+        const { queue } = queueWith({ maxItems: 1 });
+        queue.enqueue({ id: 'a', code: 'A' });
+        queue.fail('a', { reason: 'rejected', message: 'No' });
+
+        expect(queue.enqueue({ id: 'b', code: 'B' }).ok).toBe(true);
+        expect(queue.enqueue({ id: 'c', code: 'C' }).ok).toBe(false);
+
+        const replaced = queue.enqueue({ id: 'd', code: 'D' }, { single: true });
+
+        expect(replaced.superseded.map((entry) => entry.id)).toEqual(['b']);
+        expect(queue.failed().map((entry) => entry.id)).toEqual(['a']);
+        expect(queue.pending().map((entry) => entry.id)).toEqual(['d']);
+    });
+
+    it('turns an expired scan into a failed one the operator can see, and forgets old failures quietly', () => {
+        let clock = 1_000_000;
+        const { queue } = queueWith({ now: () => clock, ttlMs: HOUR });
+        queue.enqueue({ id: 'a', code: 'A' });
+        queue.enqueue({ id: 'b', code: 'B' });
+        queue.fail('b', { reason: 'rejected', message: 'No' });
+
+        clock += HOUR + 1;
+        const expired = queue.purgeExpired();
+
+        expect(expired.map((entry) => entry.id)).toEqual(['a']);
+        expect(queue.failed()).toMatchObject([{ id: 'a', failure: { reason: 'expired' } }]);
+
+        clock += HOUR + 1;
+        expect(queue.purgeExpired()).toEqual([]);
+        expect(queue.entries()).toEqual([]);
+    });
+
+    it('keeps at most 50 failed scans, dropping the oldest', () => {
+        const { queue } = queueWith({ maxItems: 100 });
+
+        for (let index = 0; index < 52; index++) {
+            queue.enqueue({ id: `s${index}`, code: `C${index}` });
+            queue.fail(`s${index}`, { reason: 'rejected', message: 'No' });
+        }
+
+        expect(queue.failed()).toHaveLength(50);
+        expect(queue.failed()[0].id).toBe('s2');
+    });
+});
+
 describe('resolveStorage', () => {
     it('falls back to memory when localStorage throws (private mode)', () => {
         const broken = { setItem() { throw new Error('denied'); }, removeItem() {} };
@@ -151,6 +212,25 @@ describe('createReplayer', () => {
         expect(sent).toEqual(['a', 'b']);
         expect(settled.map(([id, result]) => [id, result.passes])).toEqual([['a', true], ['b', false]]);
         expect(queue.size()).toBe(0);
+        expect(queue.entries().map((entry) => [entry.id, entry.failure?.reason, entry.failure?.message])).toEqual([['b', 'rejected', 'Out of stock']]);
+    });
+
+    it('reports when it starts and stops sending so the UI can show progress', async () => {
+        const { queue, replayer } = harness([{ passes: true, checked: true }, { passes: true, checked: true }]);
+        const log = [];
+        const again = createReplayer({
+            queue, lockName: 'x', locks: undefined, lockSeconds: 120,
+            send: async () => ({ passes: true, checked: true }),
+            onSending: (entry) => log.push(`send ${entry.id}`),
+            onIdle: () => log.push('idle'),
+        });
+        queue.enqueue({ id: 'a', code: 'A' });
+        queue.enqueue({ id: 'b', code: 'B' });
+
+        await again.kick();
+
+        expect(log).toEqual(['send a', 'send b', 'idle']);
+        expect(replayer.isRunning()).toBe(false);
     });
 
     it('keeps the entry and retries later on a transport failure or in_flight answer', async () => {

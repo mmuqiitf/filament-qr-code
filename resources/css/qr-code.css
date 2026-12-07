@@ -322,3 +322,284 @@
     outline-offset: 2px;
     border-radius: 0.25rem;
 }
+
+/* Offline queue (queueWhenOffline()): a quiet text line with a state
+   dot, a "Failed" link and a plain list. Colors follow Filament's palette
+   variables (--warning-*, --primary-*, --success-*, --danger-*, --gray-*). */
+.fi-qr-queue {
+    --fi-qr-queue-text: var(--gray-600, #4b5563);
+    --fi-qr-queue-link: var(--primary-700, #b45309);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin-top: 0.375rem;
+    color: var(--fi-qr-queue-text);
+    font-size: 0.75rem;
+    line-height: 1rem;
+}
+
+.dark .fi-qr-queue {
+    --fi-qr-queue-text: var(--gray-400, #9ca3af);
+    --fi-qr-queue-link: var(--primary-400, #fbbf24);
+}
+
+.fi-qr-queue[x-cloak],
+.fi-qr-queue [x-cloak] {
+    display: none !important;
+}
+
+.fi-qr-queue-line {
+    --fi-qr-queue-dot: var(--warning-500, #f59e0b);
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.125rem 0.375rem;
+    max-width: 100%;
+    margin: 0;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    animation: fi-qr-queue-in 150ms ease-out;
+}
+
+.fi-qr-queue-line[data-qr-part='queue.status'] {
+    flex: 1 1 12rem;
+}
+
+.fi-qr-queue-headline {
+    min-width: 0;
+}
+
+.fi-qr-queue-line[data-tone='primary'] { --fi-qr-queue-dot: var(--primary-500, #3b82f6); }
+.fi-qr-queue-line[data-tone='success'] { --fi-qr-queue-dot: var(--success-500, #22c55e); }
+.fi-qr-queue-line[data-tone='danger'] { --fi-qr-queue-dot: var(--danger-500, #ef4444); }
+.fi-qr-queue-line[data-tone='gray'] { --fi-qr-queue-dot: var(--gray-400, #9ca3af); }
+
+/* A pause needs a reload or a retry. Same amber as "waiting" hides that. */
+.fi-qr-queue-line[data-view='paused'] {
+    color: var(--danger-800, #991b1b);
+}
+
+.dark .fi-qr-queue-line[data-view='paused'] {
+    color: var(--danger-300, #fca5a5);
+}
+
+.fi-qr-queue-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background-color: var(--fi-qr-queue-dot);
+}
+
+.fi-qr-queue-line[data-view='syncing'] .fi-qr-queue-dot {
+    animation: fi-qr-queue-pulse 1s ease-in-out infinite;
+}
+
+.fi-qr-queue-count {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.fi-qr-queue-count::before {
+    content: '·';
+    margin-inline-end: 0.375rem;
+    font-weight: 400;
+}
+
+.fi-qr-queue-toggle,
+.fi-qr-queue-link {
+    cursor: pointer;
+}
+
+.fi-qr-queue-toggle {
+    min-height: 1.75rem;
+}
+
+.fi-qr-queue-toggle:hover {
+    color: var(--gray-900, #111827);
+}
+
+.dark .fi-qr-queue-toggle:hover {
+    color: var(--gray-100, #f3f4f6);
+}
+
+/* Failures use the danger colour so the disclosure stands out from the status line. */
+.fi-qr-queue-toggle[data-tone='danger'] {
+    color: var(--danger-800, #991b1b);
+}
+
+.dark .fi-qr-queue-toggle[data-tone='danger'] {
+    color: var(--danger-300, #fca5a5);
+}
+
+.fi-qr-queue-toggle[data-tone='danger']:hover {
+    color: var(--danger-900, #7f1d1d);
+}
+
+.dark .fi-qr-queue-toggle[data-tone='danger']:hover {
+    color: var(--danger-200, #fecaca);
+}
+
+.fi-qr-queue-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.75rem;
+    border: 0;
+    background: none;
+    padding-inline: 0.125rem;
+    color: var(--fi-qr-queue-link);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.fi-qr-queue-link-danger {
+    color: var(--danger-700, #b91c1c);
+}
+
+.dark .fi-qr-queue-link-danger {
+    color: var(--danger-400, #f87171);
+}
+
+.fi-qr-queue-toggle:focus-visible,
+.fi-qr-queue-link:focus-visible {
+    border-radius: 0.25rem;
+    outline: 2px solid var(--primary-600, #2563eb);
+    outline-offset: 2px;
+}
+
+.fi-qr-queue-chevron {
+    width: 0.875rem;
+    height: 0.875rem;
+    transition: transform 150ms ease;
+}
+
+.fi-qr-queue-toggle[aria-expanded='true'] .fi-qr-queue-chevron {
+    transform: rotate(180deg);
+}
+
+.fi-qr-queue-failed {
+    flex-basis: 100%;
+    margin: 0.125rem 0 0;
+    padding: 0;
+    list-style: none;
+    animation: fi-qr-queue-in 150ms ease-out;
+}
+
+.fi-qr-queue-failed > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem 0.75rem;
+    border-top: 1px solid var(--gray-200, #e5e7eb);
+    padding: 0.375rem 0;
+}
+
+.fi-qr-queue-failed > li:first-child {
+    border-top: 0;
+    padding-top: 0.125rem;
+}
+
+.dark .fi-qr-queue-failed > li {
+    border-top-color: var(--gray-800, #1f2937);
+}
+
+.fi-qr-queue-failed-main {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 12rem;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.fi-qr-queue-failed-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.fi-qr-queue-code {
+    overflow-wrap: anywhere;
+    color: var(--gray-950, #030712);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.dark .fi-qr-queue-code {
+    color: var(--gray-50, #f9fafb);
+}
+
+.fi-qr-queue-reason {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    color: var(--gray-700, #374151);
+}
+
+.dark .fi-qr-queue-reason {
+    color: var(--gray-300, #d1d5db);
+}
+
+.fi-qr-queue-notice {
+    display: flex;
+    flex-basis: 100%;
+    align-items: flex-start;
+    gap: 0.375rem;
+    margin: 0.125rem 0 0;
+    border: 1px solid var(--danger-200, #fecaca);
+    border-radius: 0.5rem;
+    background: var(--danger-50, #fef2f2);
+    padding: 0.5rem 0.75rem;
+    color: var(--danger-800, #991b1b);
+    font-weight: 500;
+    line-height: 1.25rem;
+    animation: fi-qr-queue-in 150ms ease-out;
+}
+
+.dark .fi-qr-queue-notice {
+    border-color: var(--danger-800, #991b1b);
+    background: var(--danger-950, #450a0a);
+    color: var(--danger-200, #fecaca);
+}
+
+.fi-qr-queue-notice svg {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    margin-top: 0.125rem;
+}
+
+@keyframes fi-qr-queue-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes fi-qr-queue-pulse {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fi-qr-queue-line,
+    .fi-qr-queue-failed,
+    .fi-qr-queue-notice,
+    .fi-qr-queue-line[data-view='syncing'] .fi-qr-queue-dot {
+        animation: none;
+    }
+
+    .fi-qr-queue-chevron {
+        transition: none;
+    }
+}
