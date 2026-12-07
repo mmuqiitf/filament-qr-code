@@ -110,6 +110,7 @@ return [
     'queue_retrying' => 'Se reintentará en breve',
     'queue_syncing' => 'Enviando :current de :total',
     'queue_synced' => 'Todo enviado',
+    'queue_sent' => 'Enviado',
     'queue_failed_title' => 'Escaneos no aplicados: :count',
     'queue_failed' => 'Fallidos',
     'queue_expired' => 'No se envió a tiempo, así que se descartó.',

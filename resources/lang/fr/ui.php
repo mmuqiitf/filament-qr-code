@@ -110,6 +110,7 @@ return [
     'queue_retrying' => 'Nouvelle tentative dans un instant',
     'queue_syncing' => 'Envoi de :current sur :total',
     'queue_synced' => 'Tout est envoyé',
+    'queue_sent' => 'Envoyé',
     'queue_failed_title' => 'Scans non appliqués : :count',
     'queue_failed' => 'Échec',
     'queue_expired' => 'Non envoyé à temps, donc abandonné.',

@@ -110,6 +110,7 @@ return [
     'queue_retrying' => 'Zo meteen opnieuw proberen',
     'queue_syncing' => 'Verzenden :current van :total',
     'queue_synced' => 'Alles verzonden',
+    'queue_sent' => 'Verzonden',
     'queue_failed_title' => 'Scans niet toegepast: :count',
     'queue_failed' => 'Mislukt',
     'queue_expired' => 'Niet op tijd verzonden en daarom verwijderd.',

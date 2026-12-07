@@ -110,6 +110,7 @@ return [
     'queue_retrying' => 'Mencuba semula sebentar lagi',
     'queue_syncing' => 'Menghantar :current daripada :total',
     'queue_synced' => 'Semua dihantar',
+    'queue_sent' => 'Dihantar',
     'queue_failed_title' => 'Imbasan tidak digunakan: :count',
     'queue_failed' => 'Gagal',
     'queue_expired' => 'Tidak dihantar tepat pada masanya, jadi dibuang.',

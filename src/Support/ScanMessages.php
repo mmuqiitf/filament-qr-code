@@ -48,6 +48,7 @@ final class ScanMessages
         'queueRetryingMessage' => 'filament-qr-code::ui.queue_retrying',
         'queueSyncingMessage' => 'filament-qr-code::ui.queue_syncing',
         'queueSyncedMessage' => 'filament-qr-code::ui.queue_synced',
+        'queueSentMessage' => 'filament-qr-code::ui.queue_sent',
         'queueFailedTitle' => 'filament-qr-code::ui.queue_failed_title',
         'queueFailedLabel' => 'filament-qr-code::ui.queue_failed',
         'queueExpiredMessage' => 'filament-qr-code::ui.queue_expired',

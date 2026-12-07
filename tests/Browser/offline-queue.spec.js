@@ -92,7 +92,7 @@ for (const theme of ['light', 'dark']) {
                 .toEqual(['ONE-1', 'Q-1', 'Q-3']);
             const failed = part(page, 'queued', 'queue.failed');
             const toggle = part(page, 'queued', 'queue.failed-toggle');
-            await expect(part(page, 'queued', 'queue.headline')).toHaveText('All sent');
+            await expect(part(page, 'queued', 'queue.headline')).toHaveText('Sent');
             await expect(part(page, 'queued', 'queue.badge')).toHaveText('2');
             await expect(toggle).toHaveAttribute('aria-expanded', 'false');
             await expect(failed).toBeHidden();

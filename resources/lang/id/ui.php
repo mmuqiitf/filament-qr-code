@@ -110,6 +110,7 @@ return [
     'queue_retrying' => 'Mencoba lagi sebentar lagi',
     'queue_syncing' => 'Mengirim :current dari :total',
     'queue_synced' => 'Semua terkirim',
+    'queue_sent' => 'Terkirim',
     'queue_failed_title' => 'Pindaian tidak diterapkan: :count',
     'queue_failed' => 'Gagal',
     'queue_expired' => 'Tidak terkirim tepat waktu sehingga dibuang.',

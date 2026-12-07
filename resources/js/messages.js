@@ -26,6 +26,7 @@ export const fallbackMessages = Object.freeze({
     queueRetryingMessage: 'Retrying shortly',
     queueSyncingMessage: 'Sending :current of :total',
     queueSyncedMessage: 'All sent',
+    queueSentMessage: 'Sent',
     queueFailedTitle: 'Scans not applied: :count',
     queueFailedLabel: 'Failed',
     queueExpiredMessage: 'Not sent in time, so it was dropped.',

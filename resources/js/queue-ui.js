@@ -78,8 +78,9 @@ export function offlineQueueUiMixin() {
                 mode: queue.submitGuard,
                 message: (count) => this.queueText(queue.submitGuard === 'warn' ? 'queueSubmitWarnMessage' : 'queueSubmitBlockedMessage', { count }),
                 onBlocked: (message) => {
+                    // The notice is role=alert, so it speaks for itself. A second
+                    // live-region announcement would say the same sentence twice.
                     this.submitNotice = message;
-                    this.queueAnnounce(message);
                 },
             });
 
@@ -331,14 +332,19 @@ export function offlineQueueUiMixin() {
 
             if (this.queueIsHint()) return 'gray';
             if (view === 'syncing') return 'primary';
+            if (view === 'synced') return 'success';
+            if (view === 'paused') return 'danger';
 
-            return view === 'synced' ? 'success' : 'warning';
+            return 'warning';
         },
 
         queueHeadline() {
             switch (this.queueView()) {
                 case 'syncing': return this.queueText('queueSyncingMessage', { current: this.queueDone + 1, total: this.queueDone + this.queuedCount });
-                case 'synced': return this.queueText('queueSyncedMessage');
+                // "All sent" is a lie when the failed list still has scans.
+                case 'synced': return this.failedScans.length > 0
+                    ? this.queueText('queueSentMessage')
+                    : this.queueText('queueSyncedMessage');
                 case 'paused': return this.queueText(this.queuePaused === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage');
                 case 'idle': return '';
                 default:

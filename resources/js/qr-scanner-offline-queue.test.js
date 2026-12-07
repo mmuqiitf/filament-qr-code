@@ -171,6 +171,31 @@ describe('qrScanner offline queue: what the operator sees', () => {
         tones.mockRestore();
     });
 
+    it('does not claim every scan was sent when one was refused', async () => {
+        const { scanner } = mountQueued({
+            respond: (key, method, { code }) => Promise.resolve({
+                passes: code !== 'BAD',
+                code,
+                source: 'manual',
+                message: code === 'BAD' ? 'Out of stock' : null,
+                record_key: null,
+            }),
+        });
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('OK-1', 'manual');
+        await scanner.handleScanResult('BAD', 'manual');
+        setOnline(true);
+        await settle();
+        await settle();
+
+        expect(scanner.failedScans.map((entry) => entry.code)).toEqual(['BAD']);
+        expect(scanner.queueView()).toBe('synced');
+        expect(scanner.queueHeadline()).toBe('Sent');
+        expect(scanner.queueBadge()).toBe('1');
+    });
+
     it('retries a failed scan as a new scan, and discards one on request', async () => {
         let reply = rejectedBy('Out of stock');
         const { scanner, wire } = mountQueued({ respond: (...args) => reply(...args) });
@@ -268,6 +293,7 @@ describe('qrScanner offline queue: what the operator sees', () => {
         await settle();
 
         expect(scanner.queueView()).toBe('paused');
+        expect(scanner.queueTone()).toBe('danger');
         expect(scanner.queueHeadline()).toContain('Session expired');
         expect(paused).toEqual([expect.objectContaining({ reason: 'session_expired', queued: 1 })]);
 

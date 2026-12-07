@@ -110,6 +110,7 @@ return [
     'queue_retrying' => 'Retrying shortly',
     'queue_syncing' => 'Sending :current of :total',
     'queue_synced' => 'All sent',
+    'queue_sent' => 'Sent',
     'queue_failed_title' => 'Scans not applied: :count',
     'queue_failed' => 'Failed',
     'queue_expired' => 'Not sent in time, so it was dropped.',

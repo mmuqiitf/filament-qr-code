@@ -21,7 +21,7 @@
         x-bind:data-view="queueView()"
     >
         <span class="fi-qr-queue-dot" aria-hidden="true"></span>
-        <span data-qr-part="queue.headline" x-text="queueHeadline()"></span>
+        <span data-qr-part="queue.headline" class="fi-qr-queue-headline" x-text="queueHeadline()"></span>
         <span data-qr-part="queue.badge" class="fi-qr-queue-count" x-show="queueBadge() !== ''" x-cloak x-text="queueBadge()"></span>
         <button type="button" class="fi-qr-queue-link" x-show="queueView() === 'paused' && queuePaused === 'session_expired'" x-cloak @click="reloadPage()">
             {{ __('filament-qr-code::ui.queue_reload') }}
@@ -51,14 +51,18 @@
     <ul data-qr-part="queue.failed" class="fi-qr-queue-failed" x-bind:id="$id('qr-queue-failed')" x-show="failedOpen && failedScans.length > 0" x-cloak>
         <template x-for="entry in failedScans" :key="entry.id">
             <li data-qr-part="queue.failed-item" x-bind:data-scan-id="entry.id">
-                <span class="fi-qr-queue-code" x-text="entry.code"></span>
-                <span class="fi-qr-queue-reason" x-text="entry.text"></span>
-                <button type="button" class="fi-qr-queue-link" x-bind:aria-label="queueText('queueRetryAria', { code: entry.code })" @click="retryFailed(entry.id)">
-                    {{ __('filament-qr-code::ui.queue_retry') }}
-                </button>
-                <button type="button" class="fi-qr-queue-link fi-qr-queue-link-danger" x-bind:aria-label="queueText('queueDiscardAria', { code: entry.code })" @click="discardFailed(entry.id)">
-                    {{ __('filament-qr-code::ui.queue_discard') }}
-                </button>
+                <div class="fi-qr-queue-failed-main">
+                    <span class="fi-qr-queue-code" x-text="entry.code"></span>
+                    <span class="fi-qr-queue-reason" x-text="entry.text" x-bind:title="entry.text"></span>
+                </div>
+                <div class="fi-qr-queue-failed-actions">
+                    <button type="button" class="fi-qr-queue-link" x-bind:aria-label="queueText('queueRetryAria', { code: entry.code })" @click="retryFailed(entry.id)">
+                        {{ __('filament-qr-code::ui.queue_retry') }}
+                    </button>
+                    <button type="button" class="fi-qr-queue-link fi-qr-queue-link-danger" x-bind:aria-label="queueText('queueDiscardAria', { code: entry.code })" @click="discardFailed(entry.id)">
+                        {{ __('filament-qr-code::ui.queue_discard') }}
+                    </button>
+                </div>
             </li>
         </template>
     </ul>
