@@ -268,6 +268,7 @@ it('explains the replay-window warning: a hook that already ran could be rejecte
     config()->set(['qr-code.scan.offline' => 'queue', 'qr-code.scan.queue.ttl_minutes' => 2880]);
 
     $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
         ->expectsOutputToContain('a collector hook that already ran could be rejected as expired when the scan is sent again');
 });
 
@@ -276,11 +277,13 @@ it('only notes a long client queue ttl when queue mode is not the default, and p
     config()->set(['qr-code.scan.queue.ttl_minutes' => 2880]);
 
     $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
         ->expectsOutputToContain('[INFO] qr-code.scan.queue.ttl_minutes (2880) is not below')
         ->doesntExpectOutputToContain('[WARN] qr-code.scan.queue.ttl_minutes');
 
     config()->set(['qr-code.scan.queue.ttl_minutes' => 720]);
 
     $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
         ->doesntExpectOutputToContain('qr-code.scan.queue.ttl_minutes (720) is not below');
 });
