@@ -123,13 +123,16 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `sync_options`                 | `'morph'` | when the browser picks up server option changes: `'morph'` (every re-render) or `'refresh'` (only on a `qr-scanner-refresh` / `qr-sequence-refresh` event); `syncOptions()` per field |
 | `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner` and collector scans until the server can be reached (sequences block; a collector with nothing to check shows the banner), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
 | `queue.max_items`              | `200`     | offline queue: most scans one field holds in the browser. A full queue rejects the new scan |
-| `queue.ttl_minutes`            | `720`     | offline queue: a held scan older than this is dropped in the browser (`qr-scan-queue-dropped`) |
+| `queue.ttl_minutes`            | `720`     | offline queue: a held scan older than this is dropped in the browser (`qr-scan-queue-dropped`). Keep it below `ledger.max_age_minutes` and `ledger.ttl_minutes` (see below) |
 | `queue.submit_guard`           | `'block'` | offline queue: a form submit while scans are held. `block` stops it, `warn` asks for confirmation, `off` does nothing (`queueSubmitGuard()`) |
 | `queue.storage`                | `'local'` | offline queue: `local` (localStorage, survives a reload; falls back to memory) or `memory` (this page only) |
 | `queue.ledger.store`           | `null`    | cache store name for processed scan ids. `null` uses the default store. Use one every web worker shares. The `array` and `null` drivers forget ids between requests; a `null` name is not the `null` driver |
 | `queue.ledger.ttl_minutes`     | `1440`    | how long a processed scan id is remembered |
-| `queue.ledger.max_age_minutes` | `1440`    | a never-applied scan queued longer ago than this is rejected and does not change the field; an id already processed stays a duplicate. Keep it at or below `ttl_minutes` |
+| `queue.ledger.max_age_minutes` | `1440`    | a never-applied scan queued longer ago than this is rejected and does not change the field; an id already processed stays a duplicate. Keep it at or below `ttl_minutes`, and above `queue.ttl_minutes` |
 | `queue.ledger.lock_seconds`    | `120`     | how long one request may hold a scan id. Keep it longer than the slowest scan handler. Finishing a request does not release a lock another request took over. The browser queue backs off past it before sending a busy scan again |
+
+
+**Queue TTLs.** Keep the browser TTL (`queue.ttl_minutes`, 12 hours) below both server values (24 hours each). If the browser still holds a scan after `ledger.max_age_minutes`, the server rejects it as expired, even when the collector's `handleCollectorScan()` hook already ran before its answer was lost, so the scan lands on the Failed list although the host already did its work. If the browser still holds it after `ledger.ttl_minutes`, the ledger has forgotten the id and a retry could apply it again. `qr-code:doctor` warns about both (as `[INFO]` when `scan.offline` is not `queue`).
 
 ### `sequence`
 
