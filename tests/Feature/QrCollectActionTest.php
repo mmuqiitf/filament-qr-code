@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Str;
 use Livewire\Component;
+use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\QrCollectAction;
 
@@ -70,4 +72,29 @@ it('asks the collector before Done closes the modal', function () {
     expect(QrCollectAction::make()->getModalCancelAction()?->getAlpineClickHandler())
         ->toContain("'qr-collect-close'")
         ->toContain('close()');
+});
+
+class CollectActionHookHost extends Component
+{
+    /** @var list<string> */
+    public array $handled = [];
+
+    public function handleCollectorScan(string $code, ?string $scanId = null): void
+    {
+        $this->handled[] = $code;
+    }
+
+    public function render(): string
+    {
+        return '<div></div>';
+    }
+}
+
+it('does not run the collect action host hook for a scan queued longer ago than the replay window', function () {
+    $test = Livewire::test(CollectActionHookHost::class)
+        ->call('handleCollectorScan', 'ACT-1', (string) Str::uuid(), now()->subDays(3)->toIso8601String());
+
+    expect($test->effects['returns'][0] ?? null)
+        ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')])
+        ->and($test->get('handled'))->toBe([]);
 });

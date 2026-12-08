@@ -416,8 +416,7 @@ export default function qrCollectorComponent({
 
         acceptCode(trimmed) {
             this.isProcessing = true;
-            const existing = quantity ? this.items.find(i => i.code === trimmed) : null;
-            this.addItem(trimmed);
+            const item = this.addItem(trimmed);
 
             this.lastAddedCode = trimmed;
             const countForAnnouncement = quantity ? this.totalQuantity() : this.items.length;
@@ -444,12 +443,7 @@ export default function qrCollectorComponent({
             if (wireScanHandler && this.$wire) {
                 this.$wire.handleCollectorScan(trimmed);
             } else {
-                const detail = quantity
-                    ? { code: trimmed, qty: existing ? existing.qty : 1 }
-                    : { code: trimmed };
-                window.dispatchEvent(new CustomEvent('qr-collector-item-added', {
-                    detail,
-                }));
+                this.notifyItemAddedEvent(trimmed, item);
             }
 
             this.syncState();
@@ -685,7 +679,7 @@ export default function qrCollectorComponent({
             }
 
             if (wireScanHandler) {
-                const notified = await requestCollectorNotify(this.$wire, { code: stored, scanId: entry.id });
+                const notified = await requestCollectorNotify(this.$wire, { code: stored, scanId: entry.id, queuedAt: entry.queuedAt ?? null });
 
                 if (!notified.passes) return notified;
             }

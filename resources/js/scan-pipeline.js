@@ -87,13 +87,21 @@ export async function requestScanCheck(wire, { componentKey, code, source, scanF
  * Tell the host's handleCollectorScan($code, $scanId) about a collected item.
  * Never throws: a call that did not get through comes back with `failure`
  * (see classifyError()), so the offline queue can send it again under the
- * same scan id. The hook's return value is not used.
+ * same scan id. `queuedAt` goes along as a third argument so the server can
+ * reject a scan held back longer than the replay window before the hook runs;
+ * that answer is `{ passes: false, message }`. Any other return is success.
  */
-export async function requestCollectorNotify(wire, { code, scanId }) {
+export async function requestCollectorNotify(wire, { code, scanId, queuedAt = null }) {
     const stopIntercepting = quietTransientErrors(wire, 'handleCollectorScan', (params) => params?.[1] === scanId);
 
     try {
-        await wire.handleCollectorScan(code, scanId);
+        const answer = queuedAt
+            ? await wire.handleCollectorScan(code, scanId, queuedAt)
+            : await wire.handleCollectorScan(code, scanId);
+
+        if (answer && typeof answer === 'object' && answer.passes === false) {
+            return { passes: false, code, message: typeof answer.message === 'string' ? answer.message : null, checked: true, failure: null };
+        }
 
         return { passes: true, code, message: null, checked: true, failure: null };
     } catch (error) {

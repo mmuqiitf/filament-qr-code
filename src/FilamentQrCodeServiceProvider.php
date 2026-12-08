@@ -21,6 +21,7 @@ use Mmuqiitf\FilamentQrCode\Listeners\LogQrCodeScanListener;
 use Mmuqiitf\FilamentQrCode\Rendering\QrRenderCache;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 use Mmuqiitf\FilamentQrCode\Support\CacheScanLedger;
+use Mmuqiitf\FilamentQrCode\Support\CollectorHookReplayWindow;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -107,6 +108,9 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
         static::registerAssetsOnce();
 
         Event::listen(QrCodeScanned::class, LogQrCodeScanListener::class);
+
+        // Offline queue: a stale queued scan must not reach the host hook.
+        \Livewire\on('call', CollectorHookReplayWindow::beforeCall(...));
 
         // Octane keeps the worker process, and L1 is static. Clear it at the
         // start of each operation so a flush in another worker is visible and

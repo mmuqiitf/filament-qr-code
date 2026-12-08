@@ -298,8 +298,80 @@ describe('collector offline queue', () => {
         await collector.handleDetectedCode('N-1');
 
         expect(collector.items.map((item) => item.code)).toEqual(['N-1']);
-        expect(wire.hooks).toEqual([['N-1', wire.checks[0].scanId]]);
+        expect(wire.hooks).toEqual([['N-1', wire.checks[0].scanId, expect.any(String)]]);
         expect(wire.sets.at(-1)).toEqual({ path: 'data.codes', value: ['N-1'], live: true });
         expect(collector.queuedCount).toBe(0);
+    });
+});
+
+describe('collector queue replay window', () => {
+    beforeEach(() => setOnline(true));
+
+    afterEach(() => {
+        queueMounts.splice(0).forEach((collector) => collector.destroy());
+        const memory = resolveStorage('memory');
+        for (let index = memory.length - 1; index >= 0; index--) memory.removeItem(memory.key(index));
+        setOnline(true);
+    });
+
+    const expired = 'This scan was held back too long ago and was not applied. Scan it again.';
+
+    // The server refuses the hook for a stale queuedAt (CollectorHookReplayWindow).
+    const staleWire = () => collectorWire({
+        hook: (code, scanId, queuedAt) => (queuedAt && Date.parse(queuedAt) < Date.now() - 24 * 60 * 60 * 1000
+            ? { passes: false, message: expired }
+            : null),
+    });
+
+    const replayStale = async (collector, wire) => {
+        setOnline(false);
+        await collector.handleDetectedCode('OLD-1');
+        const [held] = collector.offlineQueue.queue.pending();
+        collector.offlineQueue.queue.update(held.id, { queuedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString() });
+        setOnline(true);
+        await settle(8);
+
+        return held;
+    };
+
+    it('sends the queue time to a hook-only collector and puts a stale scan on the failed list', async () => {
+        const wire = staleWire();
+        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true, hasItemRules: false });
+        await settle();
+
+        const held = await replayStale(collector, wire);
+
+        expect(wire.checks).toEqual([]);
+        expect(wire.hooks).toEqual([['OLD-1', held.id, expect.any(String)]]);
+        expect(Date.parse(wire.hooks[0][2])).toBeLessThan(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        expect(collector.items).toEqual([]);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['OLD-1', expired]]);
+    });
+
+    it('does the same in the collect action modal', async () => {
+        const wire = staleWire();
+        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true, hasItemRules: false, statePath: null });
+        await settle();
+
+        const held = await replayStale(collector, wire);
+
+        expect(wire.hooks).toEqual([['ACT-1', held.id, expect.any(String)]].map((call) => ['OLD-1', call[1], call[2]]));
+        expect(collector.items).toEqual([]);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['OLD-1', expired]]);
+    });
+
+    it('adds a fresh replayed scan whose hook answers nothing, as before', async () => {
+        const wire = staleWire();
+        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true, hasItemRules: false });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('NEW-1');
+        setOnline(true);
+        await settle(8);
+
+        expect(wire.hooks[0]).toHaveLength(3);
+        expect(collector.items.map((item) => item.code)).toEqual(['NEW-1']);
+        expect(collector.failedScans).toEqual([]);
     });
 });
