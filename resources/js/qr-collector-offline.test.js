@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qrCollectorComponent from './qr-collector.js';
 import { inputRouter } from './input-router.js';
 import { mountComponent } from './alpine-test-harness.js';
-import { resolveStorage } from './offline-queue.js';
+import { QUEUE_PREFIX, resolveStorage, tabId } from './offline-queue.js';
 
 function mountCollector() {
     const host = document.createElement('div');
@@ -132,6 +132,7 @@ describe('collector offline queue', () => {
         const memory = resolveStorage('memory');
         for (let index = memory.length - 1; index >= 0; index--) memory.removeItem(memory.key(index));
         setOnline(true);
+        vi.useRealTimers();
     });
 
     it('holds offline scans as pending, then checks them in order with their ids and syncs the list once at drain', async () => {
@@ -321,7 +322,65 @@ describe('collector offline queue', () => {
         expect(next.hooks.map(([code]) => code)).toContain('LIVE-1');
     });
 
-    it('retries the list commit when the drain commit fails, without sending the hook again', async () => {
+    describe('a lost list commit', () => {
+        function lostFirstCommit() {
+            let commits = 0;
+            const wire = collectorWire();
+            wire.$commit = () => {
+                commits += 1;
+
+                return commits === 1 ? Promise.reject(new Error('lost')) : Promise.resolve();
+            };
+
+            return { wire, commits: () => commits };
+        }
+
+        async function drainWithLostCommit(context) {
+            const { collector } = mountQueuedCollector({ wire: context.wire });
+            await vi.advanceTimersByTimeAsync(10);
+
+            setOnline(false);
+            await collector.handleDetectedCode('C-1');
+            setOnline(true);
+            await vi.advanceTimersByTimeAsync(10);
+
+            return collector;
+        }
+
+        afterEach(() => vi.useRealTimers());
+
+        it('is committed again after a backoff, without running the item check again', async () => {
+            vi.useFakeTimers();
+            const context = lostFirstCommit();
+            const collector = await drainWithLostCommit(context);
+
+            expect(context.commits()).toBe(1);
+
+            await vi.advanceTimersByTimeAsync(5000);
+
+            expect(collector.items.map((item) => item.code)).toEqual(['C-1']);
+            expect(context.commits()).toBe(2);
+            expect(context.wire.checks).toHaveLength(1);
+        });
+
+        it('is committed again when the page comes back online, without waiting for the backoff', async () => {
+            vi.useFakeTimers();
+            const context = lostFirstCommit();
+            const collector = await drainWithLostCommit(context);
+
+            expect(context.commits()).toBe(1);
+
+            window.dispatchEvent(new Event('online'));
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(context.commits()).toBe(2);
+            expect(collector.stateDeferred).toBe(false);
+            expect(context.wire.checks).toHaveLength(1);
+        });
+    });
+
+    it('lost list commit: a page restored from the back/forward cache commits it again', async () => {
+        vi.useFakeTimers();
         let commits = 0;
         const wire = collectorWire();
         wire.$commit = () => {
@@ -330,55 +389,120 @@ describe('collector offline queue', () => {
             return commits === 1 ? Promise.reject(new Error('lost')) : Promise.resolve();
         };
         const { collector } = mountQueuedCollector({ wire });
-        await settle();
-
+        await vi.advanceTimersByTimeAsync(10);
         setOnline(false);
-        await collector.handleDetectedCode('C-1');
+        await collector.handleDetectedCode('P-1');
         setOnline(true);
-        await settle(8);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(commits).toBe(1);
 
-        expect(collector.items.map((item) => item.code)).toEqual(['C-1']);
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+        await vi.advanceTimersByTimeAsync(0);
+
         expect(commits).toBe(2);
-        expect(wire.checks).toHaveLength(1);
+        vi.useRealTimers();
     });
 
-    it('does not replay a hidden collect-action modal until it opens again', async () => {
-        const modal = document.createElement('div');
-        modal.setAttribute('data-fi-modal-id', 'collect');
-        const host = document.createElement('div');
-        modal.appendChild(host);
-        document.body.appendChild(modal);
+    describe('hidden collect-action modal', () => {
+        function mountModalCollector({ open, offlineQueue = {}, wire = collectorWire() }) {
+            const modal = document.createElement('div');
+            modal.setAttribute('data-fi-modal-id', 'collect');
+            if (open) modal.classList.add('fi-modal-open');
+            const host = document.createElement('div');
+            modal.appendChild(host);
+            document.body.appendChild(modal);
 
-        const wire = collectorWire();
-        const collector = mountComponent(qrCollectorComponent({
-            state: [],
-            statePath: null,
-            hardwareScanner: false,
-            sound: false,
-            vibrate: false,
-            delayBetweenScansMs: 0,
-            hasItemRules: true,
-            componentKey: 'collect',
-            offline: 'queue',
-            offlineQueue: { key: 'modal', storage: 'memory', fullMessage: 'Queue full.', submitGuard: 'warn' },
-        }), { element: host, wire });
-        queueMounts.push(collector);
-        await settle();
+            const collector = mountComponent(qrCollectorComponent({
+                state: [],
+                statePath: null,
+                hardwareScanner: false,
+                sound: false,
+                vibrate: false,
+                delayBetweenScansMs: 0,
+                hasItemRules: true,
+                componentKey: 'collect',
+                offline: 'queue',
+                offlineQueue: { key: 'modal', storage: 'memory', fullMessage: 'Queue full.', submitGuard: 'warn', ...offlineQueue },
+            }), { element: host, wire });
+            queueMounts.push(collector);
 
-        setOnline(false);
-        await collector.handleDetectedCode('HID-1');
-        expect(collector.queuedCount).toBe(1);
+            return { collector, wire };
+        }
 
-        window.dispatchEvent(new CustomEvent('close-modal-quietly', { bubbles: true, detail: { id: 'collect' } }));
-        setOnline(true);
-        await settle(8);
+        afterEach(() => vi.useRealTimers());
 
-        expect(wire.checks).toEqual([]);
+        const modalEvent = (type) => window.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: { id: 'collect' } }));
 
-        window.dispatchEvent(new CustomEvent('open-modal', { bubbles: true, detail: { id: 'collect' } }));
-        await settle(8);
+        it('does not replay once it is closed, until it opens again', async () => {
+            const { collector, wire } = mountModalCollector({ open: true });
+            await settle();
 
-        expect(wire.checks.map((args) => args.code)).toEqual(['HID-1']);
+            setOnline(false);
+            await collector.handleDetectedCode('HID-1');
+            expect(collector.queuedCount).toBe(1);
+
+            modalEvent('close-modal-quietly');
+            setOnline(true);
+            await settle(8);
+
+            expect(wire.checks).toEqual([]);
+
+            modalEvent('open-modal');
+            await settle(8);
+
+            expect(wire.checks.map((args) => args.code)).toEqual(['HID-1']);
+        });
+
+        it('does not let a retry timer replay it while it is closed', async () => {
+            vi.useFakeTimers();
+            let fail = true;
+            const wire = collectorWire({
+                check: ({ code }) => {
+                    if (fail) throw { status: 503 };
+
+                    return { passes: true, message: null, code };
+                },
+            });
+            const { collector } = mountModalCollector({ open: true, wire });
+            await vi.advanceTimersByTimeAsync(10);
+
+            await collector.handleDetectedCode('HID-2');
+            await vi.advanceTimersByTimeAsync(10);
+            expect(wire.checks).toHaveLength(1);
+
+            modalEvent('close-modal-quietly');
+            fail = false;
+            await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+            expect(wire.checks).toHaveLength(1);
+            expect(collector.queuedCount).toBe(1);
+
+            modalEvent('open-modal');
+            await vi.advanceTimersByTimeAsync(10);
+
+            expect(wire.checks).toHaveLength(2);
+            expect(collector.queuedCount).toBe(0);
+        });
+
+        it('does not replay scans stored before the page loaded into a modal that starts closed', async () => {
+            const storage = resolveStorage('local');
+            const key = `${QUEUE_PREFIX}modal-stored:${tabId()}`;
+            storage.setItem(key, JSON.stringify([{ id: 'stored-1', code: 'OLD-1', source: 'camera', queuedAt: new Date().toISOString(), enqueuedAt: Date.now() }]));
+
+            try {
+                const { wire } = mountModalCollector({ open: false, offlineQueue: { key: 'modal-stored', storage: 'local' } });
+                await settle(8);
+
+                expect(wire.checks).toEqual([]);
+
+                modalEvent('open-modal');
+                await settle(8);
+
+                expect(wire.checks.map((args) => args.code)).toEqual(['OLD-1']);
+            } finally {
+                storage.removeItem(key);
+            }
+        });
     });
 
     it('accepts online scans straight away with a live sync, like before', async () => {

@@ -287,6 +287,8 @@ export function createReplayer({
     onSending = () => {},
     onIdle = () => {},
     lockSeconds = 120,
+    /** True while replay must wait (a hidden modal): scans stay stored and the backoff timer does nothing. */
+    suspended = () => false,
     locks = typeof navigator !== 'undefined' ? navigator.locks : undefined,
     schedule = (fn, ms) => setTimeout(fn, ms),
     cancel = (timer) => clearTimeout(timer),
@@ -308,7 +310,7 @@ export function createReplayer({
         queue.purgeExpired().forEach((entry) => onSettled(entry, { passes: false, expired: true, code: entry.code, source: entry.source }));
 
         try {
-            while (!stopped) {
+            while (!stopped && !suspended()) {
                 const entry = queue.pending()[0];
 
                 if (!entry) return;
@@ -360,7 +362,7 @@ export function createReplayer({
 
         /** Replay now. While a retry waits out its backoff, only `force` (back online, page shown) cuts it short. */
         kick({ force = false } = {}) {
-            if (stopped || running) return running ?? Promise.resolve();
+            if (stopped || suspended() || running) return running ?? Promise.resolve();
             if (timer !== null && !force) return Promise.resolve();
 
             cancel(timer);

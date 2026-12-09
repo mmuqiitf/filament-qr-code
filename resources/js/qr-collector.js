@@ -1,6 +1,7 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
 import { normalizeCode, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
+import { retryDelay } from './offline-queue.js';
 import { createScanQueue } from './scanner-offline-queue.js';
 import { offlineQueueUiMixin } from './queue-ui.js';
 import { inputRouter } from './input-router.js';
@@ -175,6 +176,7 @@ export default function qrCollectorComponent({
         },
 
         destroy() {
+            clearTimeout(this.commitTimer);
             this.detachQueue();
             this.unbindOnlineState?.();
             this.stopWatchingVisibility?.();
@@ -232,12 +234,20 @@ export default function qrCollectorComponent({
             }).catch(() => {
                 this.commitAttempts = (this.commitAttempts ?? 0) + 1;
 
-                if (this.commitAttempts > 4 || this.isOnline === false) return;
+                // Offline, back online or page show starts it again (queueResumed()).
+                if (this.commitAttempts > 5 || this.isOnline === false) return;
 
-                setTimeout(() => this.flushDeferredState(), 0);
+                this.commitTimer = setTimeout(() => this.flushDeferredState(), retryDelay(this.commitAttempts - 1));
             }).finally(() => {
                 this.stateCommit = null;
             });
+        },
+
+        /** Back online, page shown or Retry: a list commit that was lost gets a fresh set of attempts. */
+        queueResumed() {
+            this.commitAttempts = 0;
+            clearTimeout(this.commitTimer);
+            this.flushDeferredState();
         },
 
         totalQuantity() {

@@ -62,6 +62,10 @@ export function offlineQueueUiMixin() {
             const onVisible = () => {
                 if (document.visibilityState === 'visible' && !queue.isSuspended?.()) this.resumeQueue();
             };
+            const onPageShow = (event) => {
+                // Back from the back/forward cache: the page may have missed `online`.
+                if (event?.persisted && !queue.isSuspended?.()) this.resumeQueue();
+            };
             const onStorage = () => this.refreshQueueView();
             const onLeave = (event) => {
                 if (queue.volatile && queue.size() > 0) {
@@ -75,6 +79,7 @@ export function offlineQueueUiMixin() {
             window.addEventListener('storage', onStorage);
             window.addEventListener('beforeunload', onLeave);
             document.addEventListener('visibilitychange', onVisible);
+            window.addEventListener('pageshow', onPageShow);
 
             const stopGuard = registerSubmitGuard({
                 element: this.$root ?? this.$el,
@@ -100,7 +105,12 @@ export function offlineQueueUiMixin() {
                 })
                 : () => {};
 
-            const modalId = (this.$root ?? this.$el)?.closest?.('[data-fi-modal-id]')?.getAttribute('data-fi-modal-id');
+            const modal = (this.$root ?? this.$el)?.closest?.('[data-fi-modal-id]');
+            const modalId = modal?.getAttribute('data-fi-modal-id');
+
+            // Scans stored before this page load must not replay into a modal nobody has opened.
+            if (guardModalClose && modal && !modal.classList.contains('fi-modal-open')) queue.suspend?.();
+
             const onModalVisibility = (event) => {
                 if (!guardModalClose || !modalId || event.detail?.id !== modalId) return;
 
@@ -125,6 +135,7 @@ export function offlineQueueUiMixin() {
                 window.removeEventListener('storage', onStorage);
                 window.removeEventListener('beforeunload', onLeave);
                 document.removeEventListener('visibilitychange', onVisible);
+                window.removeEventListener('pageshow', onPageShow);
                 stopGuard();
                 stopCloseGuard();
                 window.removeEventListener('close-modal-quietly', onModalVisibility, true);
@@ -292,6 +303,7 @@ export function offlineQueueUiMixin() {
         resumeQueue() {
             this.queuePaused = null;
             this.offlineQueue?.kick({ force: true });
+            this.queueResumed?.();
         },
 
         reloadPage() {

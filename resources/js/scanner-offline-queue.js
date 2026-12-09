@@ -43,8 +43,11 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
 
     const releaseOwner = holdOwnerLock(locks, ownKey);
     const queue = createOfflineQueue({ key: ownKey, storage, maxItems: Math.max(1, Number(config.maxItems) || 200), ttlMs });
+    let suspended = false;
+
     const replayer = createReplayer({
         queue,
+        suspended: () => suspended,
         lockName: `fqc-queue:${ownKey}`,
         lockSeconds: Number(config.lockSeconds) || 120,
         locks,
@@ -65,8 +68,6 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         onSending,
         onIdle,
     });
-
-    let suspended = false;
 
     const api = {
         queue,
@@ -97,7 +98,7 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         },
 
         kick({ force = false } = {}) {
-            if (suspended || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                 return Promise.resolve();
             }
 
