@@ -73,15 +73,18 @@
     @endif
 
     <div class="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+        @if(($scanPayload['offline'] ?? null) === 'queue')
+            @include('filament-qr-code::components.collector.pending')
+        @endif
         <template x-for="(item, index) in items" :key="index">
-            <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
-                <div class="truncate mr-2">
-                    <span class="font-bold text-gray-900 dark:text-white" x-text="item.code"></span>
-                    <span class="text-[10px] text-gray-500 dark:text-gray-400 block" x-text="item.scanned_at"></span>
+            <div class="fi-qr-collector-item flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
+                <div class="fi-qr-collector-item-main truncate mr-2">
+                    <span class="fi-qr-collector-item-code font-bold text-gray-900 dark:text-white" x-text="item.code"></span>
+                    <span class="fi-qr-collector-item-time text-[10px] text-gray-500 dark:text-gray-400 block" x-text="item.scanned_at"></span>
                 </div>
-                @if($hasQuantity ?? false)<div class="flex items-center gap-1.5 shrink-0">@endif
+                @if($hasQuantity ?? false)<div class="fi-qr-collector-item-actions flex items-center gap-1.5 shrink-0">@endif
                     @if($hasQuantity ?? false)
-                        <div class="flex items-center gap-1" data-qr-part="collector.qty">
+                        <div class="fi-qr-collector-qty flex items-center gap-1" data-qr-part="collector.qty">
                             <x-filament::button
                                 type="button"
                                 size="xs"
@@ -115,7 +118,7 @@
                     <button
                         type="button"
                         @click="removeItem(index)"
-                        class="text-gray-400 hover:text-danger-600 dark:text-gray-300 dark:hover:text-danger-400 p-1"
+                        class="fi-qr-collector-remove text-gray-400 hover:text-danger-600 dark:text-gray-300 dark:hover:text-danger-400 p-1"
                         aria-label="{{ __('filament-qr-code::ui.remove_code') }}"
                     >
                         &times;
@@ -123,7 +126,7 @@
                 @if($hasQuantity ?? false)</div>@endif
             </div>
         </template>
-        <div x-show="items.length === 0" class="text-center py-6 text-xs text-gray-500 dark:text-gray-400">
+        <div x-show="items.length === 0 && heldScans.length === 0" class="text-center py-6 text-xs text-gray-500 dark:text-gray-400">
             {{ __('filament-qr-code::ui.empty_collector') }}
         </div>
     </div>

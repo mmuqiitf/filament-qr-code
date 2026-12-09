@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+use Filament\Forms\Concerns\InteractsWithForms;
+use Filament\Forms\Contracts\HasForms;
+use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
+use Livewire\Component;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -54,16 +59,84 @@ it('queues server-checked scanner scans when asked, with config defaults and per
         ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('offlineQueue');
 });
 
-it('blocks instead of queueing on surfaces that cannot queue yet', function (object $component): void {
+it('queues collector scans that wait for the server, falls back to the banner when none do, and blocks sequences', function (): void {
     config(['qr-code.scan.offline' => 'queue']);
 
-    expect($component->getOfflineMode())->toBe(OfflineMode::Block)
-        ->and($component->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
-        ->and(QrScanner::make('sku')->getOfflineMode())->toBe(OfflineMode::Queue);
-})->with([
-    'collector' => fn () => QrCollector::make('codes'),
-    'sequence' => fn () => QrScanSequence::make(['po']),
-]);
+    expect(QrCollector::make('codes')->itemRules(['starts_with:SKU'])->getOfflineMode())->toBe(OfflineMode::Queue)
+        ->and(QrCollector::make('codes')->gs1()->getOfflineMode())->toBe(OfflineMode::Queue)
+        // Nothing to wait for: the collector accepts locally, as in banner mode.
+        ->and(QrCollector::make('codes')->getOfflineMode())->toBe(OfflineMode::Banner)
+        ->and(QrCollector::make('codes')->blockWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make(['po'])->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make(['po'])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block);
+});
+
+it('scopes a collector and scanner queue to the record so a later record does not replay the first', function (): void {
+    $host = new class extends Component implements HasForms
+    {
+        use InteractsWithForms;
+
+        public ?int $recordId = null;
+
+        public function getRecord(): ?QueueScopeRecord
+        {
+            if ($this->recordId === null) {
+                return null;
+            }
+
+            $record = new QueueScopeRecord;
+            $record->forceFill(['id' => $this->recordId]);
+            $record->exists = true;
+
+            return $record;
+        }
+
+        public function handleCollectorScan(string $code, ?string $scanId = null): void {}
+    };
+
+    $key = function (?int $recordId) use ($host): string {
+        $host->recordId = $recordId;
+
+        return QrCollector::make('codes')
+            ->queueWhenOffline()
+            ->container(Schema::make($host)->statePath('data'))
+            ->getScanPayload()['offlineQueue']['key'];
+    };
+
+    expect($key(1))->toBeString()->not->toBe($key(2))
+        ->and($key(1))->toBe($key(1))
+        ->and($key(null))->not->toBe($key(1));
+
+    $scannerKey = function (?int $recordId) use ($host): string {
+        $host->recordId = $recordId;
+
+        return QrScanner::make('sku')
+            ->queueWhenOffline()
+            ->container(Schema::make($host)->statePath('data'))
+            ->getScanPayload()['offlineQueue']['key'];
+    };
+
+    expect($scannerKey(1))->toBeString()->not->toBe($scannerKey(2))
+        ->and($scannerKey(1))->toBe($scannerKey(1))
+        ->and($scannerKey(null))->not->toBe($scannerKey(1));
+});
+
+it('scopes a collector queue to its Livewire class and state path', function (): void {
+    $livewire = new class extends Component implements HasForms
+    {
+        use InteractsWithForms;
+
+        public function handleCollectorScan(string $code, ?string $scanId = null): void {}
+    };
+
+    $payload = fn (string $name): array => QrCollector::make($name)
+        ->queueWhenOffline()
+        ->container(Schema::make($livewire)->statePath('data'))
+        ->getScanPayload();
+
+    expect($payload('codes')['offline'])->toBe('queue')
+        ->and($payload('codes')['offlineQueue']['key'])->toBeString()->not->toBe($payload('other')['offlineQueue']['key']);
+});
 
 it('guards form submits while scans are held: block by default, configurable per field and in config', function (): void {
     $guard = fn ($field): string => $field->getScanPayload()['offlineQueue']['submitGuard'];
@@ -86,3 +159,12 @@ it('sends the translated queue messages only when a surface queues', function ()
         ->and($queued['queueRetryAria'])->toBe(__('filament-qr-code::ui.queue_retry_aria'))
         ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('queueSubmitBlockedMessage');
 });
+
+class QueueScopeRecord extends Model
+{
+    protected $table = 'queue_scope_records';
+
+    public $timestamps = false;
+
+    protected $guarded = [];
+}

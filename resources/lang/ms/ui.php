@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Pengimbasan disekat semasa halaman ini di luar talian.',
     'offline_queue_full' => 'Baris gilir luar talian penuh. Sambung semula untuk menghantar imbasan yang menunggu dahulu.',
     'queue_held' => 'Menunggu untuk dihantar',
+    'queue_waiting_count' => ':count menunggu',
     'queue_held_single' => 'Ditahan, akan dihantar secara automatik',
     'queue_offline' => 'Luar talian. Imbasan disimpan dan dihantar kemudian.',
     'queue_retrying' => 'Mencuba semula sebentar lagi',
@@ -126,6 +127,8 @@ return [
     'queue_announce_sent_failed' => 'Imbasan tertahan dihantar: :count. Tidak digunakan: :failed. Semak di bawah medan.',
     'queue_submit_blocked' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Tunggu sehingga dihantar, kemudian simpan.',
     'queue_submit_warn' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Jika disimpan sekarang, imbasan itu tertinggal. Simpan juga?',
+    'queue_close_blocked' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Biarkan ini terbuka sehingga semuanya dihantar.',
+    'queue_close_warn' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Jika ditutup sekarang, penghantaran berhenti sehingga anda membukanya semula. Tutup juga?',
     'rejection_reasons' => 'Penolakan terkini',
     'fake_scan_accepted' => 'Diterima: :code',
 ];

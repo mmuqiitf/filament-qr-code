@@ -579,6 +579,191 @@
     margin-top: 0.125rem;
 }
 
+/* Saved collector rows. Layout lives here so a host theme that does not
+   scan these views still keeps the code and the controls on one line. */
+.fi-qr-collector-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+    border: 1px solid var(--gray-100, #f3f4f6);
+    border-radius: 0.5rem;
+    background: var(--gray-50, #f9fafb);
+    padding: 0.5rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+    line-height: 1rem;
+}
+
+.dark .fi-qr-collector-item {
+    border-color: var(--gray-700, #374151);
+    background: var(--gray-800, #1f2937);
+}
+
+.fi-qr-collector-item-main {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.fi-qr-collector-item-code {
+    display: block;
+    overflow: hidden;
+    color: var(--gray-950, #030712);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dark .fi-qr-collector-item-code {
+    color: var(--white, #fff);
+}
+
+.fi-qr-collector-item-time {
+    display: block;
+    color: var(--gray-500, #6b7280);
+    font-size: 0.625rem;
+}
+
+.dark .fi-qr-collector-item-time {
+    color: var(--gray-400, #9ca3af);
+}
+
+.fi-qr-collector-item-actions,
+.fi-qr-collector-qty {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.fi-qr-collector-item-actions .fi-btn {
+    width: auto;
+}
+
+.fi-qr-collector-qty input {
+    width: 3.5rem;
+}
+
+.fi-qr-collector-remove {
+    flex-shrink: 0;
+    border: 0;
+    background: transparent;
+    padding: 0.25rem 0.375rem;
+    color: var(--gray-500, #6b7280);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.fi-qr-collector-remove:hover {
+    color: var(--danger-600, #dc2626);
+}
+
+.dark .fi-qr-collector-remove {
+    color: var(--gray-300, #d1d5db);
+}
+
+.dark .fi-qr-collector-remove:hover {
+    color: var(--danger-400, #f87171);
+}
+
+.fi-qr-collector-remove:focus-visible {
+    outline: 2px solid var(--primary-500, #3b82f6);
+    outline-offset: 2px;
+}
+
+/* Held scans: same density as a saved row, warning tint so they are not empty boxes. */
+.fi-qr-collector-pending {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
+    border: 1px solid var(--warning-300, #fcd34d);
+    border-radius: 0.5rem;
+    background: var(--warning-50, #fffbeb);
+    margin-block-end: 0.375rem;
+    padding: 0.5rem 0.625rem;
+    color: var(--gray-950, #030712);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    animation: fi-qr-queue-in 150ms ease-out;
+}
+
+.dark .fi-qr-collector-pending {
+    border-color: var(--warning-700, #b45309);
+    background: var(--warning-950, #451a03);
+    color: var(--warning-50, #fffbeb);
+}
+
+.fi-qr-collector-pending-code {
+    overflow: hidden;
+    min-width: 0;
+    color: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 700;
+}
+
+.fi-qr-collector-pending-meta {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.fi-qr-collector-pending-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 999px;
+    background: var(--warning-100, #fef3c7);
+    padding: 0.125rem 0.5rem;
+    color: var(--warning-800, #92400e);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dark .fi-qr-collector-pending-state {
+    background: var(--warning-900, #78350f);
+    color: var(--warning-100, #fef3c7);
+}
+
+.fi-qr-collector-pending-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.fi-qr-collector-pending-qty {
+    color: var(--warning-800, #92400e);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.dark .fi-qr-collector-pending-qty {
+    color: var(--warning-200, #fde68a);
+}
+
+.fi-qr-collector-waiting-count {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    background: var(--warning-100, #fef3c7);
+    padding: 0.125rem 0.5rem;
+    color: var(--warning-800, #92400e);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1rem;
+    white-space: nowrap;
+}
+
+.dark .fi-qr-collector-waiting-count {
+    background: var(--warning-950, #451a03);
+    color: var(--warning-200, #fde68a);
+}
+
 @keyframes fi-qr-queue-in {
     from {
         opacity: 0;
@@ -595,6 +780,7 @@
     .fi-qr-queue-line,
     .fi-qr-queue-failed,
     .fi-qr-queue-notice,
+    .fi-qr-collector-pending,
     .fi-qr-queue-line[data-view='syncing'] .fi-qr-queue-dot {
         animation: none;
     }

@@ -19,6 +19,9 @@
             state: $wire.entangle('{{ $statePath }}'),
             ...@js($scanPayload)
         })"
+        @if (($scanPayload['offline'] ?? null) === 'queue')
+            x-bind:data-qr-queue-pending="queuedCount > 0 ? 'true' : null"
+        @endif
         {{ $extraAttributes->except('class') }}
         @class(['fi-qr-collector space-y-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4', $extraAttributes->get('class')])
         wire:ignore
@@ -26,6 +29,9 @@
         {{ \Filament\Support\Facades\FilamentView::renderHook(\Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook::COLLECTOR_START, scopes: $renderHookScopes) }}
         @include('filament-qr-code::components.offline-banner')
         @include('filament-qr-code::components.collector.header')
+        @if (($scanPayload['offline'] ?? null) === 'queue')
+            @include('filament-qr-code::components.offline-queue-status')
+        @endif
         @include('filament-qr-code::components.rejection-reasons')
         @include('filament-qr-code::components.announcer')
 

@@ -64,7 +64,7 @@ export async function requestScanCheck(wire, { componentKey, code, source, scanF
     if (scanId) args.scanId = scanId;
     if (scanId && queuedAt) args.queuedAt = queuedAt;
 
-    const stopIntercepting = scanId ? quietTransientErrors(wire, scanId) : () => {};
+    const stopIntercepting = scanId ? quietTransientErrors(wire, 'callSchemaComponentMethod', (params) => params?.[2]?.scanId === scanId) : () => {};
 
     try {
         const result = await wire.callSchemaComponentMethod(componentKey, method, args);
@@ -83,14 +83,40 @@ export async function requestScanCheck(wire, { componentKey, code, source, scanF
     }
 }
 
+/**
+ * Tell the host's handleCollectorScan($code, $scanId) about a collected item.
+ * Never throws: a call that did not get through comes back with `failure`
+ * (see classifyError()), so the offline queue can send it again under the
+ * same scan id. `queuedAt` goes along as a third argument so the server can
+ * reject a scan held back longer than the replay window before the hook runs;
+ * that answer is `{ passes: false, message }`. Any other return is success.
+ */
+export async function requestCollectorNotify(wire, { code, scanId, queuedAt = null }) {
+    const stopIntercepting = quietTransientErrors(wire, 'handleCollectorScan', (params) => params?.[1] === scanId);
+
+    try {
+        const answer = queuedAt
+            ? await wire.handleCollectorScan(code, scanId, queuedAt)
+            : await wire.handleCollectorScan(code, scanId);
+
+        if (answer && typeof answer === 'object' && answer.passes === false) {
+            return { passes: false, code, message: typeof answer.message === 'string' ? answer.message : null, checked: true, failure: null };
+        }
+
+        return { passes: true, code, message: null, checked: true, failure: null };
+    } catch (error) {
+        return { passes: false, code, message: null, checked: false, failure: classifyError(error) };
+    } finally {
+        stopIntercepting();
+    }
+}
+
 /** Keep Livewire's error modal away from a queued scan's retryable failure (5xx, 429, empty body). */
-function quietTransientErrors(wire, scanId) {
+function quietTransientErrors(wire, method, isQueuedCall) {
     if (typeof wire?.$intercept !== 'function') return () => {};
 
-    const stop = wire.$intercept('callSchemaComponentMethod', ({ action, onError }) => {
-        const args = action?.params?.[2];
-
-        if (!args || args.scanId !== scanId) return;
+    const stop = wire.$intercept(method, ({ action, onError }) => {
+        if (!isQueuedCall(action?.params)) return;
 
         onError(({ response, preventDefault }) => {
             if (classifyError({ status: response?.status ?? null }) === 'transient') {

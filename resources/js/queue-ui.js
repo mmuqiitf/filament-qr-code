@@ -3,7 +3,7 @@ import { formatMessage } from './announcer.js';
 import { messagesFrom } from './messages.js';
 import { newScanId } from './offline-queue.js';
 import { emitScanFeedback } from './qr-camera-core.js';
-import { registerSubmitGuard } from './submit-guard.js';
+import { registerCloseGuard, registerSubmitGuard } from './submit-guard.js';
 
 const SYNCED_NOTICE_MS = 5000;
 
@@ -43,20 +43,28 @@ export function offlineQueueUiMixin() {
             this.announce?.(message);
         },
 
-        /** Take over a ready queue (scanner-offline-queue.js): bind page events and the submit guard. */
-        attachQueue(queue) {
+        /**
+         * Take over a ready queue (scanner-offline-queue.js): bind page events and the submit guard.
+         * `guardModalClose`: closing the surrounding modal also waits for held scans (the collect action).
+         */
+        attachQueue(queue, { guardModalClose = false } = {}) {
             this.offlineQueue = queue;
             this.queueOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
             const onOnline = () => {
                 this.queueOnline = true;
-                this.resumeQueue();
+
+                if (!queue.isSuspended?.()) this.resumeQueue();
             };
             const onOffline = () => {
                 this.queueOnline = false;
             };
             const onVisible = () => {
-                if (document.visibilityState === 'visible') this.resumeQueue();
+                if (document.visibilityState === 'visible' && !queue.isSuspended?.()) this.resumeQueue();
+            };
+            const onPageShow = (event) => {
+                // Back from the back/forward cache: the page may have missed `online`.
+                if (event?.persisted && !queue.isSuspended?.()) this.resumeQueue();
             };
             const onStorage = () => this.refreshQueueView();
             const onLeave = (event) => {
@@ -71,6 +79,7 @@ export function offlineQueueUiMixin() {
             window.addEventListener('storage', onStorage);
             window.addEventListener('beforeunload', onLeave);
             document.addEventListener('visibilitychange', onVisible);
+            window.addEventListener('pageshow', onPageShow);
 
             const stopGuard = registerSubmitGuard({
                 element: this.$root ?? this.$el,
@@ -84,13 +93,54 @@ export function offlineQueueUiMixin() {
                 },
             });
 
+            const stopCloseGuard = guardModalClose
+                ? registerCloseGuard({
+                    element: this.$root ?? this.$el,
+                    pending: () => queue.size(),
+                    mode: queue.submitGuard,
+                    message: (count) => this.queueText(queue.submitGuard === 'warn' ? 'queueCloseWarnMessage' : 'queueCloseBlockedMessage', { count }),
+                    onBlocked: (message) => {
+                        this.submitNotice = message;
+                    },
+                })
+                : () => {};
+
+            const modal = (this.$root ?? this.$el)?.closest?.('[data-fi-modal-id]');
+            const modalId = modal?.getAttribute('data-fi-modal-id');
+
+            // Scans stored before this page load must not replay into a modal nobody has opened.
+            if (guardModalClose && modal && !modal.classList.contains('fi-modal-open')) queue.suspend?.();
+
+            const onModalVisibility = (event) => {
+                if (!guardModalClose || !modalId || event.detail?.id !== modalId) return;
+
+                if (event.type === 'open-modal') {
+                    queue.resume?.();
+
+                    return;
+                }
+
+                queue.suspend?.();
+            };
+
+            if (guardModalClose && modalId) {
+                window.addEventListener('close-modal-quietly', onModalVisibility, true);
+                window.addEventListener('modal-closed', onModalVisibility, true);
+                window.addEventListener('open-modal', onModalVisibility, true);
+            }
+
             this.stopQueueUi = () => {
                 window.removeEventListener('online', onOnline);
                 window.removeEventListener('offline', onOffline);
                 window.removeEventListener('storage', onStorage);
                 window.removeEventListener('beforeunload', onLeave);
                 document.removeEventListener('visibilitychange', onVisible);
+                window.removeEventListener('pageshow', onPageShow);
                 stopGuard();
+                stopCloseGuard();
+                window.removeEventListener('close-modal-quietly', onModalVisibility, true);
+                window.removeEventListener('modal-closed', onModalVisibility, true);
+                window.removeEventListener('open-modal', onModalVisibility, true);
                 clearTimeout(this.queueTimer);
             };
 
@@ -142,7 +192,7 @@ export function offlineQueueUiMixin() {
         },
 
         /** Hold a scan: pending, not applied. Returns what the queue answered. */
-        holdForQueue(scan, { failed = false } = {}) {
+        holdForQueue(scan, { failed = false, kick = true } = {}) {
             const added = this.offlineQueue.add(scan);
 
             if (!added.ok) return added;
@@ -168,6 +218,9 @@ export function offlineQueueUiMixin() {
             this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: scan.code }));
 
             // A scan that just failed waits out the first backoff; others go now if they can.
+            // kick: false keeps the entry pending without a second sender (the live path sends it itself).
+            if (!kick || this.directSend) return added;
+
             if (failed) {
                 this.offlineQueue.backoff(1);
             } else {
@@ -250,6 +303,7 @@ export function offlineQueueUiMixin() {
         resumeQueue() {
             this.queuePaused = null;
             this.offlineQueue?.kick({ force: true });
+            this.queueResumed?.();
         },
 
         reloadPage() {

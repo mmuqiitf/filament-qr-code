@@ -310,6 +310,63 @@ describe('adoptOrphanQueues', () => {
     });
 });
 
+describe('replayer suspend', () => {
+    it('does not send from a backoff timer or a forced kick while suspended, and resumes after', async () => {
+        const queue = createOfflineQueue({ key: 'fqc:queue:v1:s' });
+        const timers = [];
+        let suspended = false;
+        const send = vi.fn(() => Promise.resolve(send.mock.calls.length === 1
+            ? { passes: false, checked: false, failure: 'transient' }
+            : { passes: true, checked: true }));
+        const replayer = createReplayer({
+            queue,
+            lockName: 's',
+            send,
+            suspended: () => suspended,
+            locks: undefined,
+            schedule: (fn, ms) => timers.push({ fn, ms }) && timers.length,
+            cancel: () => {},
+            random: () => 0.5,
+        });
+
+        queue.enqueue({ id: '1', code: 'A' });
+        await replayer.kick();
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(timers).toHaveLength(1);
+
+        suspended = true;
+        timers[0].fn();
+        await replayer.kick({ force: true });
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(queue.size()).toBe(1);
+
+        suspended = false;
+        await replayer.kick({ force: true });
+
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(queue.size()).toBe(0);
+    });
+
+    it('stops sending the next scan when it is suspended mid-replay', async () => {
+        const queue = createOfflineQueue({ key: 'fqc:queue:v1:m' });
+        let suspended = false;
+        const send = vi.fn(async () => {
+            suspended = true;
+
+            return { passes: true, checked: true };
+        });
+        const replayer = createReplayer({ queue, lockName: 'm', send, suspended: () => suspended, locks: undefined });
+
+        queue.enqueue({ id: '1', code: 'A' });
+        queue.enqueue({ id: '2', code: 'B' });
+        await replayer.kick();
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(queue.entries().map((entry) => entry.id)).toEqual(['2']);
+    });
+});
+
 describe('replayer backoff', () => {
     it('lets new scans wait out a pending backoff unless forced', async () => {
         const queue = createOfflineQueue({ key: 'fqc:queue:v1:b' });

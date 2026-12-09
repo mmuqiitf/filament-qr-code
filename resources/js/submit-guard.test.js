@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerSubmitGuard } from './submit-guard.js';
+import { CLOSE_REQUEST_EVENT, registerCloseGuard, registerSubmitGuard } from './submit-guard.js';
 
 const unregister = [];
 
@@ -75,5 +75,56 @@ describe('submit guard', () => {
         submit();
 
         expect(submitted).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('modal close guard', () => {
+    function mountModal({ mode = 'block', pending = 2 } = {}) {
+        document.body.innerHTML = '<div data-fi-modal-id="m1"><div id="field"></div><button id="done"></button></div><div data-fi-modal-id="m2"><button id="other"></button></div>';
+        const state = { pending, blocked: [] };
+        const closed = vi.fn();
+        window.addEventListener('close-modal', closed);
+        unregister.push(() => window.removeEventListener('close-modal', closed));
+        unregister.push(registerCloseGuard({
+            element: document.getElementById('field'),
+            pending: () => state.pending,
+            mode,
+            message: (count) => `${count} waiting`,
+            onBlocked: (message) => state.blocked.push(message),
+        }));
+
+        const closeModal = (id, from = document.getElementById('done')) => from.dispatchEvent(new CustomEvent('close-modal', { bubbles: true, cancelable: true, detail: { id } }));
+        const pressDone = () => document.getElementById('done').dispatchEvent(new CustomEvent(CLOSE_REQUEST_EVENT, { bubbles: true, cancelable: true }));
+
+        return { state, closed, closeModal, pressDone };
+    }
+
+    it('keeps its own modal open while scans wait, and lets it close once they are sent', () => {
+        const { state, closed, closeModal, pressDone } = mountModal();
+
+        closeModal('m1');
+        expect(pressDone()).toBe(false);
+        expect(closed).not.toHaveBeenCalled();
+        expect(state.blocked).toEqual(['2 waiting', '2 waiting']);
+
+        closeModal('m2', document.getElementById('other'));
+        expect(closed).toHaveBeenCalledTimes(1);
+
+        state.pending = 0;
+        expect(pressDone()).toBe(true);
+        closeModal('m1');
+        expect(closed).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks first in warn mode', () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const { closed, closeModal, state } = mountModal({ mode: 'warn' });
+
+        closeModal('m1');
+        closeModal('m1');
+
+        expect(confirm).toHaveBeenCalledWith('2 waiting');
+        expect(closed).toHaveBeenCalledTimes(1);
+        expect(state.blocked).toEqual([]);
     });
 });

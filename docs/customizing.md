@@ -210,7 +210,7 @@ For table-driven Avery-style sheets (QR + barcode, Digital Link, presets), see [
 ## Styling
 
 - **Extra attributes**: `->extraAttributes(['class' => 'my-scanner', 'data-test' => 'sku'])` merges onto the root of the scanner, sequence and collector.
-- **Offline queue parts** (`queueWhenOffline()`): `queue`, `queue.status`, `queue.headline`, `queue.badge`, `queue.failed-toggle`, `queue.failed`, `queue.failed-item` and `queue.submit-notice`, with `fi-qr-queue*` classes. The state-dot colours come from Filament's `--warning-*`, `--primary-*`, `--success-*`, `--danger-*` and `--gray-*` variables. The scanner root has `data-qr-queue-pending="true"` while scans are held.
+- **Offline queue parts** (`queueWhenOffline()`): `queue`, `queue.status`, `queue.headline`, `queue.badge`, `queue.failed-toggle`, `queue.failed`, `queue.failed-item` and `queue.submit-notice`, with `fi-qr-queue*` classes. The state-dot colours come from Filament's `--warning-*`, `--primary-*`, `--success-*`, `--danger-*` and `--gray-*` variables. The scanner and collector roots have `data-qr-queue-pending="true"` while scans are held. Collector rows still waiting are `collector.pending-item` (`fi-qr-collector-pending`).
 - **Classes**: every part has a stable class, for example `fi-qr-scanner`, `fi-qr-scanner-input`, `fi-qr-scanner-modal`, `fi-qr-sequence-step`, `fi-qr-sequence-step-chip` and `fi-qr-collector-items`, plus a `data-qr-part` attribute such as `sequence.step-chip`.
 - **CSS variables** (each defaults to the old value):
 

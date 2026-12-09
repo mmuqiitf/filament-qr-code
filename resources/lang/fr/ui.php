@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Le scan est bloqué tant que cette page est hors ligne.',
     'offline_queue_full' => 'La file hors ligne est pleine. Reconnectez-vous pour envoyer d\'abord les scans en attente.',
     'queue_held' => 'En attente d\'envoi',
+    'queue_waiting_count' => ':count en attente',
     'queue_held_single' => 'Retenu, sera envoyé automatiquement',
     'queue_offline' => 'Hors ligne. Les scans sont enregistrés et envoyés plus tard.',
     'queue_retrying' => 'Nouvelle tentative dans un instant',
@@ -126,6 +127,8 @@ return [
     'queue_announce_sent_failed' => 'Scans retenus envoyés : :count. Non appliqués : :failed. Consultez-les sous le champ.',
     'queue_submit_blocked' => 'Des scans attendent encore d\'être envoyés (:count). Attendez leur envoi, puis enregistrez.',
     'queue_submit_warn' => 'Des scans attendent encore d\'être envoyés (:count). Enregistrer maintenant les laisse de côté. Enregistrer quand même ?',
+    'queue_close_blocked' => 'Des scans attendent encore d\'être envoyés (:count). Gardez cette fenêtre ouverte jusqu\'à leur envoi.',
+    'queue_close_warn' => 'Des scans attendent encore d\'être envoyés (:count). Fermer maintenant suspend leur envoi jusqu\'à la prochaine ouverture. Fermer quand même ?',
     'rejection_reasons' => 'Rejets récents',
     'fake_scan_accepted' => 'Accepté : :code',
 ];

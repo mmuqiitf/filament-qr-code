@@ -11,6 +11,7 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasCameraScanning;
 use Mmuqiitf\FilamentQrCode\Concerns\HasFeedback;
 use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
+use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 
@@ -38,6 +39,10 @@ class QrCollectAction extends Action
         $this->modalDescription(__('filament-qr-code::ui.collect_description'));
         $this->modalSubmitAction(false);
         $this->modalCancelActionLabel(__('filament-qr-code::ui.done'));
+        // Done asks the collector first: with scans still queued it keeps the modal open (or confirms).
+        $this->modalCancelAction(fn (Action $action): Action => $action->alpineClickHandler(
+            "\$el.dispatchEvent(new CustomEvent('qr-collect-close', { bubbles: true, cancelable: true })) && close()",
+        ));
 
         $this->modalContent(function (): View {
             /** @var view-string $viewName */
@@ -107,6 +112,28 @@ class QrCollectAction extends Action
             'livewire' => $livewire,
             'action' => $this,
         ]);
+    }
+
+    /** Queued scans replay through the host's handleCollectorScan($code, $scanId); without it there is nothing to queue. */
+    protected function supportsOfflineQueue(): bool
+    {
+        $livewire = $this->getLivewire();
+
+        return $livewire !== null && method_exists($livewire, 'handleCollectorScan');
+    }
+
+    /** Without the host hook the modal only collects in the browser, so queue mode shows the banner instead. */
+    protected function offlineQueueFallback(): OfflineMode
+    {
+        return OfflineMode::Banner;
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    protected function getOfflineQueueScope(): ?array
+    {
+        $livewire = $this->getLivewire();
+
+        return $livewire !== null ? [$livewire::class, 'collect-action:'.$this->getName()] : null;
     }
 
     public function isDuplicatesAllowed(): bool

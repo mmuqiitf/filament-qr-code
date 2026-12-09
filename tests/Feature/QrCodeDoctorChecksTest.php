@@ -244,3 +244,46 @@ it('flags a scan ledger store without lock support, failing in queue mode', func
     'banner default' => [null, 'WARN', false],
     'queue default' => ['queue', 'FAIL', true],
 ]);
+
+it('warns when the browser keeps queued scans as long as the server accepts or remembers them, in queue mode', function (array $config, string $message) {
+    publishDoctorAssets();
+    config()->set(['cache.stores.file.driver' => 'file', 'qr-code.scan.queue.ledger.store' => 'file', 'qr-code.scan.offline' => 'queue', ...$config]);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain("[WARN] {$message}");
+})->with([
+    'client ttl equals replay window' => [
+        ['qr-code.scan.queue.ttl_minutes' => 1440],
+        'qr-code.scan.queue.ttl_minutes (1440) is not below qr-code.scan.queue.ledger.max_age_minutes (1440)',
+    ],
+    'client ttl above ledger ttl' => [
+        ['qr-code.scan.queue.ledger.ttl_minutes' => 600, 'qr-code.scan.queue.ledger.max_age_minutes' => 600, 'qr-code.scan.queue.ttl_minutes' => 720],
+        'qr-code.scan.queue.ttl_minutes (720) is not below qr-code.scan.queue.ledger.ttl_minutes (600)',
+    ],
+]);
+
+it('explains the replay-window warning: a hook that already ran could be rejected as expired on retry', function () {
+    publishDoctorAssets();
+    config()->set(['qr-code.scan.offline' => 'queue', 'qr-code.scan.queue.ttl_minutes' => 2880]);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('a collector hook that already ran could be rejected as expired when the scan is sent again');
+});
+
+it('only notes a long client queue ttl when queue mode is not the default, and passes on the defaults', function () {
+    publishDoctorAssets();
+    config()->set(['qr-code.scan.queue.ttl_minutes' => 2880]);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[INFO] qr-code.scan.queue.ttl_minutes (2880) is not below')
+        ->doesntExpectOutputToContain('[WARN] qr-code.scan.queue.ttl_minutes');
+
+    config()->set(['qr-code.scan.queue.ttl_minutes' => 720]);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->doesntExpectOutputToContain('qr-code.scan.queue.ttl_minutes (720) is not below');
+});

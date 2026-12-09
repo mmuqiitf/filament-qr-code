@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Scanning is blocked while this page is offline.',
     'offline_queue_full' => 'The offline queue is full. Reconnect to send the waiting scans first.',
     'queue_held' => 'Waiting to send',
+    'queue_waiting_count' => ':count waiting',
     'queue_held_single' => 'Held, will send automatically',
     'queue_offline' => 'Offline. Scans are saved and sent later.',
     'queue_retrying' => 'Retrying shortly',
@@ -126,6 +127,8 @@ return [
     'queue_announce_sent_failed' => 'Held scans sent: :count. Not applied: :failed. Review them below the field.',
     'queue_submit_blocked' => 'Scans are still waiting to be sent (:count). Wait until they are sent, then save.',
     'queue_submit_warn' => 'Scans are still waiting to be sent (:count). Saving now leaves them out. Save anyway?',
+    'queue_close_blocked' => 'Scans are still waiting to be sent (:count). Keep this open until they are sent.',
+    'queue_close_warn' => 'Scans are still waiting to be sent (:count). Closing now stops sending them until you open this again. Close anyway?',
     'rejection_reasons' => 'Recent rejections',
     'fake_scan_accepted' => 'Accepted: :code',
 ];

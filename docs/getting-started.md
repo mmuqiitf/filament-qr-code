@@ -109,7 +109,7 @@ php artisan vendor:publish --tag="filament-qr-code-config"
 php artisan qr-code:doctor
 ```
 
-The doctor reports which PNG backends are loaded (imagick and GD), names GD as the QR backend when it is loaded, and checks fonts, compiled assets, and that `php artisan filament:assets` has published the current build. It also checks the config, the signed image route and its `qr-code.image_route` values (`ttl`, `throttle`, `strict_colors`), and that every `generator.logo_base_paths` entry exists. It exits non-zero on any `[FAIL]`. The [Troubleshooting table](../README.md#troubleshooting) and the [FAQ](faq.md) cover the usual symptoms.
+The doctor reports which PNG backends are loaded (imagick and GD), names GD as the QR backend when it is loaded, and checks fonts, compiled assets, and that `php artisan filament:assets` has published the current build. It also checks the config, the signed image route and its `qr-code.image_route` values (`ttl`, `throttle`, `strict_colors`), and that every `generator.logo_base_paths` entry exists. For the offline queue it checks the scan ledger store (shared, with lock support) and the queue TTLs: it warns when `qr-code.scan.queue.ttl_minutes` is not below `ledger.max_age_minutes` or `ledger.ttl_minutes`. Those TTL warnings, like the ledger-store warnings, are `[WARN]` when `qr-code.scan.offline` is `queue` and `[INFO]` otherwise, because `queueWhenOffline()` on single fields cannot be seen from the command line. It exits non-zero on any `[FAIL]`. The [Troubleshooting table](../README.md#troubleshooting) and the [FAQ](faq.md) cover the usual symptoms.
 
 ## Where next
 

@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'El escaneo está bloqueado mientras esta página esté sin conexión.',
     'offline_queue_full' => 'La cola sin conexión está llena. Vuelva a conectarse para enviar primero los escaneos en espera.',
     'queue_held' => 'Pendiente de enviar',
+    'queue_waiting_count' => ':count en espera',
     'queue_held_single' => 'Retenido, se enviará automáticamente',
     'queue_offline' => 'Sin conexión. Los escaneos se guardan y se envían después.',
     'queue_retrying' => 'Se reintentará en breve',
@@ -126,6 +127,8 @@ return [
     'queue_announce_sent_failed' => 'Escaneos retenidos enviados: :count. No aplicados: :failed. Revíselos debajo del campo.',
     'queue_submit_blocked' => 'Aún hay escaneos pendientes de enviar (:count). Espere a que se envíen y luego guarde.',
     'queue_submit_warn' => 'Aún hay escaneos pendientes de enviar (:count). Si guarda ahora, quedarán fuera. ¿Guardar de todos modos?',
+    'queue_close_blocked' => 'Todavía hay escaneos esperando para enviarse (:count). Mantén esto abierto hasta que se envíen.',
+    'queue_close_warn' => 'Todavía hay escaneos esperando para enviarse (:count). Si cierras ahora, no se enviarán hasta que vuelvas a abrir esto. ¿Cerrar de todos modos?',
     'rejection_reasons' => 'Rechazos recientes',
     'fake_scan_accepted' => 'Aceptado: :code',
 ];

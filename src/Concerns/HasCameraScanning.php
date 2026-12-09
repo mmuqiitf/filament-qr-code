@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
@@ -14,6 +15,7 @@ use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
 use Mmuqiitf\FilamentQrCode\Support\OfflineQueueOptions;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanRegion;
+use Throwable;
 
 trait HasCameraScanning
 {
@@ -392,10 +394,16 @@ trait HasCameraScanning
         return false;
     }
 
+    /** What queue mode becomes on a surface that cannot queue (supportsOfflineQueue() is false). */
+    protected function offlineQueueFallback(): OfflineMode
+    {
+        return OfflineMode::Block;
+    }
+
     private function resolveQueueMode(OfflineMode $mode = OfflineMode::Queue): OfflineMode
     {
         if ($mode === OfflineMode::Queue && ! $this->supportsOfflineQueue()) {
-            return OfflineMode::Block;
+            return $this->offlineQueueFallback();
         }
 
         return $mode;
@@ -405,6 +413,12 @@ trait HasCameraScanning
     protected function getOfflineQueuePayload(): array
     {
         [$livewireClass, $slot] = $this->getOfflineQueueScope() ?? [null, null];
+        $record = $this->offlineQueueRecordToken();
+
+        if (is_string($slot) && $record !== null) {
+            $slot .= '|'.$record;
+        }
+
         $guard = $this->evaluate($this->queueSubmitGuard);
 
         return OfflineQueueOptions::payload(
@@ -414,6 +428,58 @@ trait HasCameraScanning
             $slot,
             $guard instanceof QueueSubmitGuard ? $guard : null,
         );
+    }
+
+    /**
+     * A stable record id, so scans held on one record are not replayed into the next.
+     * No record (a create form, a header action) keeps the class-and-slot key.
+     */
+    protected function offlineQueueRecordToken(): ?string
+    {
+        $record = $this->offlineQueueRecord();
+
+        if ($record instanceof Model) {
+            $key = $record->getKey();
+
+            return is_scalar($key) && $key !== '' ? $record::class.'#'.(string) $key : null;
+        }
+
+        if (is_array($record)) {
+            $key = $record['id'] ?? null;
+
+            return is_scalar($key) && $key !== '' ? 'array#'.(string) $key : null;
+        }
+
+        return null;
+    }
+
+    protected function offlineQueueRecord(): mixed
+    {
+        try {
+            $record = $this->getRecord(false);
+        } catch (Throwable) {
+            $record = null;
+        }
+
+        if ($record !== null) {
+            return $record;
+        }
+
+        try {
+            $livewire = $this->getLivewire();
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (! is_object($livewire) || ! method_exists($livewire, 'getRecord')) {
+            return null;
+        }
+
+        try {
+            return $livewire->getRecord();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**
