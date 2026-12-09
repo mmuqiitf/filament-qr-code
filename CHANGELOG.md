@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Opt-in offline queue and idempotent replay
+
+- The 1.4 headline. `queueWhenOffline()` holds scans made while the server cannot be reached in the browser and sends them in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector` and `QrCollectAction`. Each scan carries an id, and the server's scan ledger (`Contracts\ScanLedger`, cache-backed, no migration) applies a scan sent twice only once. The queue UI shows a status line, a failed list with Retry and Discard, and a submit guard. `qr-code:doctor` checks the ledger store and the queue TTLs. Scan sequences do not queue yet: queue mode blocks them. Overview, config and known caveats: [docs/offline.md](docs/offline.md).
+
 ### Added
 
 - `qr-code:doctor` warns when the browser queue TTL (`qr-code.scan.queue.ttl_minutes`) is not below the server replay window (`ledger.max_age_minutes`) or the ledger TTL (`ledger.ttl_minutes`): the browser could still hold a scan that the server rejects as expired, even one whose collector hook already ran, or that the ledger has forgotten. `[INFO]` instead of `[WARN]` when `scan.offline` is not `queue`.
