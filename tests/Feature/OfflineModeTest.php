@@ -71,7 +71,7 @@ it('queues collector scans that wait for the server, falls back to the banner wh
         ->and(QrScanSequence::make(['po'])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block);
 });
 
-it('scopes a collector queue to the record so a later record does not replay the first', function (): void {
+it('scopes a collector and scanner queue to the record so a later record does not replay the first', function (): void {
     $host = new class extends Component implements HasForms
     {
         use InteractsWithForms;
@@ -106,6 +106,19 @@ it('scopes a collector queue to the record so a later record does not replay the
     expect($key(1))->toBeString()->not->toBe($key(2))
         ->and($key(1))->toBe($key(1))
         ->and($key(null))->not->toBe($key(1));
+
+    $scannerKey = function (?int $recordId) use ($host): string {
+        $host->recordId = $recordId;
+
+        return QrScanner::make('sku')
+            ->queueWhenOffline()
+            ->container(Schema::make($host)->statePath('data'))
+            ->getScanPayload()['offlineQueue']['key'];
+    };
+
+    expect($scannerKey(1))->toBeString()->not->toBe($scannerKey(2))
+        ->and($scannerKey(1))->toBe($scannerKey(1))
+        ->and($scannerKey(null))->not->toBe($scannerKey(1));
 });
 
 it('scopes a collector queue to its Livewire class and state path', function (): void {
