@@ -27,6 +27,9 @@ Features:
 - 🎨 **Full QR Generator Suite**: Generate SVG & PNG QR codes with captions/text overlays, logo embedding, and schema components for Forms, Tables, Infolists, and Actions.
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
+> [!NOTE]
+> **New in 1.4: opt-in offline queue and idempotent replay.** With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector` and `QrCollectAction`. Each scan carries an id, and the server's scan ledger applies a scan sent twice only once. Scan sequences do not queue yet. See [Offline queue and idempotent replay](docs/offline.md).
+
 ---
 
 - [Filament QR & Barcode](#filament-qr--barcode)
@@ -183,6 +186,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [Getting started](docs/getting-started.md) | install to first working scan, step by step |
 | [Scanning](docs/scanning.md) | QR Scanner Field, Station Listener, Scan Sequence Container, focus handoff, server checks, continuous mode, runtime control, POS tutorial |
 | [Batch collecting](docs/collecting.md) | continuous inventory scanning in repeaters and tables |
+| [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger (1.4) |
 | [Generating](docs/generating.md) | display components, download actions, ZIP export, facade, payloads |
 | [Label printing](docs/printing.md) | table print actions, Avery-style sheets, Digital Link and 2D barcodes on a label |
 | [Barcodes](docs/barcodes.md) | 1D barcodes: types, components, invalid values, accessibility, PHP API |
@@ -194,7 +198,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [API map](docs/api.md) | every public class, method, enum and config key (generated) |
 | [FAQ](docs/faq.md) | iOS torch, secure context, offline use, guns, multiple panels |
 | [Upgrade guide](UPGRADE.md) | breaking changes between versions |
-| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md). Each one runs in the [example app](https://github.com/mmuqiitf/filament-qr-code-example). |
+| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md) · [Offline queue](docs/recipes/offline-queue.md). Each one runs in the [example app](https://github.com/mmuqiitf/filament-qr-code-example), except the offline queue recipe. |
 
 ### For AI agents and LLMs
 
@@ -453,7 +457,7 @@ Option reference:
 - `fps()` / `qrbox()` / `scanRegion()` — defaults 25 / 250 / `null`. `qrbox` is a _maximum_ square/band edge, used when no region is active. `scanRegion(width, height)` replaces that box and syncs the reticle (`<= 1.0` = viewfinder ratio such as `0.85, 0.35`; integers `> 1` = pixel maxima such as `320, 140`). `scanRegion()` or `scanRegion(null, null)` clears a preset or config region. `->qrbox()` does the same when `scanRegion()` was not called.
 - `preferRearCamera()` — rear heuristic, but the operator's last camera choice (stored in `localStorage`) always wins.
 - `offline(OfflineMode::Banner)` — default. While `navigator.onLine` is false, the surface shows an offline banner. `offline(OfflineMode::Block)` or `blockWhenOffline()` also rejects new scans until the connection returns. `offline(OfflineMode::Off)` hides the banner. Config: `qr-code.scan.offline` (`banner`, `block`, `queue`, `off`). Recent rejection reasons stay listed under the field.
-- `queueWhenOffline()` (or `offline(OfflineMode::Queue)`) — on a server-checked `QrScanner`, scans made while the server cannot be reached are held in the browser and sent in order, one at a time, once it can. That covers offline and a request that failed on the way (network error, timeout, 5xx). A held scan is pending, not applied: the field changes when the server answers. Each scan carries an id, so a scan whose answer was lost is not applied twice. `offlineQueue(maxItems: 50, ttlMinutes: 60)` sets this field's limits (`qr-code.scan.queue.*`: 200 scans, 12 hours). A full queue rejects the new scan. A single field keeps only its newest held scan. Held scans live in `localStorage` per browser tab, under a key tied to the signed-in user and the field, and survive a reload; a closed tab's scans are picked up by the next tab that opens the page. When the form has a record (an edit page), the key includes it, so scans held on record A are not replayed into record B; a create form keeps the class-and-field key. `QrCollector` and `QrCollectAction` queue too when a scan waits for the server (item rules, `gs1()` or a `handleCollectorScan()` hook); see [Collector offline queue](collecting.md#offline-queue--queuewhenoffline). Scan sequences block instead. `QrHardwareScannerListener::make()->gs1()->queueWhenOffline()` does the same for GS1 bursts.
+- `queueWhenOffline()` (or `offline(OfflineMode::Queue)`) — on a server-checked `QrScanner`, scans made while the server cannot be reached are held in the browser and sent in order, one at a time, once it can. That covers offline and a request that failed on the way (network error, timeout, 5xx). A held scan is pending, not applied: the field changes when the server answers. Each scan carries an id, so a scan whose answer was lost is not applied twice. `offlineQueue(maxItems: 50, ttlMinutes: 60)` sets this field's limits (`qr-code.scan.queue.*`: 200 scans, 12 hours). A full queue rejects the new scan. A single field keeps only its newest held scan. Held scans live in `localStorage` per browser tab, under a key tied to the signed-in user and the field, and survive a reload; a closed tab's scans are picked up by the next tab that opens the page. When the form has a record (an edit page), the key includes it, so scans held on record A are not replayed into record B; a create form keeps the class-and-field key. `QrCollector` and `QrCollectAction` queue too when a scan waits for the server (item rules, `gs1()` or a `handleCollectorScan()` hook); see [Collector offline queue](collecting.md#offline-queue--queuewhenoffline). Scan sequences block instead. `QrHardwareScannerListener::make()->gs1()->queueWhenOffline()` does the same for GS1 bursts. Overview of the 1.4 queue, the ledger, config and caveats: [Offline queue and idempotent replay](offline.md).
 
   What the operator sees: one quiet text line under the field, with a coloured state dot ("Waiting to send" with a count, "Sending 2 of 3", "All sent", or "Sent" when some were refused), and a quiet "Held, will send automatically" hint on a single field. A scan the server refuses once it is replayed is not beeped at and does not pause a continuous field, because the operator may be gone: it goes behind a red **Failed** link, which opens a list with **Retry** and **Discard**, and the live region announces the whole run once. A retry is sent as a new scan. The failed list is kept in the browser (50 at most) until it is retried or discarded. A 419 (page expired) or 401/403 pauses sending and the line says so, with a **Reload page** or **Retry** link; the held scans are kept. Everything is translated, reachable by keyboard and screen reader, and follows Filament's light and dark colors.
 
@@ -1084,7 +1088,7 @@ public function handleCollectorScan(string $code, ?string $scanId = null): void
 - Duplicates and `maxItems()` hold twice. When scanned, a code that is already listed or already waiting is a duplicate, and waiting rows count toward `maxItems()`. When replayed, the code is checked against the list as it is then. A replayed scan that fails the item check, is now a duplicate (two raw GS1 labels that normalize to the same item) or no longer fits goes behind the **Failed** link with its reason, for **Retry** or **Discard**, instead of the recent rejections list. See [the queue UI](scanning.md#qr-scanner-field-qrscanner) (the `queueWhenOffline()` entry) for the status line, the failed list and the limits (`offlineQueue(maxItems: ..., ttlMinutes: ...)`).
 - The field state is written locally while scans wait or replay and reaches the server with the next request that gets through; it is committed once when the queue is empty.
 - The form-submit guard blocks a save while scans wait (`queueSubmitGuard()`). In the collect action modal, closing the modal (**Done**, the close button, `Escape` or a click outside) is guarded the same way: `Block` keeps it open and says why, `Warn` asks first. A closed modal stops sending until it opens again in that tab; the scans stay in browser storage.
-- The `qr-collector-item-added` window event is browser-only: it fires once when a held scan joins the list (with `replayed: true`). Nothing is queued for it, so a host that forwards it to the server should use the hook instead.
+- The `qr-collector-item-added` window event is browser-only: it fires once when a held scan joins the list (with `replayed: true`). Nothing is queued for it, so a host that forwards it to the server should use the hook instead. Overview: [Offline queue and idempotent replay](offline.md).
 
 ### Quantity tracking (`->quantity()`)
 
@@ -2113,7 +2117,7 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | Step hooks | `->onStepAccepted(fn ($step, $result, $code, $record, $source, $values) => ...)`, `->onStepRejected(...)`, `->onCompleted(fn (array $values) => ...)` | [customizing.md](customizing.md#step-hooks-onstepaccepted--onsteprejected) |
 | Conditional steps | `ScanStep::when(fn ($values) => bool)` | [scanning.md](scanning.md#step-order-optional-skips-and-when) |
 | Server control | `goToStep()`, `resetSequence()`, `refreshSequence()`, `setRepeatCount()` | [scanning.md](scanning.md#driving-a-sequence-from-page-code) |
-| Scan ledger | bind your own `Contracts\ScanLedger` (`claim`, `outcome`, `complete`, `release`) to keep scan ids somewhere other than the cache; `ScanReplay::once()` for your own side effects | [customizing.md](customizing.md#scan-ids-and-exactly-once-side-effects) |
+| Scan ledger | bind your own `Contracts\ScanLedger` (`claim`, `outcome`, `complete`, `release`) to keep scan ids somewhere other than the cache; `ScanReplay::once()` for your own side effects | [customizing.md](customizing.md#scan-ids-and-exactly-once-side-effects), [offline.md](offline.md) |
 | Laravel events | `QrCodeScanned`, `ScanAccepted`, `ScanRejected`, `ScanReplayDeduplicated`, `ScanSequenceCompleted` | [events.md](events.md#laravel-events) |
 | Macros | `QrScanner::macro()`, `QrScanSequence::macro()`, `QrCollector::macro()`, `ScanStep::macro()` | [customizing.md](customizing.md#macros) |
 | Global defaults | Filament's `QrScanner::configureUsing(fn (QrScanner $field) => ...)` (any component), plus `config/qr-code.php` | [reference.md](reference.md#configuration) |
@@ -2492,7 +2496,7 @@ Browsers only allow camera access on secure origins: `https`, or `localhost` dur
 
 ## Does scanning work offline?
 
-The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. With `queueWhenOffline()`, a server-checked `QrScanner`, a `QrCollector` with item rules or a host hook, and a `QrCollectAction` with a host hook hold scans in the browser while the server cannot be reached and send them in order once it can; see [Offline](scanning.md) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline).
+The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. With `queueWhenOffline()`, a server-checked `QrScanner`, a `QrCollector` with item rules or a host hook, and a `QrCollectAction` with a host hook hold scans in the browser while the server cannot be reached and send them in order once it can; see [Offline queue and idempotent replay](offline.md), [Offline](scanning.md) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline).
 
 ## Do I need special drivers for a handheld gun?
 
@@ -2703,6 +2707,7 @@ Each public surface, the guide that owns it, and a screenshot when the workbench
 | `PrintLabelsAction` | [Label printing](printing.md) | [qr-labels-print-sheet.png](images/qr-labels-print-sheet.png) |
 | `DownloadQrAction` | [Generating](generating.md) | [products-bulk-zip-export.png](images/products-bulk-zip-export.png) |
 | Product edit preview | workbench `product-edit` | live `BarcodeDisplay` of the SKU being typed |
+| Offline queue (`queueWhenOffline()`) on the scanner, GS1 station listener, collector and collect action | [Offline queue](offline.md) | |
 
 Boost skills: `filament-qr-code` (picker), `filament-qr-code-scanning`, `filament-qr-code-collecting`, `filament-qr-code-generating`, `filament-qr-code-printing`.
 
@@ -3237,6 +3242,69 @@ public function backToComponents(): void { $this->sequence()->goToStep('componen
 - On a rework order the rework step becomes active; on other orders it is skipped, greyed out and not required.
 - A component that isn't on the BOM, one too many, or a duplicate serial is rejected with its message; scanning continues.
 - `DONE` with parts missing jumps back to components with "BOM incomplete: …". A complete unit auto-submits.
+
+
+---
+
+<!-- file: docs/recipes/offline-queue.md -->
+
+# Recipe: offline queue for a stocktake station
+
+A stocktake station scans items with a handheld gun or the camera. The wifi drops now and then, so scans made while the server cannot be reached should be kept and sent later, and a scan whose answer was lost must not be counted twice.
+
+Overview and caveats: [Offline queue and idempotent replay](../offline.md).
+
+## The field
+
+```php
+use App\Models\StockMovement;
+use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
+
+QrScanner::make('sku')
+    ->lookup(Product::class, 'sku')
+    ->queueWhenOffline()
+    ->offlineQueue(maxItems: 100, ttlMinutes: 240, submitGuard: QueueSubmitGuard::Block)
+    ->onScanned(function (string $code, ?string $scanId): void {
+        // Runs once per scan id, even when the browser sends the scan again.
+        ScanReplay::once($scanId, fn () => StockMovement::create([
+            'sku' => $code,
+            'kind' => 'stocktake',
+        ]), scope: 'stocktake');
+    });
+```
+
+`lookup()` makes the scanner server-checked, which is what lets it queue. `offlineQueue()` is optional: it overrides the config limits for this field. The submit guard stops a save while scans are still waiting.
+
+## Collector with a host hook
+
+```php
+use App\Models\StockMovement;
+use Filament\Pages\Page;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
+
+QrCollector::make('codes')
+    ->itemRules(['regex:/^SKU-\d+$/'])
+    ->queueWhenOffline();
+
+// On the host Livewire component:
+class StocktakePage extends Page
+{
+    public function handleCollectorScan(string $code, ?string $scanId = null): void
+    {
+        ScanReplay::once($scanId, fn () => StockMovement::create(['sku' => $code]), scope: 'stocktake');
+    }
+}
+```
+
+## Before you rely on it
+
+1. Point `qr-code.scan.queue.ledger.store` at a cache store every web worker shares, with lock support (redis, database, memcached, dynamodb, file).
+2. Keep `queue.ttl_minutes` below `ledger.max_age_minutes` and `ledger.ttl_minutes`.
+3. Run `php artisan qr-code:doctor` and fix any queue `[WARN]`.
+4. Run `php artisan filament:assets` after upgrading, so the queue JavaScript is published.
 
 
 ---
@@ -4596,6 +4664,17 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 <!-- file: UPGRADE.md -->
 
 # Upgrade guide
+
+## From 1.3.3 to 1.4.0
+
+Run `php artisan filament:assets`. The scanner, collector and station listener JavaScript gains the offline queue.
+
+- **Nothing changes unless you opt in.** The default `qr-code.scan.offline` is still `banner`. `queueWhenOffline()` or `offline(OfflineMode::Queue)` turns the queue on per field; `queue` is a new value for `scan.offline`.
+- **New config keys.** `qr-code.scan.queue.max_items`, `ttl_minutes`, `storage`, `submit_guard`, and `ledger.store`, `ledger.ttl_minutes`, `ledger.max_age_minutes`, `ledger.lock_seconds`. If you published `config/qr-code.php`, copy the `scan.queue` block in if you want to change them.
+- **The ledger cache store must be shared and support locks.** `ledger.store` (`null` uses the default store) keeps processed scan ids. Do not use an `array` or `null` driver: they forget ids between requests. A store without lock support refuses scans sent with an id (`ledger_unavailable: true`). `php artisan qr-code:doctor` checks this.
+- **No migration.** The ledger is cache-backed. Held scans live in the browser.
+- **New translations.** If you published `lang/vendor/filament-qr-code`, copy the new `queue_*`, `scan_replay_expired` and `scan_ledger_unavailable` keys.
+- **Scan sequences do not queue.** Queue mode becomes `block` for `QrScanSequence`.
 
 ## From 1.3.2 to 1.3.3
 

@@ -18,6 +18,9 @@ Features:
 - 🎨 **Full QR Generator Suite**: Generate SVG & PNG QR codes with captions/text overlays, logo embedding, and schema components for Forms, Tables, Infolists, and Actions.
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
+> [!NOTE]
+> **New in 1.4: opt-in offline queue and idempotent replay.** With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector` and `QrCollectAction`. Each scan carries an id, and the server's scan ledger applies a scan sent twice only once. Scan sequences do not queue yet. See [Offline queue and idempotent replay](docs/offline.md).
+
 ---
 
 - [Filament QR & Barcode](#filament-qr--barcode)
@@ -174,6 +177,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [Getting started](docs/getting-started.md) | install to first working scan, step by step |
 | [Scanning](docs/scanning.md) | QR Scanner Field, Station Listener, Scan Sequence Container, focus handoff, server checks, continuous mode, runtime control, POS tutorial |
 | [Batch collecting](docs/collecting.md) | continuous inventory scanning in repeaters and tables |
+| [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger (1.4) |
 | [Generating](docs/generating.md) | display components, download actions, ZIP export, facade, payloads |
 | [Label printing](docs/printing.md) | table print actions, Avery-style sheets, Digital Link and 2D barcodes on a label |
 | [Barcodes](docs/barcodes.md) | 1D barcodes: types, components, invalid values, accessibility, PHP API |
@@ -185,7 +189,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [API map](docs/api.md) | every public class, method, enum and config key (generated) |
 | [FAQ](docs/faq.md) | iOS torch, secure context, offline use, guns, multiple panels |
 | [Upgrade guide](UPGRADE.md) | breaking changes between versions |
-| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md). Each one runs in the [example app](https://github.com/mmuqiitf/filament-qr-code-example). |
+| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md) · [Offline queue](docs/recipes/offline-queue.md). Each one runs in the [example app](https://github.com/mmuqiitf/filament-qr-code-example), except the offline queue recipe. |
 
 ### For AI agents and LLMs
 

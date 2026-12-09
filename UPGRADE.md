@@ -1,5 +1,16 @@
 # Upgrade guide
 
+## From 1.3.3 to 1.4.0
+
+Run `php artisan filament:assets`. The scanner, collector and station listener JavaScript gains the offline queue.
+
+- **Nothing changes unless you opt in.** The default `qr-code.scan.offline` is still `banner`. `queueWhenOffline()` or `offline(OfflineMode::Queue)` turns the queue on per field; `queue` is a new value for `scan.offline`.
+- **New config keys.** `qr-code.scan.queue.max_items`, `ttl_minutes`, `storage`, `submit_guard`, and `ledger.store`, `ledger.ttl_minutes`, `ledger.max_age_minutes`, `ledger.lock_seconds`. If you published `config/qr-code.php`, copy the `scan.queue` block in if you want to change them.
+- **The ledger cache store must be shared and support locks.** `ledger.store` (`null` uses the default store) keeps processed scan ids. Do not use an `array` or `null` driver: they forget ids between requests. A store without lock support refuses scans sent with an id (`ledger_unavailable: true`). `php artisan qr-code:doctor` checks this.
+- **No migration.** The ledger is cache-backed. Held scans live in the browser.
+- **New translations.** If you published `lang/vendor/filament-qr-code`, copy the new `queue_*`, `scan_replay_expired` and `scan_ledger_unavailable` keys.
+- **Scan sequences do not queue.** Queue mode becomes `block` for `QrScanSequence`.
+
 ## From 1.3.2 to 1.3.3
 
 Run `php artisan filament:assets`. The scanner JavaScript now waits for an in-flight camera start before an image upload, and Escape inside an open scanner modal no longer closes a parent Filament action modal or slide-over.

@@ -12,6 +12,7 @@ Scanned values write straight into the Livewire form state. Lookups and validati
 - [API map](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/api.md): every public class, method, enum case and config key (generated)
 - [Scanning](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/scanning.md): QR Scanner Field, Station Listener, Scan Sequence Container, server checks, continuous mode, runtime control
 - [Batch collecting](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/collecting.md): `QrCollector` and `QrCollectAction`
+- [Offline queue and idempotent replay](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/offline.md): the 1.4 headline. Opt-in queueing for the scanner, GS1 station listener, collector and collect action, and the scan ledger
 - [Generating](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/generating.md): display components, download actions, ZIP export, facade, payload builders
 - [Label printing](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/printing.md): table print actions, Avery-style HTML sheets, Digital Link and 2D barcodes
 - [Barcodes](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/barcodes.md): Code 128, EAN-13, EAN-8, UPC-A, Code 39, ITF-14, GS1-128, Data Matrix, GS1 DataMatrix, PDF417 and compact PDF417 in forms, infolists, tables and PHP. Table cells use the signed `filamentQrCode.barcode` route
@@ -34,6 +35,7 @@ Scanned values write straight into the Livewire form state. Lookups and validati
 - [Custom inputs](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/recipes/custom-input.md): custom inputs and reusable scan fields
 - [Styling](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/recipes/styling.md): styling a scanner or sequence
 - [ZXing decoder](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/recipes/zxing-decoder.md): use ZXing as the camera decoder
+- [Offline queue station](https://github.com/mmuqiitf/filament-qr-code/blob/main/docs/recipes/offline-queue.md): a stocktake station that keeps scans while the server cannot be reached
 
 ## Optional
 

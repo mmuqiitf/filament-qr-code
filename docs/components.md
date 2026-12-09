@@ -14,5 +14,6 @@ Each public surface, the guide that owns it, and a screenshot when the workbench
 | `PrintLabelsAction` | [Label printing](printing.md) | [qr-labels-print-sheet.png](images/qr-labels-print-sheet.png) |
 | `DownloadQrAction` | [Generating](generating.md) | [products-bulk-zip-export.png](images/products-bulk-zip-export.png) |
 | Product edit preview | workbench `product-edit` | live `BarcodeDisplay` of the SKU being typed |
+| Offline queue (`queueWhenOffline()`) on the scanner, GS1 station listener, collector and collect action | [Offline queue](offline.md) | |
 
 Boost skills: `filament-qr-code` (picker), `filament-qr-code-scanning`, `filament-qr-code-collecting`, `filament-qr-code-generating`, `filament-qr-code-printing`.
