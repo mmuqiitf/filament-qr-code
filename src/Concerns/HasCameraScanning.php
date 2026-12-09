@@ -441,13 +441,13 @@ trait HasCameraScanning
         if ($record instanceof Model) {
             $key = $record->getKey();
 
-            return $key === null || $key === '' ? null : $record::class.'#'.$key;
+            return is_scalar($key) && $key !== '' ? $record::class.'#'.(string) $key : null;
         }
 
         if (is_array($record)) {
             $key = $record['id'] ?? null;
 
-            return is_scalar($key) && $key !== '' ? 'array#'.$key : null;
+            return is_scalar($key) && $key !== '' ? 'array#'.(string) $key : null;
         }
 
         return null;
@@ -455,20 +455,14 @@ trait HasCameraScanning
 
     protected function offlineQueueRecord(): mixed
     {
-        if (method_exists($this, 'getRecord')) {
-            try {
-                $record = $this->getRecord(false);
-            } catch (Throwable) {
-                $record = null;
-            }
-
-            if ($record !== null) {
-                return $record;
-            }
+        try {
+            $record = $this->getRecord(false);
+        } catch (Throwable) {
+            $record = null;
         }
 
-        if (! method_exists($this, 'getLivewire')) {
-            return null;
+        if ($record !== null) {
+            return $record;
         }
 
         try {
