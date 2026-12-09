@@ -41,6 +41,8 @@ A scan the server refuses on replay is not beeped at and does not pause a contin
 
 ![Two collectors offline: held scans are "Waiting to send" rows above the saved list](images/offline-queue-collector-held.png)
 
+![A scanner that came back online: "All sent · 2", with the red "Failed · 1" list open showing the refused code BAD-2 "Bad label" and Retry and Discard links](images/offline-queue-failed.png)
+
 Saving the form while scans are still held would save without them, so the submit guard stops it (`queueSubmitGuard()`; `Block` by default, `Warn` asks, `Off` does nothing). In the collect action modal, closing the modal is guarded the same way, and a closed modal stops sending until it opens again.
 
 ## Scan ids and the replay ledger
@@ -71,7 +73,7 @@ A scan carries `queuedAt`, the time it was scanned, as the browser claims. A sca
 
 Full table: [Reference](reference.md#configuration).
 
-`php artisan qr-code:doctor` checks the ledger store (not `array`/`null`, has lock support) and the TTLs: it warns when `queue.ttl_minutes` is not below `ledger.max_age_minutes` or `ledger.ttl_minutes`, and when `max_age_minutes` is longer than `ledger.ttl_minutes`. The store and client-TTL warnings are `[WARN]` when `scan.offline` is `queue` and `[INFO]` otherwise, because a per-field `queueWhenOffline()` cannot be seen from the command line. The doctor reads only the config value of `queue.ttl_minutes`, not a per-field `offlineQueue(ttlMinutes: ...)`. A ledger store without lock support fails the doctor in queue mode.
+`php artisan qr-code:doctor` checks the ledger store (not `array`/`null`, has lock support) and the TTLs: it warns when `queue.ttl_minutes` is not below `ledger.max_age_minutes` or `ledger.ttl_minutes`, and when `max_age_minutes` is longer than `ledger.ttl_minutes`. The store and client-TTL warnings are `[WARN]` when `scan.offline` is `queue` and `[INFO]` otherwise, because a per-field `queueWhenOffline()` cannot be seen from the command line. The doctor reads only the config value of `queue.ttl_minutes`, not a per-field `offlineQueue(ttlMinutes: ...)`. The `max_age_minutes` longer than `ledger.ttl_minutes` warning is always `[WARN]`. A ledger store without lock support is `[FAIL]` (the doctor exits 1) in queue mode and `[WARN]` otherwise.
 
 ## Known caveats
 
