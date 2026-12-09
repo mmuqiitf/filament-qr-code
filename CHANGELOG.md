@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-09
+
 ### Opt-in offline queue and idempotent replay
 
-- The 1.4 headline. `queueWhenOffline()` holds scans made while the server cannot be reached in the browser and sends them in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector` and `QrCollectAction`. Each scan carries an id, and the server's scan ledger (`Contracts\ScanLedger`, cache-backed, no migration) applies a scan sent twice only once. The queue UI shows a status line, a failed list with Retry and Discard, and a submit guard. `qr-code:doctor` checks the ledger store and the queue TTLs. Scan sequences do not queue yet: queue mode blocks them. Overview, config and known caveats: [docs/offline.md](docs/offline.md).
+- `queueWhenOffline()` holds scans made while the server cannot be reached in the browser and sends them in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector` and `QrCollectAction`. Each scan carries an id, and the server's scan ledger (`Contracts\ScanLedger`, cache-backed, no migration) applies a scan sent twice only once. The queue UI shows a status line, a failed list with Retry and Discard, and a submit guard. `qr-code:doctor` checks the ledger store and the queue TTLs. Scan sequences do not queue yet: queue mode blocks them. It is opt-in: the default `qr-code.scan.offline` is still `banner`.
+- Overview, config and doctor checks: [Offline queue and idempotent replay](https://github.com/mmuqiitf/filament-qr-code/blob/v1.4.0/docs/offline.md). Known caveats: [docs/offline.md#known-caveats](https://github.com/mmuqiitf/filament-qr-code/blob/v1.4.0/docs/offline.md#known-caveats). Upgrade notes: [From 1.3.3 to 1.4.0](https://github.com/mmuqiitf/filament-qr-code/blob/v1.4.0/UPGRADE.md#from-133-to-140). Run `php artisan filament:assets` after upgrading.
 
 ### Added
 
@@ -599,7 +602,8 @@ tagged or published; version history starts here.
   and Octane workers previously served pages without the package bundle).
 - Missing font files fall back to GD bitmap fonts instead of throwing.
 
-[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.3...HEAD
+[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.3...v1.4.0
 [1.3.3]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.0...v1.3.1
