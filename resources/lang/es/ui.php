@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'El escaneo está bloqueado mientras esta página esté sin conexión.',
     'offline_queue_full' => 'La cola sin conexión está llena. Vuelva a conectarse para enviar primero los escaneos en espera.',
     'queue_held' => 'Pendiente de enviar',
+    'queue_waiting_count' => ':count en espera',
     'queue_held_single' => 'Retenido, se enviará automáticamente',
     'queue_offline' => 'Sin conexión. Los escaneos se guardan y se envían después.',
     'queue_retrying' => 'Se reintentará en breve',

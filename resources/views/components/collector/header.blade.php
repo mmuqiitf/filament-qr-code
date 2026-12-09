@@ -5,6 +5,14 @@
         <span class="text-xs bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 font-bold px-2 py-0.5 rounded-full">
             @if(($maxItems ?? null) !== null)<span x-text="items.length"></span> / {{ $maxItems }}@else<span x-text="items.length"></span>@endif {{ __('filament-qr-code::ui.items') }}@if($hasQuantity ?? false) (<span x-text="totalQuantity()"></span> {{ __('filament-qr-code::ui.total_quantity') }})@endif
         </span>
+        @if(($scanPayload['offline'] ?? null) === 'queue')
+            <span
+                class="fi-qr-collector-waiting-count"
+                x-show="heldScans.length > 0"
+                x-cloak
+                x-text="@js(__('filament-qr-code::ui.queue_waiting_count')).replace(':count', heldScans.length)"
+            ></span>
+        @endif
     </div>
 
     <div class="flex items-center gap-2">

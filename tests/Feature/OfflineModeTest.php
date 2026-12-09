@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
 use Livewire\Component;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
@@ -70,6 +71,43 @@ it('queues collector scans that wait for the server, falls back to the banner wh
         ->and(QrScanSequence::make(['po'])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block);
 });
 
+it('scopes a collector queue to the record so a later record does not replay the first', function (): void {
+    $host = new class extends Component implements HasForms
+    {
+        use InteractsWithForms;
+
+        public ?int $recordId = null;
+
+        public function getRecord(): ?QueueScopeRecord
+        {
+            if ($this->recordId === null) {
+                return null;
+            }
+
+            $record = new QueueScopeRecord;
+            $record->forceFill(['id' => $this->recordId]);
+            $record->exists = true;
+
+            return $record;
+        }
+
+        public function handleCollectorScan(string $code, ?string $scanId = null): void {}
+    };
+
+    $key = function (?int $recordId) use ($host): string {
+        $host->recordId = $recordId;
+
+        return QrCollector::make('codes')
+            ->queueWhenOffline()
+            ->container(Schema::make($host)->statePath('data'))
+            ->getScanPayload()['offlineQueue']['key'];
+    };
+
+    expect($key(1))->toBeString()->not->toBe($key(2))
+        ->and($key(1))->toBe($key(1))
+        ->and($key(null))->not->toBe($key(1));
+});
+
 it('scopes a collector queue to its Livewire class and state path', function (): void {
     $livewire = new class extends Component implements HasForms
     {
@@ -108,3 +146,12 @@ it('sends the translated queue messages only when a surface queues', function ()
         ->and($queued['queueRetryAria'])->toBe(__('filament-qr-code::ui.queue_retry_aria'))
         ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('queueSubmitBlockedMessage');
 });
+
+class QueueScopeRecord extends Model
+{
+    protected $table = 'queue_scope_records';
+
+    public $timestamps = false;
+
+    protected $guarded = [];
+}

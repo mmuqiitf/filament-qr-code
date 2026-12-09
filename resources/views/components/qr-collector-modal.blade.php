@@ -74,6 +74,14 @@
         <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-gray-500 dark:text-gray-400">
                 {{ __('filament-qr-code::ui.scanned_codes') }} (<span x-text="items.length"></span>)
+                @if(($scanPayload['offline'] ?? null) === 'queue')
+                    <span
+                        class="fi-qr-collector-waiting-count"
+                        x-show="heldScans.length > 0"
+                        x-cloak
+                        x-text="@js(__('filament-qr-code::ui.queue_waiting_count')).replace(':count', heldScans.length)"
+                    ></span>
+                @endif
             </span>
             <button
                 x-show="items.length > 0"
@@ -90,9 +98,9 @@
                 @include('filament-qr-code::components.collector.pending')
             @endif
             <template x-for="(item, index) in items" :key="index">
-                <div class="flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
-                    <span class="font-bold text-gray-900 dark:text-white truncate" x-text="item.code"></span>
-                    <button type="button" @click="removeItem(index)" class="text-gray-400 hover:text-danger-600 dark:text-gray-300 dark:hover:text-danger-400 ml-2" aria-label="{{ __('filament-qr-code::ui.remove_code') }}">
+                <div class="fi-qr-collector-item flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
+                    <span class="fi-qr-collector-item-code font-bold text-gray-900 dark:text-white truncate" x-text="item.code"></span>
+                    <button type="button" @click="removeItem(index)" class="fi-qr-collector-remove text-gray-400 hover:text-danger-600 dark:text-gray-300 dark:hover:text-danger-400 ml-2" aria-label="{{ __('filament-qr-code::ui.remove_code') }}">
                         &times;
                     </button>
                 </div>

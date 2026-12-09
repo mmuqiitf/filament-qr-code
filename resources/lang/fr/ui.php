@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Le scan est bloqué tant que cette page est hors ligne.',
     'offline_queue_full' => 'La file hors ligne est pleine. Reconnectez-vous pour envoyer d\'abord les scans en attente.',
     'queue_held' => 'En attente d\'envoi',
+    'queue_waiting_count' => ':count en attente',
     'queue_held_single' => 'Retenu, sera envoyé automatiquement',
     'queue_offline' => 'Hors ligne. Les scans sont enregistrés et envoyés plus tard.',
     'queue_retrying' => 'Nouvelle tentative dans un instant',

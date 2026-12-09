@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Pengimbasan disekat semasa halaman ini di luar talian.',
     'offline_queue_full' => 'Baris gilir luar talian penuh. Sambung semula untuk menghantar imbasan yang menunggu dahulu.',
     'queue_held' => 'Menunggu untuk dihantar',
+    'queue_waiting_count' => ':count menunggu',
     'queue_held_single' => 'Ditahan, akan dihantar secara automatik',
     'queue_offline' => 'Luar talian. Imbasan disimpan dan dihantar kemudian.',
     'queue_retrying' => 'Mencuba semula sebentar lagi',

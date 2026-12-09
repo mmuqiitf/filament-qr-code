@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Scannen ist blockiert, solange diese Seite offline ist.',
     'offline_queue_full' => 'Die Offline-Warteschlange ist voll. Bitte erst wieder verbinden, damit die wartenden Scans gesendet werden.',
     'queue_held' => 'Wartet auf Versand',
+    'queue_waiting_count' => ':count wartend',
     'queue_held_single' => 'Gespeichert, wird automatisch gesendet',
     'queue_offline' => 'Offline. Scans werden gespeichert und später gesendet.',
     'queue_retrying' => 'Neuer Versuch in Kürze',

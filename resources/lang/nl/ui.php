@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Scannen is geblokkeerd zolang deze pagina offline is.',
     'offline_queue_full' => 'De offline wachtrij is vol. Maak eerst weer verbinding zodat de wachtende scans worden verzonden.',
     'queue_held' => 'Wacht op verzending',
+    'queue_waiting_count' => ':count wachtend',
     'queue_held_single' => 'Vastgehouden, wordt automatisch verzonden',
     'queue_offline' => 'Offline. Scans worden opgeslagen en later verzonden.',
     'queue_retrying' => 'Zo meteen opnieuw proberen',

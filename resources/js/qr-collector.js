@@ -214,10 +214,30 @@ export default function qrCollectorComponent({
         },
 
         flushDeferredState() {
-            if (!this.stateDeferred || this.isOnline === false || (this.offlineQueue?.size() ?? 0) > 0) return;
+            if (this.stateCommit || !this.stateDeferred || this.isOnline === false || (this.offlineQueue?.size() ?? 0) > 0) return;
 
-            this.stateDeferred = false;
-            this.$wire?.$commit?.();
+            const commit = this.$wire?.$commit?.();
+
+            if (typeof commit?.then !== 'function') {
+                this.stateDeferred = false;
+
+                return;
+            }
+
+            // Stay dirty until the commit lands. A lost commit must not look synced,
+            // and must not run the scan hooks again.
+            this.stateCommit = commit.then(() => {
+                this.stateDeferred = false;
+                this.commitAttempts = 0;
+            }).catch(() => {
+                this.commitAttempts = (this.commitAttempts ?? 0) + 1;
+
+                if (this.commitAttempts > 4 || this.isOnline === false) return;
+
+                setTimeout(() => this.flushDeferredState(), 0);
+            }).finally(() => {
+                this.stateCommit = null;
+            });
         },
 
         totalQuantity() {
@@ -541,6 +561,11 @@ export default function qrCollectorComponent({
                 onIdle: () => {
                     this.queueIdle();
                     this.flushDeferredState();
+                    // Scan-time notices (a duplicate of a waiting code) are stale once
+                    // the queue has drained. Replay failures stay on the failed list.
+                    if ((this.offlineQueue?.size() ?? 0) === 0) {
+                        this.rejectionReasons = [];
+                    }
                 },
                 onSettled: (entry, result) => this.settleQueuedCode(entry, result),
             });
@@ -598,20 +623,44 @@ export default function qrCollectorComponent({
             }
 
             this.isProcessing = true;
-            const scan = { id: queue.newScanId(), code: trimmed, source };
+            const scan = { id: queue.newScanId(), code: trimmed, source, queuedAt: new Date().toISOString() };
             let result;
 
             if (this.isOnline === false || queue.size() > 0) {
                 result = this.holdCollectorScan(scan);
             } else {
-                scan.queuedAt = new Date().toISOString();
-                result = await this.sendCollectorScan(scan);
+                // Pending before the request, so closing the modal counts this scan
+                // and a detach mid-request leaves it in storage instead of throwing.
+                const held = this.holdCollectorScan(scan, { kick: false });
 
-                if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
-                    result = this.holdCollectorScan(scan, { failed: true });
+                if (!held.queued) {
+                    this.releaseProcessing();
+
+                    return held;
+                }
+
+                this.directSend = true;
+                try {
+                    result = await this.sendCollectorScan(scan);
+                } finally {
+                    this.directSend = false;
+                }
+
+                if (!this.offlineQueue) {
+                    result = { passes: false, queued: true, code: scan.code, scanId: scan.id };
+                } else if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
+                    if (scan.checked) {
+                        this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
+                    }
+                    this.offlineQueue.backoff(1);
+                    result = { passes: false, queued: true, code: scan.code, scanId: scan.id };
                 } else if (result.passes) {
+                    this.offlineQueue.queue.remove(scan.id);
+                    this.refreshQueueView();
                     this.acceptQueuedCode(result.code);
                 } else {
+                    this.offlineQueue.queue.remove(scan.id);
+                    this.refreshQueueView();
                     this.rejectCode(result.code ?? trimmed, result.message || messages.scanFailedMessage);
                 }
             }
@@ -622,8 +671,8 @@ export default function qrCollectorComponent({
         },
 
         /** Held: pending, not on the list. A full queue rejects the scan. */
-        holdCollectorScan(scan, { failed = false } = {}) {
-            const held = this.holdForQueue(scan, { failed });
+        holdCollectorScan(scan, { failed = false, kick = true } = {}) {
+            const held = this.holdForQueue(scan, { failed, kick });
 
             if (!held.ok) {
                 this.rejectCode(scan.code, this.offlineQueue.fullMessage);

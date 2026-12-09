@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Scanning is blocked while this page is offline.',
     'offline_queue_full' => 'The offline queue is full. Reconnect to send the waiting scans first.',
     'queue_held' => 'Waiting to send',
+    'queue_waiting_count' => ':count waiting',
     'queue_held_single' => 'Held, will send automatically',
     'queue_offline' => 'Offline. Scans are saved and sent later.',
     'queue_retrying' => 'Retrying shortly',

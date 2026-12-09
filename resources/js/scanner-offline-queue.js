@@ -66,6 +66,8 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         onIdle,
     });
 
+    let suspended = false;
+
     const api = {
         queue,
         fullMessage: config.fullMessage || '',
@@ -73,6 +75,18 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         volatile: storage.memory === true,
         size: () => queue.size(),
         newScanId,
+        isSuspended: () => suspended,
+
+        /** A hidden modal must not replay; the scans stay stored until it opens. */
+        suspend() {
+            suspended = true;
+        },
+
+        resume() {
+            suspended = false;
+
+            return api.kick({ force: true });
+        },
 
         /** @returns {{ok: true, entry: object, superseded: object[]} | {ok: false, reason: string}} */
         add(scan) {
@@ -83,7 +97,7 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         },
 
         kick({ force = false } = {}) {
-            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            if (suspended || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
                 return Promise.resolve();
             }
 

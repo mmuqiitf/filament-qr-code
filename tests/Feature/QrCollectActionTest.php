@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
@@ -68,6 +69,31 @@ it('queues offline scans only when the host has handleCollectorScan to replay', 
         ->and(QrCollectAction::make()->queueWhenOffline()->getScanPayload()['offline'])->toBe('banner');
 });
 
+it('scopes a collect action queue to the row so another row does not replay it', function () {
+    $host = new class extends Component
+    {
+        public function handleCollectorScan(string $code, ?string $scanId = null): void {}
+    };
+
+    $key = function (int $id) use ($host): string {
+        $record = new CollectActionQueueRecord;
+        $record->forceFill(['id' => $id]);
+        $record->exists = true;
+
+        return QrCollectAction::make('collect')
+            ->livewire($host)
+            ->record($record)
+            ->queueWhenOffline()
+            ->getScanPayload()['offlineQueue']['key'];
+    };
+
+    $withoutRecord = QrCollectAction::make('collect')->livewire($host)->queueWhenOffline()->getScanPayload()['offlineQueue']['key'];
+
+    expect($key(1))->toBeString()->not->toBe($key(2))
+        ->and($key(1))->toBe($key(1))
+        ->and($withoutRecord)->not->toBe($key(1));
+});
+
 it('asks the collector before Done closes the modal', function () {
     expect(QrCollectAction::make()->getModalCancelAction()?->getAlpineClickHandler())
         ->toContain("'qr-collect-close'")
@@ -88,6 +114,15 @@ class CollectActionHookHost extends Component
     {
         return '<div></div>';
     }
+}
+
+class CollectActionQueueRecord extends Model
+{
+    protected $table = 'collect_action_queue_records';
+
+    public $timestamps = false;
+
+    protected $guarded = [];
 }
 
 it('does not run the collect action host hook for a scan queued longer ago than the replay window', function () {

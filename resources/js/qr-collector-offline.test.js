@@ -196,6 +196,7 @@ describe('collector offline queue', () => {
 
         expect(collector.items.map((item) => item.code)).toEqual(['(01)09506000134352']);
         expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['RAW-2', 'Duplicate codes are not allowed.']]);
+        expect(collector.rejectionReasons).toEqual([]);
     });
 
     it('counts waiting scans of one code as its quantity and adds them all on replay', async () => {
@@ -289,6 +290,95 @@ describe('collector offline queue', () => {
 
         expect(wire.checks.map((args) => args.scanId)).toEqual([wire.checks[0].scanId, wire.checks[0].scanId]);
         expect(collector.items.map((item) => item.code)).toEqual(['L-1']);
+    });
+
+    it('holds a live scan before the server answers, and destroying it mid-request does not drop the scan', async () => {
+        let release = () => {};
+        const gate = new Promise((resolve) => {
+            release = resolve;
+        });
+        const wire = collectorWire({
+            hook: () => gate.then(() => {
+                throw { status: null };
+            }),
+        });
+        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true });
+        await settle();
+
+        const scan = collector.handleDetectedCode('LIVE-1');
+        await settle(4);
+
+        expect(collector.queuedCount).toBe(1);
+
+        collector.destroy();
+        release();
+        await expect(scan).resolves.toEqual(expect.objectContaining({ code: 'LIVE-1' }));
+
+        const next = collectorWire({ hook: () => null });
+        mountQueuedCollector({ wire: next, wireScanHandler: true });
+        await settle(8);
+
+        expect(next.hooks.map(([code]) => code)).toContain('LIVE-1');
+    });
+
+    it('retries the list commit when the drain commit fails, without sending the hook again', async () => {
+        let commits = 0;
+        const wire = collectorWire();
+        wire.$commit = () => {
+            commits += 1;
+
+            return commits === 1 ? Promise.reject(new Error('lost')) : Promise.resolve();
+        };
+        const { collector } = mountQueuedCollector({ wire });
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('C-1');
+        setOnline(true);
+        await settle(8);
+
+        expect(collector.items.map((item) => item.code)).toEqual(['C-1']);
+        expect(commits).toBe(2);
+        expect(wire.checks).toHaveLength(1);
+    });
+
+    it('does not replay a hidden collect-action modal until it opens again', async () => {
+        const modal = document.createElement('div');
+        modal.setAttribute('data-fi-modal-id', 'collect');
+        const host = document.createElement('div');
+        modal.appendChild(host);
+        document.body.appendChild(modal);
+
+        const wire = collectorWire();
+        const collector = mountComponent(qrCollectorComponent({
+            state: [],
+            statePath: null,
+            hardwareScanner: false,
+            sound: false,
+            vibrate: false,
+            delayBetweenScansMs: 0,
+            hasItemRules: true,
+            componentKey: 'collect',
+            offline: 'queue',
+            offlineQueue: { key: 'modal', storage: 'memory', fullMessage: 'Queue full.', submitGuard: 'warn' },
+        }), { element: host, wire });
+        queueMounts.push(collector);
+        await settle();
+
+        setOnline(false);
+        await collector.handleDetectedCode('HID-1');
+        expect(collector.queuedCount).toBe(1);
+
+        window.dispatchEvent(new CustomEvent('close-modal-quietly', { bubbles: true, detail: { id: 'collect' } }));
+        setOnline(true);
+        await settle(8);
+
+        expect(wire.checks).toEqual([]);
+
+        window.dispatchEvent(new CustomEvent('open-modal', { bubbles: true, detail: { id: 'collect' } }));
+        await settle(8);
+
+        expect(wire.checks.map((args) => args.code)).toEqual(['HID-1']);
     });
 
     it('accepts online scans straight away with a live sync, like before', async () => {

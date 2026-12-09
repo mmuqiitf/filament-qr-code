@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
@@ -14,6 +15,7 @@ use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
 use Mmuqiitf\FilamentQrCode\Support\OfflineQueueOptions;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanRegion;
+use Throwable;
 
 trait HasCameraScanning
 {
@@ -411,6 +413,12 @@ trait HasCameraScanning
     protected function getOfflineQueuePayload(): array
     {
         [$livewireClass, $slot] = $this->getOfflineQueueScope() ?? [null, null];
+        $record = $this->offlineQueueRecordToken();
+
+        if (is_string($slot) && $record !== null) {
+            $slot .= '|'.$record;
+        }
+
         $guard = $this->evaluate($this->queueSubmitGuard);
 
         return OfflineQueueOptions::payload(
@@ -420,6 +428,64 @@ trait HasCameraScanning
             $slot,
             $guard instanceof QueueSubmitGuard ? $guard : null,
         );
+    }
+
+    /**
+     * A stable record id, so scans held on one record are not replayed into the next.
+     * No record (a create form, a header action) keeps the class-and-slot key.
+     */
+    protected function offlineQueueRecordToken(): ?string
+    {
+        $record = $this->offlineQueueRecord();
+
+        if ($record instanceof Model) {
+            $key = $record->getKey();
+
+            return $key === null || $key === '' ? null : $record::class.'#'.$key;
+        }
+
+        if (is_array($record)) {
+            $key = $record['id'] ?? null;
+
+            return is_scalar($key) && $key !== '' ? 'array#'.$key : null;
+        }
+
+        return null;
+    }
+
+    protected function offlineQueueRecord(): mixed
+    {
+        if (method_exists($this, 'getRecord')) {
+            try {
+                $record = $this->getRecord(false);
+            } catch (Throwable) {
+                $record = null;
+            }
+
+            if ($record !== null) {
+                return $record;
+            }
+        }
+
+        if (! method_exists($this, 'getLivewire')) {
+            return null;
+        }
+
+        try {
+            $livewire = $this->getLivewire();
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (! is_object($livewire) || ! method_exists($livewire, 'getRecord')) {
+            return null;
+        }
+
+        try {
+            return $livewire->getRecord();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

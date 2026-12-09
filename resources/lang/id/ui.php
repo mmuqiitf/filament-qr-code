@@ -105,6 +105,7 @@ return [
     'offline_blocked' => 'Pemindaian diblokir selagi halaman ini offline.',
     'offline_queue_full' => 'Antrean offline penuh. Sambungkan kembali agar pindaian yang menunggu dikirim lebih dulu.',
     'queue_held' => 'Menunggu dikirim',
+    'queue_waiting_count' => ':count menunggu',
     'queue_held_single' => 'Ditahan, akan dikirim otomatis',
     'queue_offline' => 'Offline. Pindaian disimpan dan dikirim nanti.',
     'queue_retrying' => 'Mencoba lagi sebentar lagi',
