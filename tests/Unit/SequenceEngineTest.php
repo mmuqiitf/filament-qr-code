@@ -207,6 +207,17 @@ final class SequenceEngineTest extends TestCase
             'targets' => ['01' => 'gtin', '10' => 'batch'],
             'keepMissing' => true,
         ], $filled);
+
+        // Repeat GS1 step compares duplicate rules against the normalized bracketed form.
+        $repeatEngine = new SequenceEngine(
+            steps: [ScanStep::make('labels')->repeat()->gs1(require: ['01'])],
+        );
+        $first = $repeatEngine->handleScan('labels', $raw, ScanInput::Hardware, []);
+        $this->assertTrue($first->scan->passes);
+
+        $dupRaw = $repeatEngine->handleScan('labels', '010950600013435210LOT7'."\x1d".'17261231', ScanInput::Hardware, $first->values);
+        $this->assertFalse($dupRaw->scan->passes);
+        $this->assertStringContainsString('already scanned in this step', (string) $dupRaw->scan->message);
     }
 
     public function test_invalid_whole_set_jump_and_restart_with_sticky_and_state_merging(): void

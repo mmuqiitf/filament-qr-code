@@ -371,17 +371,7 @@ final class StepEvaluator
             return $prepared;
         }
 
-        if ($prepared === '' && ! $this->hasTranslator()) {
-            return ScanResult::reject($prepared, $source, $this->translate('filament-qr-code::ui.scan_empty'));
-        }
-
-        return $step->checkPipeline($component)->run(
-            $prepared,
-            $source,
-            fn (Closure $closure, array $named = [], array $typed = []): mixed => $this->evaluateValue($closure, $named, $typed),
-            $step->getLabel(),
-            ['step' => $step, 'values' => $values],
-        );
+        return $this->runPreparedStep($step, $prepared, $source, $values, $component);
     }
 
     /**
@@ -401,11 +391,44 @@ final class StepEvaluator
         $codes = $this->repeatCodes($values, $step->getKey());
         $limit = $this->getRepeatLimit($step, $values, $repeatOverride);
 
-        return match (true) {
-            $limit !== null && count($codes) >= $limit => ScanResult::reject($code, $input, $this->translate('filament-qr-code::ui.repeat_full', ['count' => $limit])),
-            ! $step->allowsDuplicates() && in_array($code, $codes, true) => ScanResult::reject($code, $input, $this->translate('filament-qr-code::ui.duplicate_in_step', ['code' => $code])),
-            default => $this->checkStep($step, $code, $input, $values, $defaultGs1, $component),
-        };
+        if ($limit !== null && count($codes) >= $limit) {
+            return ScanResult::reject($code, $input, $this->translate('filament-qr-code::ui.repeat_full', ['count' => $limit]));
+        }
+
+        $prepared = $this->prepareStepGs1($step, $code, $input, $defaultGs1);
+
+        if ($prepared instanceof ScanResult) {
+            return $prepared;
+        }
+
+        if (! $step->allowsDuplicates() && in_array($prepared, $codes, true)) {
+            return ScanResult::reject($prepared, $input, $this->translate('filament-qr-code::ui.duplicate_in_step', ['code' => $prepared]));
+        }
+
+        return $this->runPreparedStep($step, $prepared, $input, $values, $component);
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    private function runPreparedStep(
+        ScanStep $step,
+        string $prepared,
+        ?ScanInput $source,
+        array $values,
+        ?object $component = null,
+    ): ScanResult {
+        if ($prepared === '' && ! $this->hasTranslator()) {
+            return ScanResult::reject($prepared, $source, $this->translate('filament-qr-code::ui.scan_empty'));
+        }
+
+        return $step->checkPipeline($component)->run(
+            $prepared,
+            $source,
+            fn (Closure $closure, array $named = [], array $typed = []): mixed => $this->evaluateValue($closure, $named, $typed),
+            $step->getLabel(),
+            ['step' => $step, 'values' => $values],
+        );
     }
 
     /**

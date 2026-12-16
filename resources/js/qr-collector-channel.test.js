@@ -344,3 +344,39 @@ describe('collector multi-code frames', () => {
         expect(collector.rejectionReasons).toEqual(['Maximum of 2 items reached.', 'BAD-2 invalid']);
     });
 });
+
+describe('collector single-code rejection throttling', () => {
+    it('throttles repeated identical rejections and announceScan requests per frame', async () => {
+        vi.useFakeTimers();
+        stubWindow();
+        const callSchemaComponentMethod = vi.fn().mockResolvedValue(null);
+        const collector = makeCollector({
+            allowDuplicates: false,
+            delayBetweenScansMs: 0,
+            customAnnouncements: true,
+            componentKey: 'form.codes',
+        });
+        collector.$wire = { set: vi.fn(), callSchemaComponentMethod };
+
+        collector.handleDetectedCode('DUP-1');
+        collector.handleDetectedCode('OTHER');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(callSchemaComponentMethod).toHaveBeenCalledTimes(2);
+
+        // Repeated camera hits on DUP-1 within the cooldown window emit only one rejection and one server announce call.
+        for (let frame = 0; frame < 5; frame++) {
+            vi.advanceTimersByTime(100);
+            collector.handleDetectedCode('DUP-1');
+        }
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.']);
+        expect(callSchemaComponentMethod).toHaveBeenCalledTimes(3);
+
+        // Once the window expires, another rejection announces again.
+        vi.advanceTimersByTime(1500);
+        collector.handleDetectedCode('DUP-1');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(callSchemaComponentMethod).toHaveBeenCalledTimes(4);
+    });
+});

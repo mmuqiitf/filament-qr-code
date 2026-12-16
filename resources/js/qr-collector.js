@@ -111,6 +111,7 @@ export default function qrCollectorComponent({
     const announceOptions = { announcements, customAnnouncements, componentKey };
     const initialItems = normalizeInitialItems(state, quantity);
     const frameDeduper = createScanDeduper({ multi: true });
+    const rejectionDeduper = createScanDeduper({ multi: true });
     const inViewTracker = createInViewTracker();
 
     const storageKey = cameraStorageKey || storageKeyFor('collector');
@@ -127,6 +128,7 @@ export default function qrCollectorComponent({
         importReport: null,
         isScanning: false,
         isProcessing: false,
+        queuedScan: null,
         isLoading: false,
         hasError: false,
         errorMessage: '',
@@ -164,6 +166,8 @@ export default function qrCollectorComponent({
                     kind: 'collector',
                     scope: 'page',
                     detection: { burstThresholdMs, minFastKeys, minBarcodeLength, terminators, scanTimeoutMs },
+                    accept: () => !this.isProcessing,
+                    hold: (scannedValue) => this.holdScan(scannedValue, 'hardware'),
                     deliver: (scannedValue) => this.handleDetectedCode(scannedValue, 'hardware'),
                 });
             }
@@ -180,6 +184,7 @@ export default function qrCollectorComponent({
         },
 
         destroy() {
+            this.queuedScan = null;
             clearTimeout(this.commitTimer);
             this.detachQueue();
             this.unbindOnlineState?.();
@@ -417,7 +422,7 @@ export default function qrCollectorComponent({
             }
 
             if (hasItemRules) {
-                return this.acceptWhenItemRulesPass(trimmed);
+                return this.acceptWhenItemRulesPass(trimmed, source);
             }
 
             const existingItem = quantity ? this.items.find(i => i.code === trimmed) : null;
@@ -427,7 +432,56 @@ export default function qrCollectorComponent({
                 return;
             }
 
-            this.acceptCode(trimmed);
+            this.acceptCode(trimmed, source);
+        },
+
+        holdScan(scannedText, source = 'hardware') {
+            const code = sanitizeScannedValue(scannedText);
+
+            if (!code) {
+                return false;
+            }
+
+            if (this.queuedScan) {
+                window.dispatchEvent(new CustomEvent('qr-scan-dropped', {
+                    detail: { value: code, field: this.statePath || null, source },
+                }));
+
+                return true;
+            }
+
+            this.queuedScan = { code, source };
+
+            return true;
+        },
+
+        replayQueuedScan() {
+            if (this.isProcessing) {
+                return;
+            }
+
+            const queued = this.queuedScan;
+            this.queuedScan = null;
+
+            if (!queued) {
+                return;
+            }
+
+            this.$nextTick(() => {
+                if (this.isProcessing) {
+                    if (!this.queuedScan) {
+                        this.queuedScan = queued;
+                    } else {
+                        window.dispatchEvent(new CustomEvent('qr-scan-dropped', {
+                            detail: { value: queued.code, field: this.statePath || null, source: queued.source },
+                        }));
+                    }
+
+                    return;
+                }
+
+                this.handleDetectedCode(queued.code, queued.source);
+            });
         },
 
         async handleDetectedFrame(hits, source = 'camera') {
@@ -524,6 +578,7 @@ export default function qrCollectorComponent({
                 }
             } finally {
                 this.isProcessing = false;
+                this.replayQueuedScan();
             }
 
             if (shouldKickQueue && !this.queuePaused && this.isOnline !== false) {
@@ -716,8 +771,9 @@ export default function qrCollectorComponent({
             return entry;
         },
 
-        acceptCode(trimmed) {
+        acceptCode(trimmed, source = 'camera') {
             this.isProcessing = true;
+            rejectionDeduper.reset();
             const item = this.addItem(trimmed);
 
             this.lastAddedCode = trimmed;
@@ -749,23 +805,16 @@ export default function qrCollectorComponent({
             }
 
             this.syncState();
-
-            if (delayBetweenScansMs > 0) {
-                setTimeout(() => {
-                    this.isProcessing = false;
-                }, delayBetweenScansMs);
-            } else {
-                this.isProcessing = false;
-            }
+            this.releaseProcessing(source);
         },
 
         // Item rules are checked before the code is added. A missing key or a
         // failed call rejects the code; it is not accepted unchecked.
-        async acceptWhenItemRulesPass(trimmed) {
+        async acceptWhenItemRulesPass(trimmed, source = 'camera') {
             this.isProcessing = true;
 
             if (!componentKey || typeof this.$wire?.callSchemaComponentMethod !== 'function') {
-                this.releaseRejectedCode(trimmed, messages.scanFailedMessage);
+                this.releaseRejectedCode(trimmed, messages.scanFailedMessage, source);
 
                 return;
             }
@@ -775,7 +824,7 @@ export default function qrCollectorComponent({
             try {
                 result = await this.$wire.callSchemaComponentMethod(componentKey, 'checkCollectorItem', { code: trimmed });
             } catch {
-                this.releaseRejectedCode(trimmed, messages.scanFailedMessage);
+                this.releaseRejectedCode(trimmed, messages.scanFailedMessage, source);
 
                 return;
             }
@@ -785,7 +834,7 @@ export default function qrCollectorComponent({
                     ? result.message
                     : messages.scanFailedMessage;
 
-                this.releaseRejectedCode(trimmed, reason);
+                this.releaseRejectedCode(trimmed, reason, source);
 
                 return;
             }
@@ -794,18 +843,18 @@ export default function qrCollectorComponent({
             const existingItem = quantity ? this.items.find(i => i.code === stored) : null;
 
             if (!quantity && !allowDuplicates && this.scannedSet.has(stored)) {
-                this.releaseRejectedCode(stored, messages.duplicateMessage);
+                this.releaseRejectedCode(stored, messages.duplicateMessage, source);
 
                 return;
             }
 
             if (maxItems !== null && !existingItem && this.items.length >= maxItems) {
-                this.releaseRejectedCode(stored, this.maxItemsError());
+                this.releaseRejectedCode(stored, this.maxItemsError(), source);
 
                 return;
             }
 
-            this.acceptCode(stored);
+            this.acceptCode(stored, source);
         },
 
         /** Why the list cannot take this code now (duplicate or full), or null. */
@@ -947,7 +996,7 @@ export default function qrCollectorComponent({
                 }
             }
 
-            this.releaseProcessing();
+            this.releaseProcessing(source);
 
             return result;
         },
@@ -1072,29 +1121,31 @@ export default function qrCollectorComponent({
             this.queueSettled(entry, result);
         },
 
-        releaseProcessing() {
-            if (delayBetweenScansMs > 0) {
+        releaseProcessing(source = 'camera') {
+            const delayMs = source === 'camera' ? delayBetweenScansMs : 0;
+
+            if (delayMs > 0) {
                 setTimeout(() => {
                     this.isProcessing = false;
-                }, delayBetweenScansMs);
+                    this.replayQueuedScan();
+                }, delayMs);
             } else {
                 this.isProcessing = false;
+                this.replayQueuedScan();
             }
         },
 
-        releaseRejectedCode(trimmed, reason) {
+        releaseRejectedCode(trimmed, reason, source = 'camera') {
             this.rejectCode(trimmed, reason);
-
-            if (delayBetweenScansMs > 0) {
-                setTimeout(() => {
-                    this.isProcessing = false;
-                }, delayBetweenScansMs);
-            } else {
-                this.isProcessing = false;
-            }
+            this.releaseProcessing(source);
         },
 
         rejectCode(trimmed, reason) {
+            const rejectionWindowMs = Math.max(delayBetweenScansMs, 1500);
+            if (trimmed && rejectionDeduper.isDuplicate(`${trimmed}\u0000${reason}`, rejectionWindowMs)) {
+                return;
+            }
+
             this.rejectionReasons = rememberRejection(this.rejectionReasons, reason);
             this.announceScan(announceOptions, {
                 code: trimmed,
@@ -1132,6 +1183,7 @@ export default function qrCollectorComponent({
         removeItem(index) {
             const item = this.items[index];
             if (item) {
+                rejectionDeduper.reset();
                 this.scannedSet.delete(item.code);
                 this.items.splice(index, 1);
                 this.syncState();
@@ -1139,6 +1191,7 @@ export default function qrCollectorComponent({
         },
 
         clearAll() {
+            rejectionDeduper.reset();
             this.items = [];
             this.scannedSet.clear();
             this.syncState();
@@ -1224,24 +1277,72 @@ export default function qrCollectorComponent({
             const existingTimestamps = new Map(this.items.map(i => [i.code, i.scanned_at]));
             const now = new Date().toLocaleTimeString();
 
-            this.items = result.items.map((item) => {
-                if (quantity && typeof item === 'object' && item !== null) {
-                    const code = String(item.code);
-
-                    return {
-                        code,
-                        qty: Math.max(1, parseInt(item.qty, 10) || 1),
-                        scanned_at: existingTimestamps.get(code) ?? now,
-                    };
+            if (quantity) {
+                const beforeQty = new Map();
+                for (const entry of existing) {
+                    if (entry && typeof entry === 'object' && entry.code) {
+                        const code = String(entry.code);
+                        beforeQty.set(code, (beforeQty.get(code) ?? 0) + Math.max(1, parseInt(entry.qty, 10) || 1));
+                    }
                 }
 
-                const code = String(item);
+                const merged = this.items.map((item) => ({ ...item }));
+                const byCode = new Map(merged.map((item) => [item.code, item]));
 
-                return {
-                    code,
-                    scanned_at: existingTimestamps.get(code) ?? now,
-                };
-            });
+                for (const entry of result.items) {
+                    if (!entry || typeof entry !== 'object' || !entry.code) {
+                        continue;
+                    }
+
+                    const code = String(entry.code);
+                    const deltaQty = Math.max(1, parseInt(entry.qty, 10) || 1) - (beforeQty.get(code) ?? 0);
+                    if (deltaQty <= 0) {
+                        continue;
+                    }
+
+                    const current = byCode.get(code);
+                    if (current) {
+                        current.qty = Math.max(1, parseInt(current.qty, 10) || 1) + deltaQty;
+                    } else if (maxItems === null || merged.length < maxItems) {
+                        const created = { code, qty: deltaQty, scanned_at: existingTimestamps.get(code) ?? now };
+                        merged.push(created);
+                        byCode.set(code, created);
+                    }
+                }
+
+                this.items = merged;
+            } else {
+                const beforeCounts = new Map();
+                for (const entry of existing) {
+                    const code = String(entry);
+                    beforeCounts.set(code, (beforeCounts.get(code) ?? 0) + 1);
+                }
+
+                const merged = this.items.map((item) => ({ ...item }));
+                const mergedSet = new Set(merged.map((item) => item.code));
+
+                for (const entry of result.items) {
+                    const code = String(entry);
+                    const skip = beforeCounts.get(code) ?? 0;
+                    if (skip > 0) {
+                        beforeCounts.set(code, skip - 1);
+                        continue;
+                    }
+
+                    if (!allowDuplicates && mergedSet.has(code)) {
+                        continue;
+                    }
+
+                    if (maxItems !== null && merged.length >= maxItems) {
+                        continue;
+                    }
+
+                    merged.push({ code, scanned_at: existingTimestamps.get(code) ?? now });
+                    mergedSet.add(code);
+                }
+
+                this.items = merged;
+            }
 
             this.scannedSet = new Set(this.items.map(i => i.code));
             this.importReport = {
