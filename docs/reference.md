@@ -107,6 +107,7 @@ QrHardwareScannerListener::make(['sku'])
 | `scan_region`        | `null`  | optional `['width' => float\|int, 'height' => float\|int]` (ratios `<= 1.0`, integer pixel maxima `> 1`). Unused while a preset is set |
 | `prefer_rear_camera` | `true`  | rear heuristic; the remembered `localStorage` choice wins. Unused while a preset is set |
 | `controls`           | `true`  | torch / zoom controls, shown only when the running camera reports the capability. Unused while a preset is set |
+| `multi_code`         | `false` | opt in to decoding and handling multiple codes from one camera frame when the active decoder supports it (`multiCode()`) |
 
 A preset is a whole camera profile. The four keys it replaces apply only when `preset` is `null`. Per-component setters (`->fps()`, `->scanRegion()`, `->qrbox()`, `->formats()`, `->preferRearCamera()`, `->cameraControls()`) override the preset in either call order. `->scanRegion()` draws the box; `->qrbox()` draws it when no region is active. `ScannerPreset::Gs1` does not parse GS1 labels — use `->gs1()` for that. An invalid `scan_region` is ignored at runtime; `qr-code:doctor` warns about it.
 
@@ -191,7 +192,7 @@ php artisan vendor:publish --tag="filament-qr-code-translations"
 
 and translate per locale.
 
-Camera errors and screen-reader announcements are translated too: the browser components receive them from PHP, so a published `ui.php` covers them. The announcement keys take placeholders: `announce_added` (`:code`, `:count`), `announce_step_added` (`:code`, `:step`), `announce_field_added` (`:code`, `:field`) and `announce_rejected` (`:reason`); `camera_device` takes `:id`.
+Camera errors and screen-reader announcements are translated too: the browser components receive them from PHP, so a published `ui.php` covers them. The announcement keys take placeholders: `announce_added` (`:code`, `:count`), `announce_batch_added` (`:added`, `:count`), `announce_step_added` (`:code`, `:step`), `announce_field_added` (`:code`, `:field`) and `announce_rejected` (`:reason`); `camera_device` takes `:id`.
 
 ### Screen-reader announcements
 

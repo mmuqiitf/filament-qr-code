@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Multi-code per frame (`->multiCode()`, config `qr-code.camera.multi_code`, default `false`): opt-in decoding of multiple barcodes/QR codes from a single camera frame on native `BarcodeDetector` and custom multi-hit `setDecoder()` adapters (`html5-qrcode` falls back to one hit per frame). `QrCollector` / `QrCollectAction` process all new frame hits with per-code cooldowns and a single batched beep and announcement (`announce_batch_added` across all 7 locales); `QrScanner` supports multi-code frames in `ScanMode::Continuous`; `QrScanSequence` batches frame hits through `handleFrameScans` and matches the current step first so out-of-order labels on one package fill multiple steps cleanly.
+
+### Changed
+
+- Native `BarcodeDetector` now selects the detection with the largest bounding-box area when `multiCode` is disabled, instead of taking whichever code the browser returns first.
+
 ## [1.4.0] - 2026-12-09
 
 ### Opt-in offline queue and idempotent replay

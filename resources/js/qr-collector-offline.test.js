@@ -588,4 +588,111 @@ describe('collector queue replay window', () => {
         expect(collector.items.map((item) => item.code)).toEqual(['NEW-1']);
         expect(collector.failedScans).toEqual([]);
     });
+
+    it('queues and replays multi-code frames without double-calling handleCollectorScan', async () => {
+        const wire = collectorWire({ hook: () => null });
+        const { collector } = mountQueuedCollector({
+            wire,
+            wireScanHandler: true,
+            multiCode: true,
+            delayBetweenScansMs: 0,
+        });
+        await settle();
+
+        // Online: wire hook runs once per item (not twice).
+        await collector.handleDetectedFrame(['ON-1', 'ON-2']);
+        expect(collector.items.map((item) => item.code)).toEqual(['ON-2', 'ON-1']);
+        expect(wire.hooks.map(([code]) => code)).toEqual(['ON-1', 'ON-2']);
+
+        // Offline: items hold in order and replay FIFO on reconnect.
+        setOnline(false);
+        await collector.handleDetectedFrame(['OFF-1', 'OFF-2']);
+        expect(collector.queuedCount).toBe(2);
+        expect(collector.items.map((item) => item.code)).toEqual(['ON-2', 'ON-1']);
+
+        setOnline(true);
+        await settle(8);
+        expect(collector.queuedCount).toBe(0);
+        expect(collector.items.map((item) => item.code)).toEqual(['OFF-2', 'OFF-1', 'ON-2', 'ON-1']);
+        expect(wire.hooks.map(([code]) => code)).toEqual(['ON-1', 'ON-2', 'OFF-1', 'OFF-2']);
+    });
+
+    it('keeps session_expired pause banner when a multi-code frame arrives and restarts once unpaused', async () => {
+        vi.useFakeTimers();
+        let rejectWith419 = true;
+        const wire = collectorWire({
+            check: ({ code }) => {
+                if (rejectWith419) throw { status: 419 };
+
+                return { passes: true, message: null, code };
+            },
+        });
+        const { collector } = mountQueuedCollector({ wire, multiCode: true });
+        await vi.advanceTimersByTimeAsync(10);
+
+        await collector.handleDetectedFrame(['EXP-1']);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(collector.queuePaused).toBe('session_expired');
+
+        // Another multi-code frame while paused keeps queuePaused='session_expired' instead of clearing & stalling.
+        await collector.handleDetectedFrame(['EXP-2', 'EXP-3']);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(collector.queuePaused).toBe('session_expired');
+        expect(collector.queuedCount).toBe(3);
+
+        // Once recovered and resumed, pending items replay.
+        rejectWith419 = false;
+        collector.resumeQueue();
+        await vi.advanceTimersByTimeAsync(50);
+
+        expect(collector.queuedCount).toBe(0);
+        expect(collector.items.map((item) => item.code)).toEqual(['EXP-3', 'EXP-2', 'EXP-1']);
+
+        // Unpaused online frame when queue already holds items still kicks replay after the loop.
+        setOnline(false);
+        await collector.handleDetectedFrame(['OFF-1']);
+        expect(collector.queuedCount).toBe(1);
+        setOnline(true);
+        await collector.handleDetectedFrame(['ON-2', 'ON-3']);
+        await vi.advanceTimersByTimeAsync(50);
+
+        expect(collector.queuedCount).toBe(0);
+        expect(collector.items.map((item) => item.code)).toEqual(['ON-3', 'ON-2', 'OFF-1', 'EXP-3', 'EXP-2', 'EXP-1']);
+    });
+
+    it('suppresses listed and pending duplicates while continuously in view in offline queue mode and avoids double queue-full rejections', async () => {
+        vi.useFakeTimers();
+        const { collector } = mountQueuedCollector({
+            multiCode: true,
+            allowDuplicates: false,
+            delayBetweenScansMs: 1000,
+            offlineQueue: { maxItems: 2, ttlMinutes: 720, lockSeconds: 120, submitGuard: 'block' },
+        });
+        await vi.advanceTimersByTimeAsync(10);
+
+        // Online: Q-1 is listed; holding Q-1 continuously in view after cooldown does not spam Duplicate.
+        await collector.handleDetectedFrame(['Q-1']);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(collector.items.map((item) => item.code)).toEqual(['Q-1']);
+        vi.advanceTimersByTime(1100);
+        await collector.handleDetectedFrame(['Q-1']);
+        expect(collector.rejectionReasons).toEqual([]);
+
+        // Offline: Q-2 & Q-3 fill the queue (maxItems=2); Q-4 exceeds capacity and is recorded once (not twice).
+        setOnline(false);
+        await collector.handleDetectedFrame(['Q-1', 'Q-2', 'Q-3', 'Q-4']);
+        expect(collector.heldScans.map((entry) => entry.code)).toEqual(['Q-2', 'Q-3']);
+        expect(collector.rejectionReasons).toEqual(['Queue full.']);
+
+        // While Q-2 stays continuously in view past cooldown, it does not emit Duplicate rejections.
+        vi.advanceTimersByTime(1100);
+        await collector.handleDetectedFrame(['Q-2', 'Q-3']);
+        expect(collector.rejectionReasons).toEqual(['Queue full.']);
+
+        // Removing Q-2 past grace and bringing it back rejects it once as Duplicate.
+        await collector.handleDetectedFrame([]);
+        vi.advanceTimersByTime(600);
+        await collector.handleDetectedFrame(['Q-2']);
+        expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.', 'Queue full.']);
+    });
 });

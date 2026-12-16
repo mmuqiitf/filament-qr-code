@@ -399,6 +399,93 @@ export async function resolveDecoderModule(formats = []) {
 }
 
 /**
+ * Sort native BarcodeDetector hits deterministically (top-to-bottom,
+ * left-to-right), filtering blank values and deduplicating within one frame.
+ */
+function sortUniqueDetections(hits) {
+    if (!Array.isArray(hits)) {
+        return [];
+    }
+
+    const valid = hits.filter((hit) => typeof hit?.rawValue === 'string' && hit.rawValue !== '');
+    const sorted = [...valid].sort((left, right) => {
+        const leftBox = left.boundingBox;
+        const rightBox = right.boundingBox;
+
+        if (!leftBox || !rightBox) {
+            return 0;
+        }
+
+        const yDiff = (leftBox.y ?? 0) - (rightBox.y ?? 0);
+        if (Math.abs(yDiff) > 4) {
+            return yDiff;
+        }
+
+        return (leftBox.x ?? 0) - (rightBox.x ?? 0);
+    });
+
+    const unique = [];
+    const seen = new Set();
+
+    for (const hit of sorted) {
+        if (seen.has(hit.rawValue)) {
+            continue;
+        }
+
+        seen.add(hit.rawValue);
+        unique.push(hit);
+    }
+
+    return unique;
+}
+
+function selectLargestDetection(hits) {
+    let best = null;
+    let maxArea = -1;
+
+    for (const hit of hits) {
+        if (typeof hit?.rawValue !== 'string' || hit.rawValue === '') {
+            continue;
+        }
+
+        const box = hit.boundingBox;
+        const area = box ? (Number(box.width) || 0) * (Number(box.height) || 0) : 0;
+
+        if (best === null || area > maxArea) {
+            best = hit;
+            maxArea = area;
+        }
+    }
+
+    return best;
+}
+
+/**
+ * Normalize a single hit or a multi-hit frame array (from native
+ * BarcodeDetector or a custom setDecoder adapter) into unique strings.
+ */
+export function extractFrameCodes(hits) {
+    const list = Array.isArray(hits) ? hits : [hits];
+    const codes = [];
+    const seen = new Set();
+
+    for (const item of list) {
+        const text = typeof item === 'string'
+            ? item
+            : (item?.decodedText ?? item?.rawValue ?? item?.text ?? '');
+
+        if (typeof text !== 'string' || text === '' || seen.has(text)) {
+            continue;
+        }
+
+        seen.add(text);
+        codes.push(text);
+    }
+
+    return codes;
+}
+
+/**
  * Native BarcodeDetector adapter exposing the html5-qrcode surface the
  * components use. Detects on the full frame (qrbox is visual only).
  */
@@ -449,8 +536,23 @@ export function createNativeDecoderModule(Detector) {
                 last = now;
                 busy = true;
                 try {
-                    const [hit] = await this.detector.detect(video);
-                    if (hit?.rawValue && this.stream && !this.paused) onSuccess(hit.rawValue, hit);
+                    const detected = await this.detector.detect(video);
+                    if (!this.stream || this.paused) return;
+
+                    if (config.multiCode) {
+                        const hits = sortUniqueDetections(detected);
+
+                        if (typeof config.onResults === 'function') {
+                            config.onResults(hits.map((hit) => ({ decodedText: hit.rawValue, result: hit })));
+                        } else if (hits.length > 0) {
+                            hits.forEach((hit) => onSuccess(hit.rawValue, hit));
+                        }
+
+                        return;
+                    }
+
+                    const primary = selectLargestDetection(Array.isArray(detected) ? detected : []);
+                    if (primary?.rawValue) onSuccess(primary.rawValue, primary);
                 } catch (error) {
                     onError(error?.message ?? String(error));
                 } finally {
@@ -480,10 +582,23 @@ export function createNativeDecoderModule(Detector) {
         async scanFile(file) {
             const bitmap = await createImageBitmap(file);
             try {
-                const [hit] = await this.detector.detect(bitmap);
+                const detected = await this.detector.detect(bitmap);
+                const hit = selectLargestDetection(Array.isArray(detected) ? detected : []);
                 if (!hit?.rawValue) throw new Error('No barcode found in the image.');
 
                 return hit.rawValue;
+            } finally {
+                bitmap.close?.();
+            }
+        }
+
+        async scanFileAll(file) {
+            const bitmap = await createImageBitmap(file);
+            try {
+                const hits = sortUniqueDetections(await this.detector.detect(bitmap));
+                if (hits.length === 0) throw new Error('No barcode found in the image.');
+
+                return hits.map((hit) => hit.rawValue);
             } finally {
                 bitmap.close?.();
             }

@@ -1,19 +1,49 @@
 import { classifyError } from './offline-queue.js';
 
-export function createScanDeduper({ now = () => Date.now() } = {}) {
+export function createScanDeduper({ now = () => Date.now(), multi: defaultMulti = false } = {}) {
     let lastCode = null;
     let lastDeliveredAt = 0;
+    const seen = new Map();
+
+    const prune = (currentTime, cooldownMs) => {
+        if (seen.size <= 64) {
+            return;
+        }
+
+        for (const [code, timestamp] of seen.entries()) {
+            if (currentTime - timestamp >= cooldownMs) {
+                seen.delete(code);
+            }
+        }
+    };
 
     return {
-        isDuplicate(code, cooldownMs) {
+        isDuplicate(code, cooldownMs, { multi = defaultMulti } = {}) {
             const currentTime = now();
 
-            if (cooldownMs > 0 && code === lastCode && currentTime - lastDeliveredAt < cooldownMs) {
+            if (!multi) {
+                if (cooldownMs > 0 && code === lastCode && currentTime - lastDeliveredAt < cooldownMs) {
+                    return true;
+                }
+
+                lastCode = code;
+                lastDeliveredAt = currentTime;
+
+                return false;
+            }
+
+            if (cooldownMs <= 0) {
+                return false;
+            }
+
+            const lastSeenAt = seen.get(code);
+
+            if (lastSeenAt !== undefined && currentTime - lastSeenAt < cooldownMs) {
                 return true;
             }
 
-            lastCode = code;
-            lastDeliveredAt = currentTime;
+            seen.set(code, currentTime);
+            prune(currentTime, cooldownMs);
 
             return false;
         },
@@ -21,6 +51,46 @@ export function createScanDeduper({ now = () => Date.now() } = {}) {
         reset() {
             lastCode = null;
             lastDeliveredAt = 0;
+            seen.clear();
+        },
+    };
+}
+
+export const DEFAULT_IN_VIEW_GRACE_MS = 500;
+
+export function createInViewTracker({ graceMs = DEFAULT_IN_VIEW_GRACE_MS, now = () => Date.now() } = {}) {
+    const tracked = new Map();
+
+    return {
+        update(codes = []) {
+            const currentTime = now();
+            const present = new Set(codes);
+            const expired = [];
+
+            for (const [code, entry] of tracked.entries()) {
+                if (entry.missingSince !== null && currentTime - entry.missingSince >= graceMs) {
+                    tracked.delete(code);
+                    expired.push(code);
+                }
+            }
+
+            const previouslyInView = new Set(tracked.keys());
+
+            for (const [code, entry] of tracked.entries()) {
+                if (!present.has(code) && entry.missingSince === null) {
+                    entry.missingSince = currentTime;
+                }
+            }
+
+            for (const code of present) {
+                tracked.set(code, { missingSince: null });
+            }
+
+            return { previouslyInView, expired };
+        },
+
+        clear() {
+            tracked.clear();
         },
     };
 }

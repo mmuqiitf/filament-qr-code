@@ -47,7 +47,11 @@ class ZxingScanner {
 
         this.controls = await this.reader.decodeFromVideoDevice(cameraId, this.video, (result) => {
             if (result && !this.paused) {
-                onSuccess(result.getText(), result);
+                if (config.multiCode && typeof config.onResults === 'function') {
+                    config.onResults([{ decodedText: result.getText(), result }]);
+                } else {
+                    onSuccess(result.getText(), result);
+                }
             }
         });
     }

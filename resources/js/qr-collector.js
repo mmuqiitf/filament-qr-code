@@ -1,6 +1,6 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { normalizeCode, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
+import { createInViewTracker, createScanDeduper, normalizeCode, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
 import { retryDelay } from './offline-queue.js';
 import { createScanQueue } from './scanner-offline-queue.js';
 import { offlineQueueUiMixin } from './queue-ui.js';
@@ -11,6 +11,7 @@ import { bindOnlineState, offlineBlockResult, rememberRejection } from './online
 import {
     emitScanFeedback,
     ensureScannerInstance,
+    extractFrameCodes,
     cameraAccessGranted,
     loadCameraDevices,
     persistCameraId,
@@ -92,6 +93,7 @@ export default function qrCollectorComponent({
     formats = [],
     cameraControls = true,
     delayBetweenScansMs = 1200,
+    multiCode = false,
     cameraStorageKey = null,
     autoStart = false,
     wireScanHandler = false,
@@ -108,6 +110,8 @@ export default function qrCollectorComponent({
     const messages = messagesFrom(messageOptions);
     const announceOptions = { announcements, customAnnouncements, componentKey };
     const initialItems = normalizeInitialItems(state, quantity);
+    const frameDeduper = createScanDeduper({ multi: true });
+    const inViewTracker = createInViewTracker();
 
     const storageKey = cameraStorageKey || storageKeyFor('collector');
 
@@ -347,9 +351,14 @@ export default function qrCollectorComponent({
             }
 
             try {
+                const scanConfig = {
+                    fps,
+                    qrbox: this.currentQrbox(),
+                    ...(multiCode ? { multiCode: true, onResults: (hits) => this.handleDetectedFrame(hits) } : {}),
+                };
                 if (!(await startCameraFeed(this, () => this.html5Qrcode.start(
                     this.selectedDeviceId,
-                    { fps, qrbox: this.currentQrbox() },
+                    scanConfig,
                     (decodedText) => {
                         this.handleDetectedCode(decodedText);
                     },
@@ -379,6 +388,7 @@ export default function qrCollectorComponent({
         },
 
         async stopCollector() {
+            inViewTracker.clear();
             await stopCameraFeed(this, 'collector');
         },
 
@@ -418,6 +428,268 @@ export default function qrCollectorComponent({
             }
 
             this.acceptCode(trimmed);
+        },
+
+        async handleDetectedFrame(hits, source = 'camera') {
+            if (this.isProcessing) {
+                return;
+            }
+
+            if (!multiCode) {
+                const [first] = extractFrameCodes(hits);
+                if (first) {
+                    return this.handleDetectedCode(first, source);
+                }
+
+                return;
+            }
+
+            const normalizedCodes = [];
+            const seenInFrame = new Set();
+
+            for (const raw of extractFrameCodes(hits)) {
+                const trimmed = normalizeCode(sanitizeScannedValue(raw), normalize);
+                if (!trimmed || seenInFrame.has(trimmed)) {
+                    continue;
+                }
+
+                seenInFrame.add(trimmed);
+                normalizedCodes.push(trimmed);
+            }
+
+            const { previouslyInView } = inViewTracker.update(normalizedCodes);
+
+            if (normalizedCodes.length === 0) {
+                return;
+            }
+
+            const blocked = offlineBlockResult(this, normalizedCodes[0], source);
+            if (blocked) {
+                this.rejectCode(normalizedCodes[0], blocked.message);
+
+                return blocked;
+            }
+
+            const pendingSet = this.offlineQueue ? new Set(this.heldScans.map((scan) => scan.code)) : null;
+            const candidates = [];
+
+            for (const trimmed of normalizedCodes) {
+                // A code held continuously in view after cooldown expires should not spam Duplicate rejections.
+                const isListedOrPending = this.scannedSet.has(trimmed) || Boolean(pendingSet?.has(trimmed));
+                if (!quantity && !allowDuplicates && isListedOrPending && previouslyInView.has(trimmed)) {
+                    continue;
+                }
+
+                if (delayBetweenScansMs > 0 && frameDeduper.isDuplicate(trimmed, delayBetweenScansMs, { multi: true })) {
+                    continue;
+                }
+
+                candidates.push(trimmed);
+            }
+
+            if (candidates.length === 0) {
+                return;
+            }
+
+            this.isProcessing = true;
+            const accepted = [];
+            const rejections = [];
+            let heldCount = 0;
+            let shouldKickQueue = false;
+            let lastHeldCode = null;
+
+            try {
+                for (const trimmed of candidates) {
+                    if (this.offlineQueue) {
+                        const queuedResult = await this.handleQueuedFrameCandidate(trimmed, source);
+                        if (queuedResult.accepted) {
+                            accepted.push(queuedResult.accepted);
+                        } else if (queuedResult.held) {
+                            heldCount++;
+                            shouldKickQueue ||= Boolean(queuedResult.shouldKick);
+                            lastHeldCode = trimmed;
+                        } else if (queuedResult.rejected) {
+                            rejections.push(queuedResult.rejected);
+                        }
+
+                        continue;
+                    }
+
+                    const outcome = await this.processFrameCandidate(trimmed);
+                    if (outcome.accepted) {
+                        accepted.push(outcome.accepted);
+                    } else if (outcome.rejected) {
+                        rejections.push(outcome.rejected);
+                    }
+                }
+            } finally {
+                this.isProcessing = false;
+            }
+
+            if (shouldKickQueue && !this.queuePaused && this.isOnline !== false) {
+                this.offlineQueue?.kick();
+            }
+
+            if (heldCount > 0 && accepted.length === 0) {
+                this.queueHeldFeedback();
+                this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: lastHeldCode }));
+            }
+
+            for (const reason of rejections) {
+                this.rejectionReasons = rememberRejection(this.rejectionReasons, reason);
+            }
+
+            if (accepted.length > 0) {
+                const last = accepted[accepted.length - 1];
+                this.lastAddedCode = last.code;
+                const total = quantity ? this.totalQuantity() : this.items.length;
+
+                this.announceScan(announceOptions, {
+                    code: last.code,
+                    accepted: true,
+                    fallback: accepted.length === 1
+                        ? formatMessage(messages.addedAnnouncement, { code: last.code, count: total })
+                        : formatMessage(messages.batchAddedAnnouncement, { added: accepted.length, count: total }),
+                });
+
+                emitScanFeedback(qrFeedback, {
+                    sound,
+                    vibrate,
+                    beepFrequency,
+                    beepDurationMs,
+                    vibrateDurationMs,
+                });
+
+                for (const { code, item, alreadyNotifiedWire } of accepted) {
+                    if (alreadyNotifiedWire) {
+                        continue;
+                    }
+
+                    this.notifyAddedChannel(code, item);
+                }
+
+                this.syncState();
+            } else if (rejections.length > 0) {
+                this.announceScan(announceOptions, {
+                    code: candidates[0],
+                    accepted: false,
+                    reason: rejections[0],
+                    fallback: formatMessage(messages.rejectedAnnouncement, { reason: rejections[0] }),
+                });
+            }
+        },
+
+        notifyAddedChannel(code, item) {
+            if (wireScanHandler && this.$wire) {
+                this.$wire.handleCollectorScan(code);
+            } else {
+                this.notifyItemAddedEvent(code, item);
+            }
+        },
+
+        async processFrameCandidate(trimmed) {
+            let stored = trimmed;
+
+            if (hasItemRules) {
+                if (!componentKey || typeof this.$wire?.callSchemaComponentMethod !== 'function') {
+                    return { rejected: messages.scanFailedMessage };
+                }
+
+                let result;
+                try {
+                    result = await this.$wire.callSchemaComponentMethod(componentKey, 'checkCollectorItem', { code: trimmed });
+                } catch {
+                    return { rejected: messages.scanFailedMessage };
+                }
+
+                if (!result || result.passes !== true) {
+                    const reason = typeof result?.message === 'string' && result.message !== ''
+                        ? result.message
+                        : messages.scanFailedMessage;
+
+                    return { rejected: reason };
+                }
+
+                stored = typeof result.code === 'string' && result.code !== '' ? result.code : trimmed;
+            }
+
+            if (!quantity && !allowDuplicates && this.scannedSet.has(stored)) {
+                return { rejected: messages.duplicateMessage };
+            }
+
+            const existingItem = quantity ? this.items.find(i => i.code === stored) : null;
+            if (maxItems !== null && !existingItem && this.items.length >= maxItems) {
+                return { rejected: this.maxItemsError() };
+            }
+
+            const item = this.addItem(stored);
+
+            return { accepted: { code: stored, item } };
+        },
+
+        async handleQueuedFrameCandidate(trimmed, source) {
+            const queue = this.offlineQueue;
+            const reason = this.listRejection(trimmed, { pendingCodes: this.heldScans.map((scan) => scan.code) });
+
+            if (reason !== null) {
+                return { rejected: reason };
+            }
+
+            const scan = { id: queue.newScanId(), code: trimmed, source, queuedAt: new Date().toISOString() };
+
+            if (this.isOnline === false || queue.size() > 0) {
+                const held = this.holdCollectorScan(scan, { kick: false, silent: true });
+                return held.queued ? { held: true, shouldKick: true } : { rejected: held.message };
+            }
+
+            const held = this.holdCollectorScan(scan, { kick: false, silent: true });
+            if (!held.queued) {
+                return { rejected: held.message };
+            }
+
+            let result;
+            this.directSend = true;
+            try {
+                result = await this.sendCollectorScan(scan);
+            } finally {
+                this.directSend = false;
+            }
+
+            if (!this.offlineQueue) {
+                return { held: true };
+            }
+
+            if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                if (scan.checked) {
+                    this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
+                }
+                this.queuePausedBy(result.failure);
+
+                return { held: true };
+            }
+
+            if (result.failure === 'transient' || result.inFlight) {
+                if (scan.checked) {
+                    this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
+                }
+                this.offlineQueue.backoff(1);
+                return { held: true };
+            }
+
+            this.offlineQueue.queue.remove(scan.id);
+            this.refreshQueueView();
+
+            if (result.passes) {
+                return {
+                    accepted: {
+                        code: result.code,
+                        item: this.addItem(result.code),
+                        alreadyNotifiedWire: wireScanHandler,
+                    },
+                };
+            }
+
+            return { rejected: result.message || messages.scanFailedMessage };
         },
 
         /** Put a code on the list (or count it again in quantity mode); returns the list entry. */
@@ -681,11 +953,13 @@ export default function qrCollectorComponent({
         },
 
         /** Held: pending, not on the list. A full queue rejects the scan. */
-        holdCollectorScan(scan, { failed = false, kick = true } = {}) {
-            const held = this.holdForQueue(scan, { failed, kick });
+        holdCollectorScan(scan, { failed = false, kick = true, silent = false } = {}) {
+            const held = this.holdForQueue(scan, { failed, kick, silent });
 
             if (!held.ok) {
-                this.rejectCode(scan.code, this.offlineQueue.fullMessage);
+                if (!silent) {
+                    this.rejectCode(scan.code, this.offlineQueue.fullMessage);
+                }
 
                 return { passes: false, code: scan.code, message: this.offlineQueue.fullMessage };
             }

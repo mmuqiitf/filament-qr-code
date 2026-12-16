@@ -41,6 +41,8 @@ trait HasCameraScanning
 
     protected bool|Closure|null $cameraControls = null;
 
+    protected bool|Closure|null $multiCode = null;
+
     protected OfflineMode|string|Closure|null $offline = null;
 
     protected bool $offlineCustomized = false;
@@ -199,6 +201,26 @@ trait HasCameraScanning
         }
 
         return ConfigValue::bool('qr-code.camera.controls', true);
+    }
+
+    /**
+     * Decode and handle multiple codes from a single camera frame (config `camera.multi_code`).
+     * Supported on native BarcodeDetector and custom multi-hit decoders; html5-qrcode falls back to one hit per frame.
+     */
+    public function multiCode(bool|Closure|null $condition = true): static
+    {
+        $this->multiCode = $condition;
+
+        return $this;
+    }
+
+    public function isMultiCode(): bool
+    {
+        if ($this->multiCode !== null) {
+            return (bool) $this->evaluate($this->multiCode);
+        }
+
+        return ConfigValue::bool('qr-code.camera.multi_code', false);
     }
 
     /**
@@ -513,6 +535,11 @@ trait HasCameraScanning
         $scanRegion = $this->getScanRegion();
         if ($scanRegion !== null) {
             $payload['scanRegion'] = $scanRegion;
+        }
+
+        if ($this->isMultiCode()) {
+            $payload['multiCode'] = true;
+            $payload = [...$payload, ...ScanMessages::forMultiCode()];
         }
 
         return $payload;

@@ -185,6 +185,9 @@ return [
         'prefer_rear_camera' => true,
         // Torch / zoom buttons, shown only when the camera supports them.
         'controls' => true,
+        // Decode multiple barcodes/QR codes from a single camera frame when the active
+        // decoder supports it (native BarcodeDetector or a custom multi-hit decoder).
+        'multi_code' => false,
     ],
 
     /*

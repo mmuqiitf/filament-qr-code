@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import qrCollectorComponent from './qr-collector.js';
+import { qrFeedback } from './audio-feedback.js';
 
 function makeCollector(overrides = {}) {
     return qrCollectorComponent({
@@ -29,6 +30,8 @@ function stubWindow() {
 }
 
 afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     delete globalThis.window;
     delete globalThis.CustomEvent;
 });
@@ -198,5 +201,146 @@ describe('collector normalizeWith presets', () => {
         expect(collector.items[0].code).toBe('SKU-1');
         expect(dispatched).toHaveLength(1);
         expect(dispatched[0].detail).toEqual({ code: 'SKU-1' });
+    });
+});
+
+describe('collector multi-code frames', () => {
+    it('adds all unique codes from one frame with one feedback beep, one state sync, and a batch announcement', async () => {
+        const dispatched = stubWindow();
+        const triggerSpy = vi.spyOn(qrFeedback, 'trigger').mockImplementation(() => {});
+        const collector = makeCollector({
+            statePath: 'data.codes',
+            multiCode: true,
+            allowDuplicates: false,
+            sound: true,
+            vibrate: false,
+            delayBetweenScansMs: 1200,
+            normalize: { trim: true, uppercase: true },
+        });
+        collector.$wire = { set: vi.fn() };
+
+        await collector.handleDetectedFrame([
+            { decodedText: ' prd-1 ' },
+            { decodedText: 'PRD-1' },
+            { decodedText: 'prd-2' },
+            { decodedText: 'prd-3' },
+        ]);
+
+        expect(collector.items.map((item) => item.code)).toEqual(['PRD-3', 'PRD-2', 'PRD-1']);
+        expect(collector.$wire.set).toHaveBeenCalledTimes(1);
+        expect(collector.$wire.set).toHaveBeenCalledWith('data.codes', ['PRD-3', 'PRD-2', 'PRD-1']);
+        expect(dispatched.map((event) => event.detail)).toEqual([
+            { code: 'PRD-1' },
+            { code: 'PRD-2' },
+            { code: 'PRD-3' },
+        ]);
+        expect(triggerSpy).toHaveBeenCalledTimes(1);
+        expect(collector.announcement).toBe('Added 3 items (3 total)');
+    });
+
+    it('uses per-code cooldown and suppresses duplicate spam while codes remain in view', async () => {
+        vi.useFakeTimers();
+        stubWindow();
+        const collector = makeCollector({
+            statePath: 'data.codes',
+            multiCode: true,
+            allowDuplicates: false,
+            delayBetweenScansMs: 1200,
+        });
+        collector.$wire = { set: vi.fn() };
+
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        expect(collector.items.map((item) => item.code)).toEqual(['PRD-2', 'PRD-1']);
+
+        // 200ms later: PRD-1 and PRD-2 are still cooling down, PRD-3 is added immediately.
+        vi.advanceTimersByTime(200);
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2', 'PRD-3']);
+        expect(collector.items.map((item) => item.code)).toEqual(['PRD-3', 'PRD-2', 'PRD-1']);
+        expect(collector.rejectionReasons).toEqual([]);
+
+        // After cooldown elapses while PRD-1/PRD-2 stay continuously in view, do not spam Duplicate rejections.
+        vi.advanceTimersByTime(1200);
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2', 'PRD-3']);
+        expect(collector.rejectionReasons).toEqual([]);
+
+        // Once PRD-1 leaves the frame and later re-enters, reject it once as duplicate.
+        await collector.handleDetectedFrame(['PRD-2']);
+        vi.advanceTimersByTime(1200);
+        await collector.handleDetectedFrame(['PRD-1']);
+        expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.']);
+    });
+
+    it('keeps suppressing duplicates across brief missed frames and clears them after empty frames exceed grace', async () => {
+        vi.useFakeTimers();
+        stubWindow();
+        const collector = makeCollector({
+            statePath: 'data.codes',
+            multiCode: true,
+            allowDuplicates: false,
+            delayBetweenScansMs: 1200,
+        });
+        collector.$wire = { set: vi.fn() };
+
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        vi.advanceTimersByTime(1100);
+        // Brief 1-frame decode miss for PRD-1 around cooldown expiry should not drop suppression.
+        await collector.handleDetectedFrame(['PRD-2']);
+        vi.advanceTimersByTime(200);
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        expect(collector.rejectionReasons).toEqual([]);
+
+        // Pulling labels out of view produces empty frames; once grace expires, rescanning rejects once.
+        await collector.handleDetectedFrame([]);
+        vi.advanceTimersByTime(600);
+        await collector.handleDetectedFrame(['PRD-1']);
+        expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.']);
+    });
+
+    it('increments each distinct code once per cooldown in quantity mode', async () => {
+        vi.useFakeTimers();
+        stubWindow();
+        const collector = makeCollector({
+            statePath: 'data.codes',
+            multiCode: true,
+            quantity: true,
+            delayBetweenScansMs: 1000,
+        });
+        collector.$wire = { set: vi.fn() };
+
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        expect(collector.totalQuantity()).toBe(2);
+
+        vi.advanceTimersByTime(400);
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        expect(collector.totalQuantity()).toBe(2);
+
+        vi.advanceTimersByTime(600);
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        expect(collector.totalQuantity()).toBe(4);
+    });
+
+    it('accepts valid codes and records rejected ones when itemRules or maxItems reject part of a frame', async () => {
+        stubWindow();
+        const collector = makeCollector({
+            statePath: 'data.codes',
+            multiCode: true,
+            hasItemRules: true,
+            componentKey: 'form.codes',
+            maxItems: 2,
+            delayBetweenScansMs: 0,
+        });
+        collector.$wire = {
+            set: vi.fn(),
+            callSchemaComponentMethod: vi.fn(async (_key, _method, { code }) => (
+                code.startsWith('BAD')
+                    ? { passes: false, message: `${code} invalid` }
+                    : { passes: true, message: null }
+            )),
+        };
+
+        await collector.handleDetectedFrame(['GOOD-1', 'BAD-2', 'GOOD-3', 'GOOD-4']);
+
+        expect(collector.items.map((item) => item.code)).toEqual(['GOOD-3', 'GOOD-1']);
+        expect(collector.rejectionReasons).toEqual(['Maximum of 2 items reached.', 'BAD-2 invalid']);
     });
 });

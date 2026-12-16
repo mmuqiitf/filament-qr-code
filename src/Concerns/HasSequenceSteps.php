@@ -378,6 +378,22 @@ trait HasSequenceSteps
     }
 
     /**
+     * Run the server checks for a multi-code camera frame; called by the sequence JS.
+     *
+     * @param  array<int, string>  $codes
+     * @return array<string, mixed>
+     *
+     * @internal Public only because the sequence JS calls it through
+     * #[ExposedLivewireMethod]; not covered by semver.
+     */
+    #[ExposedLivewireMethod]
+    public function handleFrameScans(string $step, array $codes, string $source): array
+    {
+        return $this->sequenceEngine()
+            ->handleFrameScans($step, $codes, $source, $this->getSequenceState());
+    }
+
+    /**
      * Finish a waiting or open-ended repeat step (the Done control).
      *
      * @return array<string, mixed>

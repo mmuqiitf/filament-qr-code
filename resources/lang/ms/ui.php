@@ -42,6 +42,7 @@ return [
     'camera_start_failed' => 'Kamera gagal dimulakan.',
     'camera_device' => 'Kamera :id',
     'announce_added' => ':code ditambah (:count item)',
+    'announce_batch_added' => ':added item ditambah (:count jumlah)',
     'announce_step_added' => ':code ditambah ke :step',
     'announce_field_added' => ':code ditambah ke :field',
     'announce_completed' => 'Urutan selesai.',
