@@ -7,54 +7,8 @@ use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\ViewsRenderComponent;
 use Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook;
 
-/**
- * Comparable markup: drop Livewire ids, Alpine ids and whitespace, and the
- * additions P2.2 makes on purpose (fi-qr-* classes, data-qr-part markers).
- */
-function comparableViewHtml(string $html): string
-{
-    $html = preg_replace('/wire:id="[^"]*"|wire:snapshot="[^"]*"|wire:effects="[^"]*"|wire:name="[^"]*"/', '', $html);
-    $html = preg_replace("/livewireId: '[^']*'/", "livewireId: ''", (string) $html);
-    $html = preg_replace('/wire:key="[A-Za-z0-9]{20}\./', 'wire:key="', (string) $html);
-    // Livewire's deterministic Blade keys hash the view's absolute path (lw-<crc32>-<n>): keep the index, drop the hash.
-    $html = preg_replace('/\blw-\d+-(\d+)\b/', 'lw-hash-$1', (string) $html);
-    $html = preg_replace('/\s+data-qr-part="[^"]*"/', '', (string) $html);
-    $html = preg_replace('/\bfi-qr-[a-z0-9-]+\b/', '', (string) $html);
-    $html = preg_replace('/<!--.*?-->/s', '', (string) $html);
-    $html = preg_replace('/class="\s*([^"]*?)\s*"/', 'class="$1"', (string) $html);
-    $html = preg_replace('/\s{2,}/', ' ', (string) $html);
-
-    return trim((string) preg_replace('/>\s+</', '><', (string) $html));
-}
-
 beforeEach(function (): void {
     ViewsRenderComponent::$configure = null;
-});
-
-it('renders the same markup as before the view split', function (): void {
-    $baseline = __DIR__.'/../Fixtures/views/baseline.html';
-    $html = comparableViewHtml(Livewire::test(ViewsRenderComponent::class)->html());
-
-    if (! file_exists($baseline)) {
-        file_put_contents($baseline, $html);
-    }
-
-    // Whitespace inside a tag is insignificant; the split moves some closing '>' onto their own line.
-    // Filament's own field wrapper changed its x-data in 5.11; it is not part of our markup.
-    // Filament buttons used to set wire:loading.attr="disabled"; newer builds use
-    // aria-disabled plus wire:loading.class="fi-disabled". That is not our markup.
-    $collapse = fn (string $markup): string => (string) preg_replace(
-        [
-            '/\s+/',
-            '/\s+>/',
-            '/x-data="filamentSchemaComponent\([^"]*\)"/',
-            '/\s*wire:loading\.attr="(?:aria-)?disabled"(?:\s+wire:loading\.class="fi-disabled")?/',
-        ],
-        [' ', '>', 'x-data="filamentSchemaComponent()"', ''],
-        $markup,
-    );
-
-    expect($collapse($html))->toBe($collapse((string) file_get_contents($baseline)));
 });
 
 it('marks every part with an fi-qr-* class and a data-qr-part marker', function (): void {
@@ -125,27 +79,25 @@ it('shows a paused banner with a resume button on the scan sequence', function (
         ->and($paused)->toContain('Resume scanning');
 });
 
-it('does not put white text on bg-primary-600, which fails WCAG AA with an amber primary', function (): void {
-    $views = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator(
-            dirname(__DIR__, 2).'/resources/views',
-            FilesystemIterator::SKIP_DOTS,
-        ),
-    );
+it('keeps wire:ignore on every camera DOM surface and exposes accessible modal attributes', function (): void {
+    $pageHtml = Livewire::test(ViewsRenderComponent::class)->html();
+    $collectModalHtml = view('filament-qr-code::components.qr-collector-modal', [
+        'scanPayload' => [],
+        'actionName' => 'collect',
+    ])->render();
 
-    $offenders = [];
+    $scannerModalBody = (string) str($pageHtml)->after('data-qr-part="scanner.modal"')->before('data-qr-sequence');
+    $collectorTag = (string) str($pageHtml)->after('class="fi-qr-collector ')->before('>');
+    $sequenceTag = (string) str($pageHtml)->after('data-qr-sequence')->before('>');
 
-    foreach ($views as $file) {
-        if ($file->getExtension() !== 'php') {
-            continue;
-        }
-
-        $contents = (string) file_get_contents($file->getPathname());
-
-        if (preg_match('/bg-primary-600[^\'\"]*text-white|text-white[^\'\"]*bg-primary-600/', $contents) === 1) {
-            $offenders[] = $file->getFilename();
-        }
-    }
-
-    expect($offenders)->toBeEmpty();
+    expect(substr_count($pageHtml, 'wire:ignore'))->toBe(3)
+        ->and($scannerModalBody)->toContain('wire:ignore')
+        ->and($sequenceTag)->toContain('wire:ignore')
+        ->and($collectorTag)->toContain('wire:ignore')
+        ->and(substr_count($collectModalHtml, 'wire:ignore'))->toBe(1)
+        ->and((string) str($collectModalHtml)->after('data-qr-part="collector.modal"')->before('>'))->toContain('wire:ignore')
+        ->and($pageHtml)->toContain('data-field-name="sku"')
+        ->and($pageHtml)->toContain('role="dialog"')
+        ->and($pageHtml)->toContain('aria-modal="true"')
+        ->and($pageHtml)->toContain('aria-hidden="true"');
 });

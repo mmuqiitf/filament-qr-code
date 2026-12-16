@@ -1,28 +1,19 @@
 import { mkdirSync } from 'node:fs';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { axeViolations, field, wedge } from './helpers.js';
 
 // FQC_SCREENSHOTS=/some/dir saves a picture of every state, light and dark.
 const shotsDir = process.env.FQC_SCREENSHOTS;
 
-const field = (page, name) => page.locator(`[data-field-name="${name}"]`).first();
 const part = (page, name, key) => field(page, name).locator(`[data-qr-part="${key}"]`);
 const livewireUpdate = (url) => /\/livewire[^/]*\/update/.test(url.pathname);
 
 const typeBurst = async (page, name, value) => {
     await field(page, name).locator('[data-qr-part="scanner.input"]').focus();
-    await page.keyboard.type(value, { delay: 8 });
-    await page.keyboard.press('Enter');
+    await wedge(page, value);
 };
 
-const axe = async (page) => (await new AxeBuilder({ page })
-    .include('.fi-main')
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
-    .analyze()).violations.map((violation) => ({
-    id: violation.id,
-    impact: violation.impact,
-    targets: violation.nodes.map((node) => node.target.join(' ')),
-}));
+const axe = (page) => axeViolations(page);
 
 // The queue UI fades in over 150 ms. Axe reads contrast mid-animation and
 // fails a half-transparent control. Wait until the new element is opaque.

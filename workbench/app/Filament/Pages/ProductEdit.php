@@ -17,7 +17,7 @@ class ProductEdit extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected string $view = 'workbench::product-edit';
+    protected string $view = 'workbench::barcode-smoke';
 
     protected static ?string $slug = 'product-edit';
 

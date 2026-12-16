@@ -1,17 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { installFakeCamera } from './fake-camera.js';
+import { field, wedge } from './helpers.js';
 
 const qrSvgPath = new URL('./fixtures/camera-qr.svg', import.meta.url).pathname;
 const svg = readFileSync(qrSvgPath, 'utf8');
-
-const field = (page, name) => page.locator(`[data-field-name="${name}"]`).first();
-
-// A hardware scanner types a whole code in a few milliseconds, then presses Enter.
-const wedge = async (page, code) => {
-    await page.keyboard.type(code, { delay: 8 });
-    await page.keyboard.press('Enter');
-};
 
 const trackStreams = () => {
     window.__streams = [];
@@ -47,6 +40,7 @@ test.describe('QrScanner', () => {
         await input.fill('');
         await wedge(page, 'WEDGE-0002');
 
+        await expect(input).toHaveValue('WEDGE-0002');
         await expect(page.getByTestId('state')).toContainText('"wedge":"WEDGE-0002"');
         await expect(wrapper).toHaveClass(/fi-qr-flash-success/);
     });
@@ -111,7 +105,10 @@ test.describe('QrCollector announcements', () => {
         await expect(page.getByTestId('handled')).toHaveText('["BOX-1","BOX-2"]');
     });
 
-    test('announces a camera scan', async ({ page }) => {
+    test('announces a camera scan and runs the handleCollectorScan hook without page errors', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        page.on('response', (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`));
         await page.addInitScript(installFakeCamera, { svg });
         await page.goto('/workbench/collector-smoke');
         const collector = page.locator('[x-data^="qrCollector"]');
@@ -119,6 +116,10 @@ test.describe('QrCollector announcements', () => {
         await collector.getByRole('button', { name: /start scanning/i }).click();
 
         await expect(collector.locator('[data-qr-part="announcer"]')).toHaveText('Added CAM-SMOKE-42 (1 items)', { timeout: 15_000 });
+        await expect(collector).toContainText('CAM-SMOKE-42');
+        await expect(page.getByTestId('handled')).toHaveText('["CAM-SMOKE-42"]');
+        await page.waitForLoadState('networkidle');
+        expect(errors).toEqual([]);
     });
 });
 

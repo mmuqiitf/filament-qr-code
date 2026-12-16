@@ -2,9 +2,13 @@
 
 declare(strict_types=1);
 
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
+use Mmuqiitf\FilamentQrCode\FilamentQrCodeServiceProvider;
+use Mmuqiitf\FilamentQrCode\Http\Middleware\ThrottleQrImage;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 use Mmuqiitf\FilamentQrCode\Tables\Columns\QrColumn;
 
@@ -151,3 +155,48 @@ it('answers 422 instead of redirecting for any invalid input', function (array $
     'bad ec' => [['data' => 'X', 'ec' => 'Z']],
     'long colour' => [['data' => 'X', 'background' => '#ffffffff']],
 ]);
+
+it('signs and throttles both image routes by default and filters invalid config middleware', function () {
+    $expected = ['signed', ThrottleQrImage::class];
+
+    expect(Route::getRoutes()->getByName('filamentQrCode.image')->gatherMiddleware())->toBe($expected)
+        ->and(Route::getRoutes()->getByName('filamentQrCode.barcode')->gatherMiddleware())->toBe($expected);
+
+    config()->set('qr-code.image_route.middleware', [SubstituteBindings::class, 5, '']);
+
+    $provider = new class(app()) extends FilamentQrCodeServiceProvider
+    {
+        /** @return list<string> */
+        public function extraImageRouteMiddleware(): array
+        {
+            return $this->imageRouteMiddleware();
+        }
+    };
+
+    expect($provider->extraImageRouteMiddleware())->toBe([SubstituteBindings::class]);
+});
+
+it('serves locked SVG bytes and rejects unsigned or tampered image URLs', function () {
+    $url = URL::signedRoute('filamentQrCode.image', [
+        'data' => 'GOLDEN-1.0.0', 'size' => 240, 'margin' => 1,
+        'format' => 'svg', 'foreground' => '#0f172a', 'background' => '#f8fafc', 'ec' => 'Q',
+    ]);
+
+    $response = $this->get($url);
+    $fixture = __DIR__.'/../Fixtures/golden/http/image-route-svg.svg';
+
+    if (getenv('QR_GOLDEN_UPDATE') === '1') {
+        @mkdir(dirname($fixture), 0777, true);
+        file_put_contents($fixture, $response->getContent());
+    }
+
+    $response->assertOk()
+        ->assertHeader('Content-Type', 'image/svg+xml')
+        ->assertHeader('Cache-Control', 'immutable, max-age=86400, private');
+
+    expect($response->getContent())->toBe(file_get_contents($fixture));
+
+    $unsigned = URL::signedRoute('filamentQrCode.image', ['data' => 'GOLDEN-1.0.0']);
+    $this->get(str_replace('GOLDEN', 'TAMPER', $unsigned))->assertForbidden();
+    $this->get(route('filamentQrCode.image', ['data' => 'GOLDEN-1.0.0']))->assertForbidden();
+});

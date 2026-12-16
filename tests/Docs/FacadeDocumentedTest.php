@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Mmuqiitf\FilamentQrCode\Enums\BarcodeType;
 use Mmuqiitf\FilamentQrCode\Facades\FilamentQrCode;
+use Mmuqiitf\FilamentQrCode\Services\BarcodeService;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 
 it('gives the facade an API summary', function () {
@@ -36,4 +38,17 @@ it('starts a fresh builder from make() even though the facade root is cached', f
     expect(FilamentQrCode::getFacadeRoot())->toBe(FilamentQrCode::getFacadeRoot())
         ->and(FilamentQrCode::make())->not->toBe($first)
         ->and(FilamentQrCode::make())->not->toBe(FilamentQrCode::getFacadeRoot());
+});
+
+it('gives every facade barcode call a fresh builder matching BarcodeService', function () {
+    $first = FilamentQrCode::barcode()->type(BarcodeType::Ean8);
+
+    expect(FilamentQrCode::barcode())->toBeInstanceOf(BarcodeService::class)
+        ->and(FilamentQrCode::barcode())->not->toBe($first)
+        ->and(FilamentQrCode::barcode()->getType())->toBe(BarcodeType::Code128);
+
+    $facade = FilamentQrCode::barcode()->type('ean13')->generate('5901234123457')->getRaw();
+    $direct = BarcodeService::make()->type('ean13')->generate('5901234123457')->getRaw();
+
+    expect($facade)->toBe($direct)->toStartWith('<?xml');
 });

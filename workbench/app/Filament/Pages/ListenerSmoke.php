@@ -14,7 +14,7 @@ use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
  */
 class ListenerSmoke extends Page
 {
-    protected string $view = 'workbench::listener-smoke';
+    protected string $view = 'workbench::scan-smoke';
 
     protected static ?string $slug = 'listener-smoke';
 

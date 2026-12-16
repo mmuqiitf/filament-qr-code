@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { installFakeCamera } from './fake-camera.js';
+import { axeViolations } from './helpers.js';
 
 // FQC_SCREENSHOTS=/some/dir saves a picture of every state, light and dark.
 const shotsDir = process.env.FQC_SCREENSHOTS;
@@ -21,14 +21,7 @@ const scan = async (page, selector, index, code) => {
 const scanField = (page, index, code) => scan(page, '.fi-qr-collector', index, code);
 const scanModal = (page, code) => scan(page, '[data-qr-part="collector.modal"]', 0, code);
 
-const axe = async (page, include = '.fi-main') => (await new AxeBuilder({ page })
-    .include(include)
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
-    .analyze()).violations.map((violation) => ({
-    id: violation.id,
-    impact: violation.impact,
-    targets: violation.nodes.map((node) => node.target.join(' ')),
-}));
+const axe = (page, include = '.fi-main') => axeViolations(page, include);
 
 // The queue UI fades in over 150 ms; axe reads contrast mid-animation otherwise.
 const waitForFade = async (...locators) => {

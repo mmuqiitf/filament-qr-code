@@ -13,7 +13,7 @@ use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
  */
 class OfflineSmoke extends Page
 {
-    protected string $view = 'workbench::offline-smoke';
+    protected string $view = 'workbench::scan-smoke';
 
     protected static ?string $slug = 'offline-smoke';
 

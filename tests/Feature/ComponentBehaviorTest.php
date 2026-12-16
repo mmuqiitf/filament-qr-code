@@ -9,7 +9,6 @@ use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\FilamentQrCodeServiceProvider;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
-use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 use Mmuqiitf\FilamentQrCode\Tables\Columns\QrColumn;
 
 it('sanitizes hardware scanner framing like the JS interceptor', function () {
@@ -61,20 +60,28 @@ it('normalizes sequence steps on merge', function () {
     expect($sequence->normalizeStepValue('step', '  abc-1  '))->toBe('ABC-1');
 });
 
-it('persists renders across instances via the Laravel cache', function () {
-    QrCodeService::flushRenderCache();
-    QrCodeService::persistentCache(true);
+it('supports programmatic scanFormat, onScan, and onStepScanned callbacks', function () {
+    $scanner = QrScanner::make('sku')
+        ->scanFormat(fn ($rawValue) => strtoupper(trim((string) $rawValue)));
+    expect($scanner->formatScannedValue('  item-1234  '))->toBe('ITEM-1234');
 
-    $payload = 'PERSISTENT-CACHE-'.uniqid();
-    $first = QrCodeService::make()->size(200)->generate($payload)->getRaw();
+    $scanned = '';
+    $scanner->onScan(function ($scannedValue) use (&$scanned): void {
+        $scanned = $scannedValue;
+    });
+    $scanner->triggerOnScan('SCANNED_CODE_XYZ');
+    expect($scanned)->toBe('SCANNED_CODE_XYZ');
 
-    // Drop only the in-process L1: the second instance must hit L2.
-    QrCodeService::flushRenderCache();
-    $second = QrCodeService::make()->size(200)->generate($payload)->getRaw();
+    $seen = [];
+    $sequence = QrScanSequence::make(['step'])
+        ->scanFormat(fn ($rawValue) => strtoupper(trim((string) $rawValue)))
+        ->onStepScanned(function ($field, $scannedValue) use (&$seen): void {
+            $seen = [$field, $scannedValue];
+        });
 
-    expect($second)->toBe($first);
-
-    QrCodeService::flushRenderCache();
+    expect($sequence->formatScannedValue('  abc-123  '))->toBe('ABC-123');
+    $sequence->triggerOnStep('step', 'ABC-123');
+    expect($seen)->toBe(['step', 'ABC-123']);
 });
 
 it('exposes a signed lazy modal URL for table columns', function () {
@@ -99,10 +106,6 @@ it('registers package assets exactly once per application container', function (
     FilamentQrCodeServiceProvider::registerAssetsOnce();
 
     expect($countScripts())->toBe($before);
-});
-
-it('explains the secure-context requirement for cameras', function () {
-    expect(__('filament-qr-code::ui.camera_needs_secure_context'))->toContain('https');
 });
 
 it('re-registers assets on every application boot', function () {

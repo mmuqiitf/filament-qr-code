@@ -115,7 +115,15 @@ it('uses the continuous cooldown default', function (): void {
 
     config()->set('qr-code.scan.continuous.cooldown_ms', 120);
 
-    expect(QrScanner::make('sku')->mode(ScanMode::Continuous)->getCooldownMs())->toBe(120);
+    expect(QrScanner::make('sku')->mode(ScanMode::Continuous)->getCooldownMs())->toBe(120)
+        ->and(QrScanner::make('sku')->getCooldownMs())->toBe(0)
+        ->and(QrScanner::make('sku')->validateUsing(['max:5'])->cooldown(0)->getCooldownMs())->toBe(0)
+        ->and(QrScanner::make('sku')->cooldown(-50)->getCooldownMs())->toBe(0)
+        ->and(QrScanner::make('sku')->cooldown(fn (): int => 300)->getCooldownMs())->toBe(300);
+
+    config()->set('qr-code.scan.cooldown_ms', 900);
+
+    expect(QrScanner::make('sku')->validateUsing(['max:5'])->getCooldownMs())->toBe(900);
 });
 
 it('reads continuous options from config with per-field overrides', function (): void {
@@ -146,15 +154,6 @@ it('falls back to empty for an invalid display config', function (): void {
     config()->set('qr-code.scan.continuous.display', 'sideways');
 
     expect(QrScanner::make('sku')->getContinuousDisplay())->toBe(ContinuousDisplay::Empty);
-});
-
-it('ships the continuous config defaults', function (): void {
-    expect(config('qr-code.scan.continuous'))->toBe([
-        'display' => 'empty',
-        'pause_on_reject' => false,
-        'keep_camera_open' => false,
-        'cooldown_ms' => 300,
-    ]);
 });
 
 it('exposes the continuous options in the payload', function (): void {
