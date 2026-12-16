@@ -42,6 +42,7 @@ return [
     'camera_start_failed' => 'Die Kamera konnte nicht gestartet werden.',
     'camera_device' => 'Kamera :id',
     'announce_added' => ':code hinzugefügt (:count Einträge)',
+    'announce_batch_added' => ':added Einträge hinzugefügt (:count gesamt)',
     'announce_step_added' => ':code zu :step hinzugefügt',
     'announce_field_added' => ':code zu :field hinzugefügt',
     'announce_completed' => 'Ablauf abgeschlossen.',

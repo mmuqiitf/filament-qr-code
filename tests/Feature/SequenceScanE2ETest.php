@@ -461,3 +461,27 @@ it('drops the rejected code from a full repeat step when the whole set is invali
         ->assertSet('data.receipt.serial', ['SN1', 'SN2'])
         ->assertSet('submissions', 1);
 });
+
+it('matches an out-of-order multi-code camera frame through handleFrameScans and auto-submits once', function () {
+    SequenceScanTestComponent::$configure = fn (QrScanSequence $sequence) => $sequence
+        ->multiCode()
+        ->steps([
+            ScanStep::make('po')->validateUsing(['regex:/^PO-\d+$/']),
+            ScanStep::make('sku')->validateUsing(['regex:/^SKU-\d+$/']),
+            ScanStep::make('serial')->validateUsing(['regex:/^SN-\d+$/']),
+        ])
+        ->autoSubmit();
+    $test = Livewire::test(SequenceScanTestComponent::class);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleFrameScans', [
+        'step' => 'po',
+        'codes' => ['SN-9', 'PO-1', 'SKU-4'],
+        'source' => 'camera',
+    ])
+        ->assertReturned(fn (array $result): bool => $result['passes']
+            && $result['completed']
+            && $result['submitted']
+            && count($result['accepted_steps']) === 3)
+        ->assertSet('data.receipt', ['po' => 'PO-1', 'sku' => 'SKU-4', 'serial' => 'SN-9'])
+        ->assertSet('submissions', 1);
+});

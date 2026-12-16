@@ -127,10 +127,196 @@ final class SequenceEngine
             return new SequenceScanResult(scan: $result, step: $step, nextStep: $step, values: $values);
         }
 
+        return $this->acceptSingleStep($index, $result, $values, $skipped);
+    }
+
+    /**
+     * Match a batch of codes decoded from a single camera frame across active
+     * sequence steps, checking the current step first before allowing optional
+     * skips or advancing to subsequent steps.
+     *
+     * @param  array<int, mixed>  $codes
+     * @param  array<string, mixed>  $currentState
+     * @return array<string, mixed>
+     */
+    public function handleFrameScans(string $step, array $codes, string|ScanInput $source, array $currentState): array
+    {
+        $candidates = array_values(array_filter(
+            array_map(static fn (mixed $code): string => is_scalar($code) ? (string) $code : '', $codes),
+            static fn (string $code): bool => $code !== '',
+        ));
+
+        if ($candidates === []) {
+            return [...$this->handleScan($step, '', $source, $currentState)->toClient(), 'accepted_steps' => []];
+        }
+
+        if (count($candidates) === 1) {
+            $single = $this->handleScan($step, $candidates[0], $source, $currentState);
+            $acceptedSteps = $single->scan->passes && $single->step !== null
+                ? [['step' => $single->step, 'code' => $single->scan->code, 'skipped' => $single->skipped]]
+                : [];
+
+            return [...$single->toClient(), 'accepted_steps' => $acceptedSteps];
+        }
+
+        $input = $source instanceof ScanInput ? $source : ScanInput::fromClient($source);
+        $values = $this->withoutInactiveSteps($currentState);
+        $remaining = $candidates;
+        $currentStepKey = $step;
+        $acceptedSteps = [];
+        $lastResult = null;
+
+        while ($remaining !== [] && $currentStepKey !== null) {
+            $index = $this->findStepIndex($currentStepKey);
+
+            if ($index === null || ! $this->evaluator->isStepActive($this->steps[$index], $values)) {
+                break;
+            }
+
+            $matched = $this->matchDirectStepCandidate($index, $remaining, $input, $values);
+
+            if ($matched === null && $input !== ScanInput::Manual && $this->steps[$index]->isOptional()) {
+                $matched = $this->matchOptionalFrameCandidate($index, $remaining, $input, $values);
+            }
+
+            if ($matched === null) {
+                break;
+            }
+
+            unset($remaining[$matched['pos']]);
+            $remaining = array_values($remaining);
+
+            /** @var SequenceScanResult $stepResult */
+            $stepResult = $matched['sequenceResult'];
+            $lastResult = $stepResult;
+
+            if (! $stepResult->scan->passes) {
+                break;
+            }
+
+            if ($stepResult->step !== null && ! $stepResult->finished) {
+                $acceptedSteps[] = [
+                    'step' => $stepResult->step,
+                    'code' => $stepResult->scan->code,
+                    'skipped' => $stepResult->skipped,
+                ];
+            }
+
+            $values = $stepResult->values;
+            $currentStepKey = $stepResult->nextStep;
+
+            if ($stepResult->completed) {
+                break;
+            }
+        }
+
+        if (! $lastResult instanceof SequenceScanResult) {
+            return [
+                ...$this->handleScan($step, $candidates[0], $source, $currentState)->toClient(),
+                'accepted_steps' => [],
+            ];
+        }
+
+        return [
+            ...$lastResult->toClient(),
+            'accepted_steps' => $acceptedSteps,
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $remaining
+     * @param  array<string, mixed>  $values
+     * @return array{pos: int, sequenceResult: SequenceScanResult}|null
+     */
+    private function matchDirectStepCandidate(int $index, array $remaining, ScanInput $input, array $values): ?array
+    {
+        $stepObj = $this->steps[$index];
+        $key = $stepObj->getKey();
+        $defaultGs1 = $this->resolveDefaultGs1();
+
+        foreach ($remaining as $pos => $rawCode) {
+            $normalized = $this->evaluator->normalizeStepCode($stepObj, $rawCode, $values, $this->normalizeComponentCode);
+
+            if ($stepObj->isRepeating()) {
+                $finishCode = $this->evaluator->getFinishCode($stepObj, $this->defaultFinishCode);
+                if ($normalized !== '' && $normalized === $finishCode) {
+                    $finished = $this->finishRepeatStep($index, $normalized, $input, $values);
+                    if ($finished->scan->passes) {
+                        return ['pos' => $pos, 'sequenceResult' => $finished];
+                    }
+
+                    continue;
+                }
+
+                $check = $this->evaluator->checkRepeatScan(
+                    $stepObj,
+                    $normalized,
+                    $input,
+                    $values,
+                    $this->repeatOverride($key),
+                    $defaultGs1,
+                    $this->component,
+                );
+
+                if ($check->passes) {
+                    return ['pos' => $pos, 'sequenceResult' => $this->acceptRepeatScan($index, $check, $values)];
+                }
+
+                continue;
+            }
+
+            $check = $this->evaluator->checkStep($stepObj, $normalized, $input, $values, $defaultGs1, $this->component);
+
+            if ($check->passes) {
+                return ['pos' => $pos, 'sequenceResult' => $this->acceptSingleStep($index, $check, $values)];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<int, string>  $remaining
+     * @param  array<string, mixed>  $values
+     * @return array{pos: int, sequenceResult: SequenceScanResult}|null
+     */
+    private function matchOptionalFrameCandidate(int $index, array $remaining, ScanInput $input, array $values): ?array
+    {
+        $stepObj = $this->steps[$index];
+
+        foreach ($remaining as $pos => $rawCode) {
+            $normalized = $this->evaluator->normalizeStepCode($stepObj, $rawCode, $values, $this->normalizeComponentCode);
+            $landed = $this->landPastOptionalSteps($index, $normalized, $input, $values);
+
+            if ($landed === null) {
+                continue;
+            }
+
+            foreach ($landed['skipped'] as $skippedKey) {
+                unset($values[$skippedKey]);
+            }
+
+            $sequenceResult = $this->steps[$landed['index']]->isRepeating()
+                ? $this->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped'])
+                : $this->acceptSingleStep($landed['index'], $landed['result'], $values, $landed['skipped']);
+
+            return ['pos' => $pos, 'sequenceResult' => $sequenceResult];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @param  list<string>  $skipped
+     */
+    private function acceptSingleStep(int $index, ScanResult $result, array $values, array $skipped = []): SequenceScanResult
+    {
         foreach ($skipped as $skippedKey) {
             unset($values[$skippedKey]);
         }
 
+        $step = $this->steps[$index]->getKey();
         $values[$step] = $result->code;
         $this->writeValues($values);
         $this->fillGs1ForStep($this->steps[$index], $result->code);

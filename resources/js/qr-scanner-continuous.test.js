@@ -230,4 +230,48 @@ describe('QrScanner continuous mode', () => {
 
         expect(scanner.holdScan('A-1', 'hardware')).toBe(false);
     });
+
+    it('continuous multiCode handles every unique non-cooldown hit in a frame and stops on pauseOnReject', async () => {
+        const { scanner, wire } = mountContinuous({
+            multiCode: true,
+            keepCameraOpen: true,
+            cooldownMs: 300,
+        });
+        const calls = [];
+        scanner.isModalOpen = true;
+        scanner.html5Qrcode = { pause: () => calls.push('pause'), resume: () => calls.push('resume') };
+
+        await scanner.onCameraDecodeFrame([
+            { decodedText: 'A-1' },
+            { decodedText: 'A-2' },
+            { decodedText: 'A-1' },
+        ]);
+
+        expect(wire.methodCalls.map(([, , { code }]) => code)).toEqual(['A-1', 'A-2']);
+        expect(calls).toEqual(['pause', 'resume']);
+
+        // Second frame immediately after: A-1 and A-2 are on per-code cooldown, A-3 passes.
+        await scanner.onCameraDecodeFrame(['A-1', 'A-2', 'A-3']);
+        expect(wire.methodCalls.map(([, , { code }]) => code)).toEqual(['A-1', 'A-2', 'A-3']);
+
+        // Single mode still processes only one primary hit even when multiCode is true.
+        const single = mountContinuous({ mode: 'single', multiCode: true });
+        single.scanner.isModalOpen = true;
+        single.scanner.html5Qrcode = { pause: () => {}, resume: () => {}, stop: () => Promise.resolve() };
+        await single.scanner.onCameraDecodeFrame(['S-1', 'S-2']);
+        expect(single.wire.methodCalls.map(([, , { code }]) => code)).toEqual(['S-1']);
+
+        // pauseOnReject stops mid-frame after the first rejected code.
+        const paused = mountContinuous({
+            multiCode: true,
+            pauseOnReject: true,
+            keepCameraOpen: true,
+            respond: (key, method, { code }) => Promise.resolve(code === 'BAD' ? rejected(code, 'Bad') : accepted(code)),
+        });
+        paused.scanner.isModalOpen = true;
+        paused.scanner.html5Qrcode = { pause: () => {}, resume: () => {} };
+        await paused.scanner.onCameraDecodeFrame(['GOOD-1', 'BAD', 'GOOD-2']);
+        expect(paused.wire.methodCalls.map(([, , { code }]) => code)).toEqual(['GOOD-1', 'BAD']);
+        expect(paused.scanner.isPaused).toBe(true);
+    });
 });

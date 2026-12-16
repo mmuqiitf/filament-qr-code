@@ -29,7 +29,7 @@ QrCollector::make('scanned_items')
     ->preferRearCamera();
 ```
 
-`QrCollector` and `QrCollectAction` also share `->preset(ScannerPreset::Warehouse)` and `->scanRegion(0.85, 0.35)` with `QrScanner` and `QrScanSequence`.
+`QrCollector` and `QrCollectAction` also share `->preset(ScannerPreset::Warehouse)`, `->scanRegion(0.85, 0.35)`, and `->multiCode()` with `QrScanner` and `QrScanSequence`. With `->multiCode()`, every new code visible in the same camera frame is collected in one batch (with per-code `delayBetweenScans` cooldowns so stationary codes do not spam duplicate rejections, plus one feedback beep and batch announcement per frame).
 
 ### As a Table / Repeater Action
 

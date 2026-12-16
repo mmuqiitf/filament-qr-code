@@ -588,4 +588,32 @@ describe('collector queue replay window', () => {
         expect(collector.items.map((item) => item.code)).toEqual(['NEW-1']);
         expect(collector.failedScans).toEqual([]);
     });
+
+    it('queues and replays multi-code frames without double-calling handleCollectorScan', async () => {
+        const wire = collectorWire({ hook: () => null });
+        const { collector } = mountQueuedCollector({
+            wire,
+            wireScanHandler: true,
+            multiCode: true,
+            delayBetweenScansMs: 0,
+        });
+        await settle();
+
+        // Online: wire hook runs once per item (not twice).
+        await collector.handleDetectedFrame(['ON-1', 'ON-2']);
+        expect(collector.items.map((item) => item.code)).toEqual(['ON-2', 'ON-1']);
+        expect(wire.hooks.map(([code]) => code)).toEqual(['ON-1', 'ON-2']);
+
+        // Offline: items hold in order and replay FIFO on reconnect.
+        setOnline(false);
+        await collector.handleDetectedFrame(['OFF-1', 'OFF-2']);
+        expect(collector.queuedCount).toBe(2);
+        expect(collector.items.map((item) => item.code)).toEqual(['ON-2', 'ON-1']);
+
+        setOnline(true);
+        await settle(8);
+        expect(collector.queuedCount).toBe(0);
+        expect(collector.items.map((item) => item.code)).toEqual(['OFF-2', 'OFF-1', 'ON-2', 'ON-1']);
+        expect(wire.hooks.map(([code]) => code)).toEqual(['ON-1', 'ON-2', 'OFF-1', 'OFF-2']);
+    });
 });

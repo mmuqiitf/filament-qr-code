@@ -44,6 +44,21 @@ describe('createScanDeduper', () => {
         expect(deduper.isDuplicate('SKU-1', 0)).toBe(false);
         expect(deduper.isDuplicate('SKU-1', 0)).toBe(false);
     });
+
+    it('tracks distinct codes independently when multi is enabled (multi-code frames)', () => {
+        const { state, now } = clock();
+        const deduper = createScanDeduper({ now, multi: true });
+
+        expect(deduper.isDuplicate('SKU-1', 500)).toBe(false);
+        expect(deduper.isDuplicate('SKU-2', 500)).toBe(false);
+
+        state.now = 200;
+        expect(deduper.isDuplicate('SKU-1', 500)).toBe(true);
+        expect(deduper.isDuplicate('SKU-2', 500)).toBe(true);
+
+        state.now = 500;
+        expect(deduper.isDuplicate('SKU-1', 500)).toBe(false);
+    });
 });
 
 describe('normalizeScanResult', () => {

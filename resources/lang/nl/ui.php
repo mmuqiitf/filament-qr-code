@@ -42,6 +42,7 @@ return [
     'camera_start_failed' => 'De camera kon niet worden gestart.',
     'camera_device' => 'Camera :id',
     'announce_added' => ':code toegevoegd (:count items)',
+    'announce_batch_added' => ':added items toegevoegd (:count totaal)',
     'announce_step_added' => ':code toegevoegd aan :step',
     'announce_field_added' => ':code toegevoegd aan :field',
     'announce_completed' => 'Reeks voltooid.',

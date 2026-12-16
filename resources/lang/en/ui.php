@@ -42,6 +42,7 @@ return [
     'camera_start_failed' => 'Failed to start the camera.',
     'camera_device' => 'Camera :id',
     'announce_added' => 'Added :code (:count items)',
+    'announce_batch_added' => 'Added :added items (:count total)',
     'announce_step_added' => 'Added :code to :step',
     'announce_field_added' => 'Added :code to :field',
     'announce_completed' => 'Sequence complete.',

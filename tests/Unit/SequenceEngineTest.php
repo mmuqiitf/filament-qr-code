@@ -344,4 +344,57 @@ final class SequenceEngineTest extends TestCase
         $this->assertFalse($badRemove->scan->passes);
         $this->assertNull($badRemove->step);
     }
+
+    public function test_frame_scans_match_out_of_order_codes_respect_optional_and_fill_repeats(): void
+    {
+        $accepted = [];
+        $rejected = [];
+        $completed = null;
+
+        $engine = new SequenceEngine(
+            steps: [
+                ScanStep::make('opt')->optional()->validateUsing(fn (string $code): bool => str_starts_with($code, 'OPT-')),
+                ScanStep::make('po')->validateUsing(fn (string $code): bool|string => str_starts_with($code, 'PO-') ?: 'Invalid PO'),
+                ScanStep::make('serials')->repeat(2)->validateUsing(fn (string $code): bool|string => str_starts_with($code, 'SN-') ?: 'Invalid SN'),
+            ],
+            onStepAccepted: function (ScanResult $result, string $step) use (&$accepted): void {
+                $accepted[] = [$step, $result->code];
+            },
+            onStepRejected: function (ScanResult $result, string $step) use (&$rejected): void {
+                $rejected[] = [$step, $result->code];
+            },
+            onSequenceCompleted: function (array $values) use (&$completed): ?bool {
+                $completed = $values;
+
+                return null;
+            },
+        );
+
+        // Out-of-order codes in one frame: OPT-1 is matched before PO-1 even when PO-1 arrives first,
+        // and SN-1 + SN-2 fill the repeat(2) step while SN-3 stays unused.
+        $frame = $engine->handleFrameScans('opt', ['PO-1', 'SN-1', 'OPT-1', 'SN-2', 'SN-3'], ScanInput::Camera, []);
+        $this->assertTrue($frame['passes']);
+        $this->assertTrue($frame['completed']);
+        $this->assertSame([
+            ['step' => 'opt', 'code' => 'OPT-1', 'skipped' => []],
+            ['step' => 'po', 'code' => 'PO-1', 'skipped' => []],
+            ['step' => 'serials', 'code' => 'SN-1', 'skipped' => []],
+            ['step' => 'serials', 'code' => 'SN-2', 'skipped' => []],
+        ], $frame['accepted_steps']);
+        $this->assertSame(['opt' => 'OPT-1', 'po' => 'PO-1', 'serials' => ['SN-1', 'SN-2']], $completed);
+        $this->assertSame([], $rejected);
+        $this->assertCount(4, $accepted);
+
+        // Optional step skips when no candidate in the frame matches it directly.
+        $skipped = $engine->handleFrameScans('opt', ['PO-2'], ScanInput::Camera, []);
+        $this->assertTrue($skipped['passes']);
+        $this->assertSame([['step' => 'po', 'code' => 'PO-2', 'skipped' => ['opt']]], $skipped['accepted_steps']);
+        $this->assertSame('serials', $skipped['next_step']);
+
+        // When zero candidates match, rejects once on the current step.
+        $noneMatched = $engine->handleFrameScans('po', ['BAD-1', 'BAD-2'], ScanInput::Camera, []);
+        $this->assertFalse($noneMatched['passes']);
+        $this->assertSame('Invalid PO', $noneMatched['message']);
+        $this->assertSame([['po', 'BAD-1']], $rejected);
+    }
 }

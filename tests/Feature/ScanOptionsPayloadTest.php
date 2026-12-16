@@ -273,3 +273,20 @@ it('rejects invalid scanRegion bounds', function (mixed $width, mixed $height) {
     'float ratio over 1' => [1.25, 0.5],
     'single axis null' => [0.8, null],
 ]);
+
+it('omits multiCode by default and emits it when configured on a surface or in config', function () {
+    expect(array_key_exists('multiCode', QrScanner::make('sku')->getScanPayload()))->toBeFalse()
+        ->and(array_key_exists('multiCode', QrCollector::make('codes')->getScanPayload()))->toBeFalse()
+        ->and(array_key_exists('multiCode', QrScanSequence::make(['po'])->getScanPayload()))->toBeFalse()
+        ->and(array_key_exists('multiCode', QrCollectAction::make()->getScanPayload()))->toBeFalse();
+
+    expect(QrCollector::make('codes')->multiCode()->getScanPayload()['multiCode'])->toBeTrue()
+        ->and(QrScanSequence::make(['po'])->multiCode()->getScanPayload()['multiCode'])->toBeTrue()
+        ->and(QrCollectAction::make()->multiCode()->getScanPayload()['multiCode'])->toBeTrue()
+        ->and(QrScanner::make('sku')->multiCode(fn () => true)->getScanPayload()['multiCode'])->toBeTrue();
+
+    config()->set('qr-code.camera.multi_code', true);
+
+    expect(QrCollector::make('codes')->getScanPayload()['multiCode'])->toBeTrue()
+        ->and(array_key_exists('multiCode', QrCollector::make('codes')->multiCode(false)->getScanPayload()))->toBeFalse();
+});

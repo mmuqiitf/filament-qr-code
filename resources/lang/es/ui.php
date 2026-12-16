@@ -42,6 +42,7 @@ return [
     'camera_start_failed' => 'No se pudo iniciar la cámara.',
     'camera_device' => 'Cámara :id',
     'announce_added' => 'Se añadió :code (:count artículos)',
+    'announce_batch_added' => 'Se añadieron :added artículos (:count en total)',
     'announce_step_added' => 'Se añadió :code a :step',
     'announce_field_added' => 'Se añadió :code a :field',
     'announce_completed' => 'Secuencia completa.',

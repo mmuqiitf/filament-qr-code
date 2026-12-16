@@ -72,6 +72,10 @@ final class ScanMessages
         'csvRejectedRow' => 'filament-qr-code::ui.csv_rejected_row',
     ];
 
+    private const MultiCode = [
+        'batchAddedAnnouncement' => 'filament-qr-code::ui.announce_batch_added',
+    ];
+
     /** @return array<string, string> */
     public static function forCamera(): array
     {
@@ -107,6 +111,12 @@ final class ScanMessages
         return self::translate(self::Collector);
     }
 
+    /** @return array<string, string> */
+    public static function forMultiCode(): array
+    {
+        return self::translate(self::MultiCode);
+    }
+
     /**
      * Option name => ui key (without the namespace) of every message.
      *
@@ -116,7 +126,7 @@ final class ScanMessages
     {
         return array_map(
             fn (string $key): string => substr($key, strlen('filament-qr-code::ui.')),
-            [...self::Camera, ...self::Announcements, ...self::ScannerAnnouncements, ...self::Checks, ...self::Queue, ...self::Collector],
+            [...self::Camera, ...self::Announcements, ...self::ScannerAnnouncements, ...self::Checks, ...self::Queue, ...self::Collector, ...self::MultiCode],
         );
     }
 

@@ -137,6 +137,68 @@ describe('native decoder module', () => {
 
         await expect(instance.scanFile(new Blob(['x']), false)).rejects.toThrow();
     });
+
+    it('emits all sorted unique hits via onResults when multiCode is enabled, and picks largest hit otherwise', async () => {
+        const hits = [
+            { rawValue: 'BOTTOM', boundingBox: { x: 10, y: 200, width: 40, height: 40 } },
+            { rawValue: 'TOP-RIGHT', boundingBox: { x: 180, y: 20, width: 80, height: 80 } },
+            { rawValue: 'TOP-LEFT', boundingBox: { x: 20, y: 20, width: 30, height: 30 } },
+            { rawValue: 'TOP-LEFT', boundingBox: { x: 25, y: 25, width: 30, height: 30 } },
+            { rawValue: '', boundingBox: { x: 0, y: 0, width: 10, height: 10 } },
+        ];
+        const { FakeBarcodeDetector } = fakeDetector(['qr_code'], hits);
+        const module = createNativeDecoderModule(FakeBarcodeDetector);
+
+        // Minimal DOM/media/RAF stubs for NativeScanner.start()
+        const appended = [];
+        vi.stubGlobal('document', {
+            getElementById: () => ({ appendChild: (el) => appended.push(el) }),
+            createElement: () => ({
+                setAttribute: vi.fn(),
+                style: {},
+                play: vi.fn(async () => {}),
+                remove: vi.fn(),
+                readyState: 4,
+            }),
+        });
+        vi.stubGlobal('navigator', {
+            mediaDevices: {
+                getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })),
+            },
+        });
+        let rafCallback = null;
+        vi.stubGlobal('requestAnimationFrame', (fn) => {
+            rafCallback = fn;
+            return 1;
+        });
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        // Single-code mode picks the largest area hit (TOP-RIGHT).
+        const singleScanner = new module.Html5Qrcode('reader', {});
+        const singleSuccess = vi.fn();
+        await singleScanner.start('cam-1', { fps: 10 }, singleSuccess, vi.fn());
+        await rafCallback(100);
+        expect(singleSuccess).toHaveBeenCalledTimes(1);
+        expect(singleSuccess.mock.calls[0][0]).toBe('TOP-RIGHT');
+        await singleScanner.stop();
+
+        // Multi-code mode emits sorted unique hits via config.onResults.
+        const multiScanner = new module.Html5Qrcode('reader', {});
+        const onResults = vi.fn();
+        await multiScanner.start('cam-1', { fps: 10, multiCode: true, onResults }, vi.fn(), vi.fn());
+        await rafCallback(200);
+        expect(onResults).toHaveBeenCalledTimes(1);
+        expect(onResults.mock.calls[0][0].map((item) => item.decodedText)).toEqual([
+            'TOP-LEFT',
+            'TOP-RIGHT',
+            'BOTTOM',
+        ]);
+        await multiScanner.stop();
+
+        // scanFileAll returns all unique sorted values.
+        vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
+        expect(await multiScanner.scanFileAll(new Blob(['x']))).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
+    });
 });
 
 describe('camera capabilities', () => {

@@ -192,7 +192,7 @@ export function offlineQueueUiMixin() {
         },
 
         /** Hold a scan: pending, not applied. Returns what the queue answered. */
-        holdForQueue(scan, { failed = false, kick = true } = {}) {
+        holdForQueue(scan, { failed = false, kick = true, silent = false } = {}) {
             const added = this.offlineQueue.add(scan);
 
             if (!added.ok) return added;
@@ -214,8 +214,10 @@ export function offlineQueueUiMixin() {
                 detail: { value: scan.code, field, source: scan.source, scanId: added.entry.id, queued: this.queuedCount, mode: this.options?.mode },
             }));
 
-            this.queueHeldFeedback();
-            this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: scan.code }));
+            if (!silent) {
+                this.queueHeldFeedback();
+                this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: scan.code }));
+            }
 
             // A scan that just failed waits out the first backoff; others go now if they can.
             // kick: false keeps the entry pending without a second sender (the live path sends it itself).

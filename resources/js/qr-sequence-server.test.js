@@ -230,4 +230,95 @@ describe('sequence server path', () => {
         sequence.goToStep('po');
         expect(sequence.isStepCurrent(0)).toBe(true);
     });
+
+    it('processes multiCode frames through handleFrameScans with one feedback, step events, and completion', async () => {
+        const events = captureEvents('qr-sequence-step', 'qr-sequence-completed');
+        const { wire, sequence } = mountSequence((key, method, args) => ({
+            ...result({
+                code: 'SN-1',
+                step: 'serial',
+                completed: true,
+                next_step: null,
+                values: { po: 'PO-1', sku: 'SKU-1', serial: 'SN-1' },
+            }),
+            accepted_steps: [
+                { step: 'po', code: 'PO-1', skipped: [] },
+                { step: 'sku', code: 'SKU-1', skipped: [] },
+                { step: 'serial', code: 'SN-1', skipped: [] },
+            ],
+        }), { multiCode: true });
+
+        await sequence.processFrame(['SKU-1', 'PO-1', 'SN-1'], 'camera');
+
+        expect(wire.methodCalls).toEqual([[
+            'form.receipt',
+            'handleFrameScans',
+            { step: 'po', codes: ['SKU-1', 'PO-1', 'SN-1'], source: 'camera' },
+        ]]);
+        expect(sequence.results).toEqual({ po: 'PO-1', sku: 'SKU-1', serial: 'SN-1' });
+        expect(sequence.isCompleted).toBe(true);
+        expect(events).toEqual([
+            ['qr-sequence-step', { field: 'po', value: 'PO-1', index: 0, skipped: [], source: 'camera' }],
+            ['qr-sequence-step', { field: 'sku', value: 'SKU-1', index: 1, skipped: [], source: 'camera' }],
+            ['qr-sequence-step', { field: 'serial', value: 'SN-1', index: 2, skipped: [], source: 'camera' }],
+            ['qr-sequence-completed', { results: { po: 'PO-1', sku: 'SKU-1', serial: 'SN-1' }, submitted: null }],
+        ]);
+    });
+
+    it('filters already-captured codes on subsequent multiCode frames and fills client-only sequences', async () => {
+        const { wire, sequence } = mountSequence((key, method, args) => result({
+            code: args.code,
+            step: args.step,
+            next_step: 'serial',
+            values: { po: 'PO-1', sku: args.code },
+        }), { multiCode: true });
+        sequence.results = { po: 'PO-1' };
+        sequence.setCurrentField(1);
+
+        // PO-1 is already filled, so only SKU-1 is sent as a single-item check.
+        await sequence.processFrame(['PO-1', 'SKU-1'], 'camera');
+        expect(wire.methodCalls).toEqual([
+            ['form.receipt', 'handleStepScan', { step: 'sku', code: 'SKU-1', source: 'camera' }],
+        ]);
+
+        // Client-only sequence fills remaining active steps in one frame.
+        const clientEvents = captureEvents('qr-sequence-step', 'qr-sequence-completed');
+        const { sequence: client } = mountSequence(() => null, { serverCheck: false, multiCode: true });
+        await client.processFrame(['PO-9', 'SKU-9', 'SN-9'], 'camera');
+
+        expect(client.results).toEqual({ po: 'PO-9', sku: 'SKU-9', serial: 'SN-9' });
+        expect(client.isCompleted).toBe(true);
+        expect(clientEvents.filter(([name]) => name === 'qr-sequence-step')).toHaveLength(3);
+        expect(clientEvents.filter(([name]) => name === 'qr-sequence-completed')).toHaveLength(1);
+    });
+
+    it('throttles repeated rejected multiCode frames for the same step without blocking valid codes', async () => {
+        const { wire, sequence } = mountSequence((key, method, args) => {
+            const codes = args.codes ?? [args.code];
+            if (codes.includes('PO-1')) {
+                return {
+                    ...result({ code: 'PO-1', step: 'po', next_step: 'sku', values: { po: 'PO-1' } }),
+                    accepted_steps: [{ step: 'po', code: 'PO-1', skipped: [] }],
+                };
+            }
+
+            return {
+                ...result({ passes: false, code: codes[0], step: 'po', next_step: 'po', message: 'Bad PO' }),
+                accepted_steps: [],
+            };
+        }, { multiCode: true });
+
+        await sequence.processFrame(['BAD-1', 'BAD-2'], 'camera');
+        expect(wire.methodCalls).toHaveLength(1);
+        expect(sequence.stepError).toBe('Bad PO');
+
+        // Same rejected codes held steady are cooled down; adding PO-1 passes immediately.
+        await sequence.processFrame(['BAD-1', 'BAD-2'], 'camera');
+        expect(wire.methodCalls).toHaveLength(1);
+
+        await sequence.processFrame(['BAD-1', 'PO-1'], 'camera');
+        expect(wire.methodCalls).toHaveLength(2);
+        expect(sequence.results).toEqual({ po: 'PO-1' });
+        expect(sequence.getCurrentField().key).toBe('sku');
+    });
 });
