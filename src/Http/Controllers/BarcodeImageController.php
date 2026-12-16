@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Exceptions\InvalidBarcodeException;
 use Mmuqiitf\FilamentQrCode\Support\BarcodeRenderSpec;
+use Mmuqiitf\FilamentQrCode\Support\ImageRouteSupport;
 
 class BarcodeImageController
 {
@@ -36,19 +37,8 @@ class BarcodeImageController
         /** @var array<string, mixed> $validated */
         $validated = $validator->validated();
 
-        if ((bool) config('qr-code.image_route.strict_colors', false)) {
-            foreach (['foreground', 'background'] as $key) {
-                $color = $validated[$key] ?? null;
-                if (is_string($color) && ! preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
-                    abort(422, "The {$key} colour must be #rrggbb.");
-                }
-            }
-        }
-
-        $data = $validated['data'] ?? null;
-        if (! is_string($data)) {
-            abort(422, 'The data field is required.');
-        }
+        ImageRouteSupport::assertStrictColors($validated);
+        $data = ImageRouteSupport::requireData($validated);
 
         try {
             $service = BarcodeRenderSpec::fromSignedParams($validated)->toService()->generate($data);
@@ -58,21 +48,6 @@ class BarcodeImageController
             abort(422, $e->getMessage());
         }
 
-        return new Response(
-            $service->getRaw(),
-            200,
-            [
-                'Content-Type' => $service->getFormat()->getMimeType(),
-                'Cache-Control' => 'private, max-age='.self::maxAge().', immutable',
-                'X-Content-Type-Options' => 'nosniff',
-            ]
-        );
-    }
-
-    private static function maxAge(): int
-    {
-        $ttl = config('qr-code.image_route.ttl');
-
-        return is_numeric($ttl) && (int) $ttl > 0 ? min(86400, (int) $ttl * 60) : 86400;
+        return ImageRouteSupport::response($service->getRaw(), $service->getFormat()->getMimeType());
     }
 }

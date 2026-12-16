@@ -17,7 +17,6 @@ import {
     cameraControlsMixin,
     refreshCameraControls,
     resolveQrboxFor,
-    scannerFormatsConfigFor,
     stopCameraFeed,
     startCameraFeed,
     watchPageVisibility,
@@ -465,10 +464,6 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             });
         },
 
-        scannerFormatsConfig() {
-            return scannerFormatsConfigFor(this.options.formats);
-        },
-
         currentQrbox() {
             return resolveQrboxFor(this.elementId, this.options.qrbox, this.options.formats, this.options.scanRegion);
         },
@@ -609,15 +604,21 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                     .finally(() => this.replayQueuedScan());
             }
 
-            this.results[currentField.key] = trimmed;
+            const { step, code } = this.applyClientStep(currentField, trimmed, source);
             this.emitFeedback();
+            this.announceAccepted(step, code, this.isCompleted);
+            this.finishClientSequence();
+        },
+
+        applyClientStep(currentField, code, source) {
+            const { componentStatePath } = this.options;
+            this.results[currentField.key] = code;
 
             // Sync with Livewire form state (bound by statePrefix, default `data.*`)
             // plus the component's own state path when configured, so the
             // sequence participates in getState()/dehydrate().
             if (this.$wire) {
-                this.$wire.set(this.statePathFor(currentField.key), trimmed);
-
+                this.$wire.set(this.statePathFor(currentField.key), code);
                 if (componentStatePath) {
                     this.$wire.set(componentStatePath, { ...this.results });
                 }
@@ -626,27 +627,35 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             window.dispatchEvent(new CustomEvent('qr-sequence-step', {
                 detail: {
                     field: currentField.key,
-                    value: trimmed,
+                    value: code,
                     index: this.currentFieldIndex,
                     source,
                 },
             }));
 
-            // Auto-advance to the next active field, or stop the feed when
-            // complete so the button never gets stuck on "Stop".
-            const nextIndex = this.fields.findIndex((field, index) => index > this.currentFieldIndex && this.isActive(field.key));
-            this.announceAccepted(currentField.key, trimmed, nextIndex < 0);
-
+            // Auto-advance to the next active field, or mark complete once the
+            // last active step finishes.
+            const nextIndex = this.fields.findIndex((candidate, index) => index > this.currentFieldIndex && this.isActive(candidate.key));
             if (nextIndex >= 0) {
                 this.currentFieldIndex = nextIndex;
                 this.isCompleted = false;
             } else {
                 this.isCompleted = true;
-                this.stopScanner();
-                window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
-                    detail: { results: { ...this.results } },
-                }));
             }
+
+            return { step: currentField.key, code };
+        },
+
+        finishClientSequence() {
+            if (!this.isCompleted) {
+                return;
+            }
+
+            // Stop the camera feed when complete so the button never gets stuck on "Stop".
+            this.stopScanner();
+            window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
+                detail: { results: { ...this.results } },
+            }));
         },
 
         async processFrame(hits, source = 'camera') {
@@ -728,7 +737,6 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         processClientFrame(codes, source) {
-            const { componentStatePath } = this.options;
             const accepted = [];
 
             for (const code of codes) {
@@ -737,35 +745,13 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                     break;
                 }
 
-                this.results[field.key] = code;
                 if (source === 'camera') {
                     capturedInView.add(code);
                 }
 
-                if (this.$wire) {
-                    this.$wire.set(this.statePathFor(field.key), code);
-                    if (componentStatePath) {
-                        this.$wire.set(componentStatePath, { ...this.results });
-                    }
-                }
+                accepted.push(this.applyClientStep(field, code, source));
 
-                window.dispatchEvent(new CustomEvent('qr-sequence-step', {
-                    detail: {
-                        field: field.key,
-                        value: code,
-                        index: this.currentFieldIndex,
-                        source,
-                    },
-                }));
-
-                accepted.push({ step: field.key, code });
-
-                const nextIndex = this.fields.findIndex((candidate, index) => index > this.currentFieldIndex && this.isActive(candidate.key));
-                if (nextIndex >= 0) {
-                    this.currentFieldIndex = nextIndex;
-                    this.isCompleted = false;
-                } else {
-                    this.isCompleted = true;
+                if (this.isCompleted) {
                     break;
                 }
             }
@@ -776,13 +762,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             this.emitFeedback();
             this.announceBatchAccepted(accepted, this.isCompleted, countCapturedCodes(this.results));
-
-            if (this.isCompleted) {
-                this.stopScanner();
-                window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
-                    detail: { results: { ...this.results } },
-                }));
-            }
+            this.finishClientSequence();
         },
 
         async processServerFrame(currentField, codes, source) {
@@ -797,7 +777,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            const { componentKey, scanFailedMessage } = this.options;
+            const { componentKey } = this.options;
             this.isChecking = true;
             let result;
 
@@ -814,94 +794,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 this.isChecking = false;
             }
 
-            if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
-                result = {
-                    passes: false,
-                    step: currentField.key,
-                    next_step: currentField.key,
-                    message: scanFailedMessage,
-                    values: { ...this.results },
-                    accepted_steps: [],
-                };
-            }
-
-            const acceptedSteps = Array.isArray(result.accepted_steps) ? result.accepted_steps : [];
-            const completedValues = { ...this.results };
-
-            for (const entry of acceptedSteps) {
-                (entry.skipped || []).forEach((key) => delete completedValues[key]);
-                if (entry.step) {
-                    const previous = completedValues[entry.step];
-                    completedValues[entry.step] = this.isRepeating(entry.step)
-                        ? [...(Array.isArray(previous) ? previous : []), entry.code]
-                        : entry.code;
-                }
-            }
-
-            this.results = normalizeValues(result.values);
-
-            if (result.completed || result.reset) {
-                this.applyDeferredFields();
-            }
-
-            const nextIndex = this.indexOfStep(result.next_step);
-            if (nextIndex >= 0) {
-                this.currentFieldIndex = nextIndex;
-            }
-
-            this.applyPendingOptions();
-
-            if (source === 'camera') {
-                acceptedSteps.forEach((entry) => entry.code && capturedInView.add(entry.code));
-                if (result.passes && result.finished && result.code) {
-                    capturedInView.add(result.code);
-                }
-            }
-
-            for (const entry of acceptedSteps) {
-                window.dispatchEvent(new CustomEvent('qr-sequence-step', {
-                    detail: {
-                        field: entry.step,
-                        value: entry.code,
-                        index: this.indexOfStep(entry.step),
-                        skipped: entry.skipped || [],
-                        source,
-                    },
-                }));
-            }
-
-            if (!result.passes) {
-                const timestamp = Date.now();
-                codes.forEach((code) => rejectedFrameCodes.set(`${currentField.key}\u0000${code}`, timestamp));
-
-                return this.applyServerRejection(currentField, codes[0], source, result);
-            }
-
-            this.stepError = null;
-            this.isCompleted = Boolean(result.completed && !result.reset);
-
-            if (source !== 'manual') {
-                this.emitFeedback();
-            }
-
-            if (acceptedSteps.length > 0) {
-                const totalCount = countCapturedCodes((result.completed && result.reset) ? completedValues : this.results);
-                this.announceBatchAccepted(acceptedSteps, Boolean(result.completed), totalCount);
-            } else {
-                this.announceAccepted(null, result.code ?? codes[0], Boolean(result.completed));
-            }
-
-            if (result.completed) {
-                if (!result.reset) {
-                    this.stopScanner();
-                }
-
-                window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
-                    detail: { results: completedValues, submitted: result.submitted ?? null },
-                }));
-            }
-
-            return result;
+            return this.settleServerResult(currentField, codes[0], source, result, { rejectedCodes: codes });
         },
 
         announceBatchAccepted(acceptedSteps, completed, totalCount = null) {
@@ -983,11 +876,6 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return this.fields.findIndex((field) => field.key === key);
         },
 
-        /**
-         * One handleStepScan call per scan: the server checks the step, writes
-         * state and answers with the step to show next. Scans that arrive
-         * while a check is in flight are dropped.
-         */
         stepOptions(key) {
             return this.options.steps.find((step) => step.key === key) ?? null;
         },
@@ -1041,6 +929,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 .finally(() => this.replayQueuedScan());
         },
 
+        /**
+         * One server call per scan: checks the step, writes state and answers
+         * with the step to show next.
+         */
         async processServerScan(currentField, code, source, { keepStep = false, method = 'handleStepScan', args = null, quiet = false } = {}) {
             if (this.isChecking) return;
 
@@ -1051,7 +943,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            const { componentKey, scanFailedMessage } = this.options;
+            const { componentKey } = this.options;
             this.isChecking = true;
             let result;
 
@@ -1068,36 +960,90 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 this.isChecking = false;
             }
 
-            const applyQueuedOptions = () => this.applyPendingOptions();
+            return this.settleServerResult(currentField, code, source, result, { keepStep, quiet });
+        },
+
+        settleServerResult(currentField, code, source, result, { keepStep = false, quiet = false, rejectedCodes = [] } = {}) {
+            const { scanFailedMessage } = this.options;
 
             if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
-                result = { passes: false, step: currentField.key, next_step: currentField.key, message: scanFailedMessage, values: { ...this.results } };
+                result = {
+                    passes: false,
+                    step: currentField.key,
+                    next_step: currentField.key,
+                    message: scanFailedMessage,
+                    values: { ...this.results },
+                    accepted_steps: [],
+                };
             }
 
-            const completedValues = { ...this.results };
-            (result.skipped || []).forEach((key) => delete completedValues[key]);
-            if (result.passes && result.step && !result.finished) {
-                const value = result.code ?? code;
-                const previous = completedValues[result.step];
+            const hasBatchSteps = Array.isArray(result.accepted_steps);
+            const acceptedSteps = hasBatchSteps
+                ? result.accepted_steps
+                : (result.passes && result.step && !result.finished
+                    ? [{ step: result.step, code: result.code ?? code, skipped: result.skipped || [] }]
+                    : []);
 
-                completedValues[result.step] = this.isRepeating(result.step)
-                    ? [...(Array.isArray(previous) ? previous : []), value]
-                    : value;
+            const completedValues = { ...this.results };
+            if (!hasBatchSteps) {
+                (result.skipped || []).forEach((key) => delete completedValues[key]);
+            }
+
+            for (const entry of acceptedSteps) {
+                (entry.skipped || []).forEach((key) => delete completedValues[key]);
+                if (entry.step) {
+                    const previous = completedValues[entry.step];
+                    completedValues[entry.step] = this.isRepeating(entry.step)
+                        ? [...(Array.isArray(previous) ? previous : []), entry.code]
+                        : entry.code;
+                }
             }
 
             this.results = normalizeValues(result.values);
 
-            if (result.completed || result.reset) this.applyDeferredFields();
+            if (result.completed || result.reset) {
+                this.applyDeferredFields();
+            }
 
             // A rejected typed correction stays visible so the operator can fix it.
-            if (!result.passes && keepStep && code !== '') this.results[currentField.key] = code;
+            if (!result.passes && keepStep && code !== '') {
+                this.results[currentField.key] = code;
+            }
 
             const nextIndex = this.indexOfStep(result.next_step);
-            if (nextIndex >= 0 && !keepStep) this.currentFieldIndex = nextIndex;
+            if (nextIndex >= 0 && !keepStep) {
+                this.currentFieldIndex = nextIndex;
+            }
 
-            applyQueuedOptions();
+            this.applyPendingOptions();
+
+            if (!quiet) {
+                if (source === 'camera') {
+                    acceptedSteps.forEach((entry) => entry.code && capturedInView.add(entry.code));
+                    if (result.passes && result.finished && (result.code ?? code)) {
+                        capturedInView.add(result.code ?? code);
+                    }
+                }
+
+                for (const entry of acceptedSteps) {
+                    window.dispatchEvent(new CustomEvent('qr-sequence-step', {
+                        detail: {
+                            field: entry.step,
+                            value: entry.code,
+                            index: this.indexOfStep(entry.step),
+                            skipped: entry.skipped || [],
+                            source,
+                        },
+                    }));
+                }
+            }
 
             if (!result.passes) {
+                if (rejectedCodes.length > 0) {
+                    const timestamp = Date.now();
+                    rejectedCodes.forEach((item) => rejectedFrameCodes.set(`${currentField.key}\u0000${item}`, timestamp));
+                }
+
                 return this.applyServerRejection(currentField, code, source, result);
             }
 
@@ -1105,31 +1051,25 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             this.isCompleted = Boolean(result.completed && !result.reset);
 
             // Remove and Clear only resync state: no feedback, no step events.
-            if (quiet) return result;
-
-            if (source === 'camera' && !quiet) {
-                const capturedCode = result.code ?? code;
-                if (capturedCode) {
-                    capturedInView.add(capturedCode);
-                }
+            if (quiet) {
+                return result;
             }
 
-            if (source !== 'manual') this.emitFeedback();
+            if (source !== 'manual') {
+                this.emitFeedback();
+            }
 
-            this.announceAccepted(result.finished ? null : result.step, result.code ?? code, Boolean(result.completed));
-
-            if (!result.finished) window.dispatchEvent(new CustomEvent('qr-sequence-step', {
-                detail: {
-                    field: result.step,
-                    value: result.code ?? code,
-                    index: this.indexOfStep(result.step),
-                    skipped: result.skipped || [],
-                    source,
-                },
-            }));
+            if (hasBatchSteps && acceptedSteps.length > 0) {
+                const totalCount = countCapturedCodes((result.completed && result.reset) ? completedValues : this.results);
+                this.announceBatchAccepted(acceptedSteps, Boolean(result.completed), totalCount);
+            } else {
+                this.announceAccepted(result.finished ? null : (result.step ?? null), result.code ?? code, Boolean(result.completed));
+            }
 
             if (result.completed) {
-                if (!result.reset) this.stopScanner();
+                if (!result.reset) {
+                    this.stopScanner();
+                }
 
                 window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
                     detail: { results: completedValues, submitted: result.submitted ?? null },

@@ -19,7 +19,6 @@ import {
     cameraControlsMixin,
     refreshCameraControls,
     resolveQrboxFor,
-    scannerFormatsConfigFor,
     stopCameraFeed,
     startCameraFeed,
     watchPageVisibility,
@@ -309,10 +308,6 @@ export default function qrCollectorComponent({
             }
         },
 
-        scannerFormatsConfig() {
-            return scannerFormatsConfigFor(formats);
-        },
-
         currentQrbox() {
             return resolveQrboxFor(this.elementId, qrbox, formats, scanRegion);
         },
@@ -555,23 +550,32 @@ export default function qrCollectorComponent({
             try {
                 for (const trimmed of candidates) {
                     if (this.offlineQueue) {
-                        const queuedResult = await this.handleQueuedFrameCandidate(trimmed, source);
-                        if (queuedResult.accepted) {
-                            accepted.push(queuedResult.accepted);
-                        } else if (queuedResult.held) {
+                        const outcome = await this.dispatchQueuedScan(trimmed, source, { silent: true });
+
+                        if (outcome.stage === 'list_rejected') {
+                            rejections.push(outcome.message);
+                        } else if (outcome.stage === 'rejected') {
+                            rejections.push(outcome.result.message);
+                        } else if (outcome.stage === 'held') {
                             heldCount++;
-                            shouldKickQueue ||= Boolean(queuedResult.shouldKick);
+                            shouldKickQueue ||= Boolean(outcome.shouldKick);
                             lastHeldCode = trimmed;
-                        } else if (queuedResult.rejected) {
-                            rejections.push(queuedResult.rejected);
+                        } else if (outcome.result.passes) {
+                            accepted.push({
+                                code: outcome.result.code,
+                                item: this.addItem(outcome.result.code),
+                                alreadyNotifiedWire: wireScanHandler,
+                            });
+                        } else {
+                            rejections.push(outcome.result.message || messages.scanFailedMessage);
                         }
 
                         continue;
                     }
 
-                    const outcome = await this.processFrameCandidate(trimmed);
-                    if (outcome.accepted) {
-                        accepted.push(outcome.accepted);
+                    const outcome = await this.evaluateItemCandidate(trimmed);
+                    if (outcome.passes) {
+                        accepted.push({ code: outcome.code, item: this.addItem(outcome.code) });
                     } else if (outcome.rejected) {
                         rejections.push(outcome.rejected);
                     }
@@ -642,19 +646,21 @@ export default function qrCollectorComponent({
             }
         },
 
-        async processFrameCandidate(trimmed) {
+        // Item rules are checked before the code is added. A missing key or a
+        // failed call rejects the code; it is not accepted unchecked.
+        async evaluateItemCandidate(trimmed) {
             let stored = trimmed;
 
             if (hasItemRules) {
                 if (!componentKey || typeof this.$wire?.callSchemaComponentMethod !== 'function') {
-                    return { rejected: messages.scanFailedMessage };
+                    return { code: trimmed, rejected: messages.scanFailedMessage };
                 }
 
                 let result;
                 try {
                     result = await this.$wire.callSchemaComponentMethod(componentKey, 'checkCollectorItem', { code: trimmed });
                 } catch {
-                    return { rejected: messages.scanFailedMessage };
+                    return { code: trimmed, rejected: messages.scanFailedMessage };
                 }
 
                 if (!result || result.passes !== true) {
@@ -662,89 +668,35 @@ export default function qrCollectorComponent({
                         ? result.message
                         : messages.scanFailedMessage;
 
-                    return { rejected: reason };
+                    return { code: trimmed, rejected: reason };
                 }
 
                 stored = typeof result.code === 'string' && result.code !== '' ? result.code : trimmed;
             }
 
             if (!quantity && !allowDuplicates && this.scannedSet.has(stored)) {
-                return { rejected: messages.duplicateMessage };
+                return { code: stored, rejected: messages.duplicateMessage };
             }
 
             const existingItem = quantity ? this.items.find(i => i.code === stored) : null;
             if (maxItems !== null && !existingItem && this.items.length >= maxItems) {
-                return { rejected: this.maxItemsError() };
+                return { code: stored, rejected: this.maxItemsError() };
             }
 
-            const item = this.addItem(stored);
-
-            return { accepted: { code: stored, item } };
+            return { passes: true, code: stored };
         },
 
-        async handleQueuedFrameCandidate(trimmed, source) {
-            const queue = this.offlineQueue;
-            const reason = this.listRejection(trimmed, { pendingCodes: this.heldScans.map((scan) => scan.code) });
+        async acceptWhenItemRulesPass(trimmed, source = 'camera') {
+            this.isProcessing = true;
+            const outcome = await this.evaluateItemCandidate(trimmed);
 
-            if (reason !== null) {
-                return { rejected: reason };
+            if (!outcome.passes) {
+                this.releaseRejectedCode(outcome.code, outcome.rejected, source);
+
+                return;
             }
 
-            const scan = { id: queue.newScanId(), code: trimmed, source, queuedAt: new Date().toISOString() };
-
-            if (this.isOnline === false || queue.size() > 0) {
-                const held = this.holdCollectorScan(scan, { kick: false, silent: true });
-                return held.queued ? { held: true, shouldKick: true } : { rejected: held.message };
-            }
-
-            const held = this.holdCollectorScan(scan, { kick: false, silent: true });
-            if (!held.queued) {
-                return { rejected: held.message };
-            }
-
-            let result;
-            this.directSend = true;
-            try {
-                result = await this.sendCollectorScan(scan);
-            } finally {
-                this.directSend = false;
-            }
-
-            if (!this.offlineQueue) {
-                return { held: true };
-            }
-
-            if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
-                if (scan.checked) {
-                    this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
-                }
-                this.queuePausedBy(result.failure);
-
-                return { held: true };
-            }
-
-            if (result.failure === 'transient' || result.inFlight) {
-                if (scan.checked) {
-                    this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
-                }
-                this.offlineQueue.backoff(1);
-                return { held: true };
-            }
-
-            this.offlineQueue.queue.remove(scan.id);
-            this.refreshQueueView();
-
-            if (result.passes) {
-                return {
-                    accepted: {
-                        code: result.code,
-                        item: this.addItem(result.code),
-                        alreadyNotifiedWire: wireScanHandler,
-                    },
-                };
-            }
-
-            return { rejected: result.message || messages.scanFailedMessage };
+            this.acceptCode(outcome.code, source);
         },
 
         /** Put a code on the list (or count it again in quantity mode); returns the list entry. */
@@ -942,63 +894,102 @@ export default function qrCollectorComponent({
             return rows;
         },
 
-        async handleQueuedCode(trimmed, source) {
+        /**
+         * Shared live-or-queued dispatch for offline-queue scans across single-code
+         * and multi-code frame scans.
+         */
+        async dispatchQueuedScan(trimmed, source, { silent = false } = {}) {
             const queue = this.offlineQueue;
             const reason = this.listRejection(trimmed, { pendingCodes: this.heldScans.map((scan) => scan.code) });
 
             if (reason !== null) {
-                // The code just taken is usually still in view: not a new rejection.
-                if (trimmed !== this.lastAddedCode) this.rejectCode(trimmed, reason);
-
-                return { passes: false, code: trimmed, message: reason };
+                return { stage: 'list_rejected', code: trimmed, message: reason };
             }
 
-            this.isProcessing = true;
+            if (!silent) {
+                this.isProcessing = true;
+            }
+
             const scan = { id: queue.newScanId(), code: trimmed, source, queuedAt: new Date().toISOString() };
-            let result;
 
             if (this.isOnline === false || queue.size() > 0) {
-                result = this.holdCollectorScan(scan);
-            } else {
-                // Pending before the request, so closing the modal counts this scan
-                // and a detach mid-request leaves it in storage instead of throwing.
-                const held = this.holdCollectorScan(scan, { kick: false });
+                const held = this.holdCollectorScan(scan, { kick: !silent, silent });
 
-                if (!held.queued) {
-                    this.releaseProcessing();
+                return {
+                    stage: held.queued ? 'held' : 'rejected',
+                    shouldKick: silent && held.queued,
+                    result: held,
+                };
+            }
 
-                    return held;
+            // Pending before the request, so closing the modal counts this scan
+            // and a detach mid-request leaves it in storage instead of throwing.
+            const held = this.holdCollectorScan(scan, { kick: false, silent });
+            if (!held.queued) {
+                return { stage: 'rejected', result: held };
+            }
+
+            let result;
+            this.directSend = true;
+            try {
+                result = await this.sendCollectorScan(scan);
+            } finally {
+                this.directSend = false;
+            }
+
+            if (!this.offlineQueue) {
+                return {
+                    stage: 'held',
+                    result: { passes: false, queued: true, code: scan.code, scanId: scan.id },
+                };
+            }
+
+            if (result.failure === 'transient' || result.failure === 'session_expired' || result.failure === 'unauthorized' || result.inFlight) {
+                if (scan.checked) {
+                    this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
                 }
 
-                this.directSend = true;
-                try {
-                    result = await this.sendCollectorScan(scan);
-                } finally {
-                    this.directSend = false;
-                }
-
-                if (!this.offlineQueue) {
-                    result = { passes: false, queued: true, code: scan.code, scanId: scan.id };
-                } else if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
-                    if (scan.checked) {
-                        this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
-                    }
-                    this.offlineQueue.backoff(1);
-                    result = { passes: false, queued: true, code: scan.code, scanId: scan.id };
-                } else if (result.passes) {
-                    this.offlineQueue.queue.remove(scan.id);
-                    this.refreshQueueView();
-                    this.acceptQueuedCode(result.code);
+                if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                    this.queuePausedBy(result.failure);
                 } else {
-                    this.offlineQueue.queue.remove(scan.id);
-                    this.refreshQueueView();
-                    this.rejectCode(result.code ?? trimmed, result.message || messages.scanFailedMessage);
+                    this.offlineQueue.backoff(1);
+                }
+
+                return {
+                    stage: 'held',
+                    result: { passes: false, queued: true, code: scan.code, scanId: scan.id },
+                };
+            }
+
+            this.offlineQueue.queue.remove(scan.id);
+            this.refreshQueueView();
+
+            return { stage: 'settled', result };
+        },
+
+        async handleQueuedCode(trimmed, source) {
+            const outcome = await this.dispatchQueuedScan(trimmed, source);
+
+            if (outcome.stage === 'list_rejected') {
+                // The code just taken is usually still in view: not a new rejection.
+                if (trimmed !== this.lastAddedCode) {
+                    this.rejectCode(trimmed, outcome.message);
+                }
+
+                return { passes: false, code: trimmed, message: outcome.message };
+            }
+
+            if (outcome.stage === 'settled') {
+                if (outcome.result.passes) {
+                    this.acceptQueuedCode(outcome.result.code);
+                } else {
+                    this.rejectCode(outcome.result.code ?? trimmed, outcome.result.message || messages.scanFailedMessage);
                 }
             }
 
             this.releaseProcessing(source);
 
-            return result;
+            return outcome.result;
         },
 
         /** Held: pending, not on the list. A full queue rejects the scan. */

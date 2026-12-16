@@ -9,7 +9,6 @@ use Illuminate\Support\Facades\Response;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Gs1\DigitalLink;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
-use Mmuqiitf\FilamentQrCode\Rendering\HexColor;
 use Mmuqiitf\FilamentQrCode\Rendering\QrRenderCache;
 use Mmuqiitf\FilamentQrCode\Rendering\QrRenderer;
 use Mmuqiitf\FilamentQrCode\Rendering\QrRenderOptions;
@@ -349,13 +348,5 @@ class QrCodeService
             headers: ['Content-Type' => $mime],
             disposition: 'inline'
         );
-    }
-
-    /**
-     * @return array{r: int<0, 255>, g: int<0, 255>, b: int<0, 255>}
-     */
-    protected function hexToRgb(string $hex): array
-    {
-        return HexColor::toRgb($hex);
     }
 }

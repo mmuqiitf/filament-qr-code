@@ -14,7 +14,6 @@ import {
     cameraControlsMixin,
     refreshCameraControls,
     resolveQrboxFor,
-    scannerFormatsConfigFor,
     stopCameraFeed,
     startCameraFeed,
     watchPageVisibility,
@@ -402,10 +401,6 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             if (!this.hasError && currentCameraRun(this) === run) {
                 await this.startScan(run);
             }
-        },
-
-        scannerFormatsConfig() {
-            return scannerFormatsConfigFor(this.options.formats);
         },
 
         currentQrbox() {

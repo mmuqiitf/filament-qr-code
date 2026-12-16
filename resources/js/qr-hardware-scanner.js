@@ -321,26 +321,7 @@ export function qrHardwareScannerListenerComponent({
                 console.error('GS1 scan check failed:', error);
             }
 
-            if (!result || result.passes !== true) {
-                // Never beep or announce a refused label as scanned.
-                const message = result?.message ?? scanFailedMessage;
-                this.rejectionMessage = message ?? '';
-                window.dispatchEvent(new CustomEvent('qr-scan-rejected', {
-                    detail: { value: scannedValue, field: null, source: 'hardware', message },
-                }));
-
-                return result;
-            }
-
-            this.rejectionMessage = '';
-
-            emitScanFeedback(qrFeedback, { sound, vibrate, beepFrequency, beepDurationMs, vibrateDurationMs });
-
-            window.dispatchEvent(new CustomEvent('qr-hardware-scanned', {
-                detail: { value: result.code ?? scannedValue, field: null, gs1: true },
-            }));
-
-            return result;
+            return this.applyGs1Result(result, scannedValue);
         },
 
         // What the shared queue UI (queue-ui.js) needs from the listener.
@@ -392,8 +373,8 @@ export function qrHardwareScannerListenerComponent({
         applyGs1Result(result, scannedValue, { replayed = false } = {}) {
             const extra = replayed ? { replayed: true } : {};
 
-            if (result.passes !== true) {
-                const message = result.message ?? scanFailedMessage;
+            if (result?.passes !== true) {
+                const message = result?.message ?? scanFailedMessage;
                 // A held scan the server refused is on the failed list instead.
                 if (!replayed) this.rejectionMessage = message ?? '';
                 window.dispatchEvent(new CustomEvent('qr-scan-rejected', {
@@ -410,7 +391,7 @@ export function qrHardwareScannerListenerComponent({
             }
 
             window.dispatchEvent(new CustomEvent('qr-hardware-scanned', {
-                detail: { value: result.code ?? scannedValue, field: null, gs1: true, ...extra },
+                detail: { value: result?.code ?? scannedValue, field: null, gs1: true, ...extra },
             }));
 
             return result;
