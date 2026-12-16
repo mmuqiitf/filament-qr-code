@@ -18,7 +18,7 @@ class LabelsSmoke extends Page implements HasTable
 {
     use InteractsWithTable;
 
-    protected string $view = 'workbench::labels-smoke';
+    protected string $view = 'workbench::table-smoke';
 
     protected static ?string $slug = 'labels-smoke';
 

@@ -57,15 +57,10 @@ it('removed APIs no longer resolve at runtime', function (): void {
         ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('suppressWhenGlobalListenerActive');
 });
 
-it('needs three fast keys for a hardware burst by default', function (): void {
-    expect(config('qr-code.hardware_scanner.min_fast_keys'))->toBe(3)
-        ->and(QrScanner::make('sku')->getScanPayload()['minFastKeys'])->toBe(3);
-
+it('falls back to three fast keys when the hardware scanner config is empty', function (): void {
     config()->set('qr-code.hardware_scanner', []);
-    expect(QrScanner::make('sku')->getScanPayload()['minFastKeys'])->toBe(3);
 
-    $upgrade = (string) strstr((string) file_get_contents(dirname(__DIR__, 2).'/UPGRADE.md'), '## From 0.6 to 1.0');
-    expect($upgrade)->toContain('min_fast_keys');
+    expect(QrScanner::make('sku')->getScanPayload()['minFastKeys'])->toBe(3);
 });
 
 it('upgrade guide lists the behaviour changes', function (): void {

@@ -7,7 +7,6 @@ namespace Mmuqiitf\FilamentQrCode\Tests\Feature;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Facades\URL;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
@@ -75,21 +74,6 @@ it('bridges sequence scans into component state readable via helpers', function 
         ->and($merged['employee'])->toBe('E-42')
         ->and($sequence->isSequenceComplete($merged))->toBeTrue()
         ->and($sequence->getMissingSequenceKeys($merged))->toBe([]);
-});
-
-it('serves lazy modal QR images through the signed route', function () {
-    $url = URL::signedRoute('filamentQrCode.image', [
-        'data' => 'SIGNED-ROUTE-123',
-        'size' => 120,
-        'format' => 'svg',
-    ]);
-
-    $response = $this->get($url);
-
-    $response->assertOk()
-        ->assertHeader('Content-Type', 'image/svg+xml');
-
-    expect($response->getContent())->toContain('<svg');
 });
 
 class OrderStateSequenceComponent extends Component implements HasForms

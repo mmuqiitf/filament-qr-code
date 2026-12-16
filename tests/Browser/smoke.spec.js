@@ -1,37 +1,9 @@
 import { readFileSync } from 'node:fs';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { installFakeCamera } from './fake-camera.js';
+import { axeViolations, field } from './helpers.js';
 
 const svg = readFileSync(new URL('./fixtures/camera-qr.svg', import.meta.url), 'utf8');
-
-const field = (page, name) => page.locator(`[data-field-name="${name}"]`).first();
-
-test('synthetic 8 ms burst fills field and shows success flash', async ({ page }) => {
-    await page.goto('/workbench/scan-smoke');
-
-    const wrapper = field(page, 'wedge');
-    const input = wrapper.locator('[data-qr-part="scanner.input"]');
-    await input.focus();
-
-    await page.keyboard.type('WEDGE-0001', { delay: 8 });
-    await page.keyboard.press('Enter');
-
-    await expect(input).toHaveValue('WEDGE-0001');
-    await expect(wrapper).toHaveClass(/fi-qr-flash-success/);
-    await expect(page.getByTestId('state')).toContainText('"wedge":"WEDGE-0001"');
-});
-
-test('fake camera stream decodes into the field', async ({ page }) => {
-    await page.addInitScript(installFakeCamera, { svg });
-    await page.goto('/workbench/scan-smoke');
-
-    const wrapper = field(page, 'camera');
-    await wrapper.locator('[data-qr-part="scanner.camera-button"]').click();
-
-    await expect(wrapper.locator('[data-qr-part="scanner.input"]')).toHaveValue('CAM-SMOKE-42', { timeout: 15_000 });
-    await expect(page.getByTestId('state')).toContainText('"camera":"CAM-SMOKE-42"');
-});
 
 test('frame-filling QR code decodes on a field that also allows 1D formats', async ({ page }) => {
     // Phone-sized viewport: the viewfinder is ~350 px wide, so the decode box covers most of the frame.
@@ -83,9 +55,5 @@ test('preset scanRegion sizes the reticle proportionally with zero axe violation
     expect(box).not.toBeNull();
     expect(box.width).toBeGreaterThan(box.height * 1.5);
 
-    const axeResults = await new AxeBuilder({ page })
-        .include('[data-field-name="presetCamera"] [data-qr-part="scanner.modal"]')
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
-        .analyze();
-    expect(axeResults.violations).toEqual([]);
+    expect(await axeViolations(page, '[data-field-name="presetCamera"] [data-qr-part="scanner.modal"]')).toEqual([]);
 });

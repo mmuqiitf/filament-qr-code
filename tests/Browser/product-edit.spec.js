@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { axeViolations } from './helpers.js';
 
 test('product edit live barcode updates when the SKU is typed', async ({ page }) => {
     await page.goto('/workbench/product-edit');
@@ -14,14 +14,5 @@ test('product edit live barcode updates when the SKU is typed', async ({ page })
     await expect(updated).toBeVisible();
     await expect(initial).toHaveCount(0);
 
-    const axeResults = await new AxeBuilder({ page })
-        .include('.fi-main')
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
-        .analyze();
-
-    expect(axeResults.violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        targets: violation.nodes.map((node) => node.target.join(' ')),
-    }))).toEqual([]);
+    expect(await axeViolations(page)).toEqual([]);
 });

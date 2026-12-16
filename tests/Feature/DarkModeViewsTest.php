@@ -218,3 +218,25 @@ it('keeps a light quiet zone around QR and barcode images', function (): void {
             ->toContain('bg-white');
     }
 });
+
+it('keeps primary-coloured text at primary-700 or darker and avoids white text on bg-primary-600', function (): void {
+    $lightTextOffenders = [];
+    $whiteOnPrimaryOffenders = [];
+
+    foreach (Finder::create()->files()->in(__DIR__.'/../../resources/views')->name('*.blade.php') as $file) {
+        $contents = (string) file_get_contents($file->getRealPath());
+
+        foreach (file($file->getRealPath()) ?: [] as $number => $line) {
+            if (preg_match('/(?<![\w:-])(?:hover:)?text-primary-(?:[1-5]\d\d|600)\b/', $line) === 1) {
+                $lightTextOffenders[] = $file->getRelativePathname().':'.($number + 1);
+            }
+        }
+
+        if (preg_match('/bg-primary-600[^\'\"]*text-white|text-white[^\'\"]*bg-primary-600/', $contents) === 1) {
+            $whiteOnPrimaryOffenders[] = $file->getRelativePathname();
+        }
+    }
+
+    expect($lightTextOffenders)->toBe([])
+        ->and($whiteOnPrimaryOffenders)->toBe([]);
+});

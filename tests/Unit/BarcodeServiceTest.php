@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Support\Facades\Cache;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeType;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Exceptions\InvalidBarcodeException;
 use Mmuqiitf\FilamentQrCode\Rendering\BarcodeRenderer;
 use Mmuqiitf\FilamentQrCode\Rendering\BarcodeRenderOptions;
 use Mmuqiitf\FilamentQrCode\Services\BarcodeService;
+use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 
 beforeEach(fn () => BarcodeService::flushRenderCache());
 
@@ -292,11 +295,54 @@ it('draws the text under a PNG barcode', function () {
         ->and(imagesy($image))->toBeGreaterThan(50);
 });
 
-it('caches identical renders', function () {
+it('varies output when barcode height changes', function () {
     $first = BarcodeService::make()->generate('SAME')->getRaw();
 
-    expect(BarcodeService::make()->generate('SAME')->getRaw())->toBe($first)
-        ->and(BarcodeService::make()->height(90)->generate('SAME')->getRaw())->not->toBe($first);
+    expect(BarcodeService::make()->height(90)->generate('SAME')->getRaw())->not->toBe($first);
+});
+
+it('reads cached barcode renders from L2 and L1 stores instead of re-rendering', function () {
+    $spy = new class extends ArrayStore
+    {
+        /** @var list<string> */
+        public array $writes = [];
+
+        public function put($key, $value, $seconds): bool
+        {
+            $this->writes[] = (string) $key;
+
+            return parent::put($key, $value, $seconds);
+        }
+
+        public function forever($key, $value): bool
+        {
+            $this->writes[] = (string) $key;
+
+            return parent::forever($key, $value);
+        }
+    };
+
+    Cache::extend('barcode_render_spy', fn () => Cache::repository($spy));
+    config()->set('cache.stores.barcode_render_spy', ['driver' => 'barcode_render_spy']);
+    QrCodeService::cacheStore('barcode_render_spy');
+    QrCodeService::persistentCache(true);
+    BarcodeService::flushRenderCache();
+
+    try {
+        BarcodeService::make()->generate('CACHE-BARCODE')->getRaw();
+        $renderKey = collect($spy->writes)->first(fn (string $key): bool => str_contains($key, ':render:'));
+        expect($renderKey)->not->toBeNull();
+
+        $spy->forever((string) $renderKey, '<svg>CACHED-BARCODE-SENTINEL</svg>');
+        BarcodeService::flushRenderCache();
+        expect(BarcodeService::make()->generate('CACHE-BARCODE')->getRaw())->toBe('<svg>CACHED-BARCODE-SENTINEL</svg>');
+
+        $spy->flush();
+        expect(BarcodeService::make()->generate('CACHE-BARCODE')->getRaw())->toBe('<svg>CACHED-BARCODE-SENTINEL</svg>');
+    } finally {
+        QrCodeService::cacheStore(null);
+        BarcodeService::flushRenderCache();
+    }
 });
 
 it('throws when the raw output is read before generate()', function () {

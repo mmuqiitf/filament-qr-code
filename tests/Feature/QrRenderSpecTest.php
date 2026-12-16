@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCodeDisplay;
 use Mmuqiitf\FilamentQrCode\Infolists\Components\QrEntry;
 use Mmuqiitf\FilamentQrCode\Support\QrRenderSpec;
@@ -111,4 +112,21 @@ it('labels bulk files png when a logo forces rasterization', function () {
     $files = $bulk->recordsToFiles(collect([$record]));
 
     expect(array_key_first($files))->toEndWith('.png');
+});
+
+it('renders column thumbnails and modal previews in PNG format with margin settings', function () {
+    $column = QrColumn::make('barcode')
+        ->data('ITEM-777')
+        ->format(QrFormat::Png)
+        ->margin(4);
+
+    expect($column->getModalDataUri())->toStartWith('data:image/png;base64,')
+        ->and($column->getThumbnailDataUri())->toStartWith('data:image/png;base64,');
+});
+
+it('accepts a closure caption on QrCodeDisplay', function () {
+    $display = QrCodeDisplay::make('preview')
+        ->caption(fn (): string => 'LOT-42');
+
+    expect($display->getCaption())->toBe('LOT-42');
 });

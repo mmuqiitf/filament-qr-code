@@ -290,3 +290,27 @@ it('omits multiCode by default and emits it when configured on a surface or in c
     expect(QrCollector::make('codes')->getScanPayload()['multiCode'])->toBeTrue()
         ->and(array_key_exists('multiCode', QrCollector::make('codes')->multiCode(false)->getScanPayload()))->toBeFalse();
 });
+
+it('evaluates hardware scanner buffer, terminator, and minimum-length options cleanly', function (): void {
+    $default = QrScanner::make('sku');
+
+    expect($default->isHardwareScannerEnabled())->toBeTrue()
+        ->and($default->getBurstThresholdMs())->toBe(50)
+        ->and($default->shouldPreventFormSubmit())->toBeTrue()
+        ->and($default->getTerminators())->toBe(['Enter', 'Tab'])
+        ->and($default->getMinBarcodeLength())->toBe(2);
+
+    $custom = QrScanner::make('sku')->hardwareScanner(
+        enabled: fn (): bool => false,
+        burstThresholdMs: fn (): int => 25,
+        preventFormSubmit: fn (): bool => false,
+        terminators: ['Enter'],
+        minBarcodeLength: 5,
+    );
+
+    expect($custom->isHardwareScannerEnabled())->toBeFalse()
+        ->and($custom->getBurstThresholdMs())->toBe(25)
+        ->and($custom->shouldPreventFormSubmit())->toBeFalse()
+        ->and($custom->getTerminators())->toBe(['Enter'])
+        ->and($custom->getMinBarcodeLength())->toBe(5);
+});

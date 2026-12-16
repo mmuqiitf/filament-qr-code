@@ -11,11 +11,9 @@ uses(TestCase::class)->in('Feature');
 // pure and skips Testbench so the suite does not boot Laravel for it.
 uses(TestCase::class)->in(
     'Docs/FacadeDocumentedTest.php',
-    'Unit/BarcodeFacadeTest.php',
     'Unit/BarcodeServiceTest.php',
     'Unit/CheckDigitTest.php',
     'Unit/DigitalLinkTest.php',
-    'Unit/HardwareScannerBufferTest.php',
     'Unit/LabelSheetTest.php',
     'Unit/LogoPathGuardTest.php',
     'Unit/QrCodeServiceTest.php',
@@ -23,5 +21,4 @@ uses(TestCase::class)->in(
     'Unit/QrLogoCompositorTest.php',
     'Unit/QrRenderCacheFlushTest.php',
     'Unit/QrRenderCacheTtlTest.php',
-    'Unit/ScanCooldownTest.php',
 );

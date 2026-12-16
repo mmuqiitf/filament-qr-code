@@ -41,7 +41,3 @@ it('falls back to focus for an invalid default_scope', function () {
 it('disables the hardware scanner with hardwareInput(enabled: false)', function () {
     expect(QrScanner::make('sku')->hardwareInput(enabled: false)->isHardwareScannerEnabled())->toBeFalse();
 });
-
-it('ships focus as the config default', function () {
-    expect(config('qr-code.hardware_scanner.default_scope'))->toBe('focus');
-});

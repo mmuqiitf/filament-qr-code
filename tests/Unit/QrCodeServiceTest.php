@@ -2,13 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Support\Facades\Cache;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
-
-it('can instantiate QrCodeService via make', function () {
-    $service = QrCodeService::make();
-    expect($service)->toBeInstanceOf(QrCodeService::class);
-});
 
 it('can generate an SVG QR code', function () {
     $service = QrCodeService::make()
@@ -108,21 +105,50 @@ it('rejects invalid hex colors instead of silently rendering black', function ()
         ->toThrow(InvalidArgumentException::class, "Invalid hex color [zzzzzz]. Expected 3 or 6 hex digits, e.g. '#0f172a'.");
 });
 
-it('shares renders for identical payloads through the render cache', function () {
+it('reads cached QR renders from L2 and L1 stores instead of re-rendering', function () {
+    $spy = new class extends ArrayStore
+    {
+        /** @var list<string> */
+        public array $writes = [];
+
+        public function put($key, $value, $seconds): bool
+        {
+            $this->writes[] = (string) $key;
+
+            return parent::put($key, $value, $seconds);
+        }
+
+        public function forever($key, $value): bool
+        {
+            $this->writes[] = (string) $key;
+
+            return parent::forever($key, $value);
+        }
+    };
+
+    Cache::extend('qr_render_spy', fn () => Cache::repository($spy));
+    config()->set('cache.stores.qr_render_spy', ['driver' => 'qr_render_spy']);
+    QrCodeService::cacheStore('qr_render_spy');
+    QrCodeService::persistentCache(true);
     QrCodeService::flushRenderCache();
 
-    $first = QrCodeService::make()->size(200)->generate('CACHE-ME')->getRaw();
-    $second = QrCodeService::make()->size(200)->generate('CACHE-ME')->getRaw();
+    try {
+        QrCodeService::make()->size(200)->generate('CACHE-SENTINEL')->getRaw();
+        $renderKey = collect($spy->writes)->first(fn (string $key): bool => str_contains($key, ':render:'));
+        expect($renderKey)->not->toBeNull();
 
-    expect($first)->toBe($second)->and($first)->toContain('<svg');
+        // Replace L2 with a sentinel and drop L1 to prove generate() reads L2.
+        $spy->forever((string) $renderKey, '<svg>CACHED-QR-SENTINEL</svg>');
+        QrCodeService::flushRenderCache();
+        expect(QrCodeService::make()->size(200)->generate('CACHE-SENTINEL')->getRaw())->toBe('<svg>CACHED-QR-SENTINEL</svg>');
 
-    QrCodeService::flushRenderCache();
-
-    $third = QrCodeService::make()->size(200)->generate('CACHE-ME')->getRaw();
-
-    expect($third)->toBe($first);
-
-    QrCodeService::flushRenderCache();
+        // Clear L2 to prove generate() now reads from L1.
+        $spy->flush();
+        expect(QrCodeService::make()->size(200)->generate('CACHE-SENTINEL')->getRaw())->toBe('<svg>CACHED-QR-SENTINEL</svg>');
+    } finally {
+        QrCodeService::cacheStore(null);
+        QrCodeService::flushRenderCache();
+    }
 });
 
 it('widens the caption canvas so long captions are not cut off', function () {

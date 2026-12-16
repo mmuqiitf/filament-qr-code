@@ -6,6 +6,7 @@ import qrCollectorComponent from './qr-collector.js';
 import qrScanSequenceComponent from './qr-sequence.js';
 import qrScannerComponent from './qr-scanner.js';
 import { createWireSpy, mountComponent } from './alpine-test-harness.js';
+import './index.js';
 
 vi.mock('./qr-camera-core.js', async (importOriginal) => ({
     ...(await importOriginal()),
@@ -226,5 +227,33 @@ describe('QrScanner hardware scope', () => {
 
         expect(page.value).toBe('PRD-1001');
         expect(focusOnly.value).toBeNull();
+    });
+});
+
+describe('public input router', () => {
+    it('exposes the shared page router on window.FilamentQrCode', () => {
+        expect(window.FilamentQrCode.router).toBe(inputRouter());
+        expect(typeof window.FilamentQrCode.createInputRouter).toBe('function');
+    });
+
+    it('routes a burst to a custom target registered through it', () => {
+        document.body.innerHTML = '<div id="keypad"><input id="pin"></div>';
+        const input = document.getElementById('pin');
+        const delivered = [];
+
+        const unregister = window.FilamentQrCode.router.register({
+            id: 'keypad',
+            element: document.getElementById('keypad'),
+            kind: 'custom',
+            scope: 'focus',
+            deliver: (code) => delivered.push(code),
+        });
+
+        input.focus();
+        typeBurst('RFID-42');
+
+        expect(delivered).toEqual(['RFID-42']);
+        unregister();
+        expect(inputRouter().targetCount()).toBe(0);
     });
 });
