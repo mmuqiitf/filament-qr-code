@@ -1,6 +1,6 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { createScanDeduper, normalizeCode, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
+import { createInViewTracker, createScanDeduper, normalizeCode, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
 import { retryDelay } from './offline-queue.js';
 import { createScanQueue } from './scanner-offline-queue.js';
 import { offlineQueueUiMixin } from './queue-ui.js';
@@ -111,6 +111,7 @@ export default function qrCollectorComponent({
     const announceOptions = { announcements, customAnnouncements, componentKey };
     const initialItems = normalizeInitialItems(state, quantity);
     const frameDeduper = createScanDeduper({ multi: true });
+    const inViewTracker = createInViewTracker();
 
     const storageKey = cameraStorageKey || storageKeyFor('collector');
 
@@ -139,7 +140,6 @@ export default function qrCollectorComponent({
         elementId: '',
         unregisterTarget: null,
         stateDeferred: false,
-        inViewCodes: new Set(),
 
         init() {
             bindOnlineState(this);
@@ -388,6 +388,7 @@ export default function qrCollectorComponent({
         },
 
         async stopCollector() {
+            inViewTracker.clear();
             await stopCameraFeed(this, 'collector');
         },
 
@@ -456,8 +457,7 @@ export default function qrCollectorComponent({
                 normalizedCodes.push(trimmed);
             }
 
-            const previouslyInView = this.inViewCodes;
-            this.inViewCodes = new Set(normalizedCodes);
+            const { previouslyInView } = inViewTracker.update(normalizedCodes);
 
             if (normalizedCodes.length === 0) {
                 return;
@@ -470,15 +470,17 @@ export default function qrCollectorComponent({
                 return blocked;
             }
 
+            const pendingSet = this.offlineQueue ? new Set(this.heldScans.map((scan) => scan.code)) : null;
             const candidates = [];
 
             for (const trimmed of normalizedCodes) {
-                if (delayBetweenScansMs > 0 && frameDeduper.isDuplicate(trimmed, delayBetweenScansMs, { multi: true })) {
+                // A code held continuously in view after cooldown expires should not spam Duplicate rejections.
+                const isListedOrPending = this.scannedSet.has(trimmed) || Boolean(pendingSet?.has(trimmed));
+                if (!quantity && !allowDuplicates && isListedOrPending && previouslyInView.has(trimmed)) {
                     continue;
                 }
 
-                // A code held continuously in view after cooldown expires should not spam Duplicate rejections.
-                if (!this.offlineQueue && !quantity && !allowDuplicates && this.scannedSet.has(trimmed) && previouslyInView.has(trimmed)) {
+                if (delayBetweenScansMs > 0 && frameDeduper.isDuplicate(trimmed, delayBetweenScansMs, { multi: true })) {
                     continue;
                 }
 
@@ -493,6 +495,7 @@ export default function qrCollectorComponent({
             const accepted = [];
             const rejections = [];
             let heldCount = 0;
+            let shouldKickQueue = false;
             let lastHeldCode = null;
 
             try {
@@ -503,6 +506,7 @@ export default function qrCollectorComponent({
                             accepted.push(queuedResult.accepted);
                         } else if (queuedResult.held) {
                             heldCount++;
+                            shouldKickQueue ||= Boolean(queuedResult.shouldKick);
                             lastHeldCode = trimmed;
                         } else if (queuedResult.rejected) {
                             rejections.push(queuedResult.rejected);
@@ -520,6 +524,10 @@ export default function qrCollectorComponent({
                 }
             } finally {
                 this.isProcessing = false;
+            }
+
+            if (shouldKickQueue && !this.queuePaused && this.isOnline !== false) {
+                this.offlineQueue?.kick();
             }
 
             if (heldCount > 0 && accepted.length === 0) {
@@ -631,7 +639,7 @@ export default function qrCollectorComponent({
 
             if (this.isOnline === false || queue.size() > 0) {
                 const held = this.holdCollectorScan(scan, { kick: false, silent: true });
-                return held.queued ? { held: true } : { rejected: held.message };
+                return held.queued ? { held: true, shouldKick: true } : { rejected: held.message };
             }
 
             const held = this.holdCollectorScan(scan, { kick: false, silent: true });
@@ -651,7 +659,16 @@ export default function qrCollectorComponent({
                 return { held: true };
             }
 
-            if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
+            if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                if (scan.checked) {
+                    this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
+                }
+                this.queuePausedBy(result.failure);
+
+                return { held: true };
+            }
+
+            if (result.failure === 'transient' || result.inFlight) {
                 if (scan.checked) {
                     this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
                 }
@@ -940,7 +957,9 @@ export default function qrCollectorComponent({
             const held = this.holdForQueue(scan, { failed, kick, silent });
 
             if (!held.ok) {
-                this.rejectCode(scan.code, this.offlineQueue.fullMessage);
+                if (!silent) {
+                    this.rejectCode(scan.code, this.offlineQueue.fullMessage);
+                }
 
                 return { passes: false, code: scan.code, message: this.offlineQueue.fullMessage };
             }

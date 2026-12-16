@@ -397,4 +397,58 @@ final class SequenceEngineTest extends TestCase
         $this->assertSame('Invalid PO', $noneMatched['message']);
         $this->assertSame([['po', 'BAD-1']], $rejected);
     }
+
+    public function test_frame_scans_match_repeat_codes_before_finish_code_and_evaluate_unmatched_once(): void
+    {
+        $validations = 0;
+        $rejections = 0;
+
+        $engine = new SequenceEngine(
+            steps: [
+                ScanStep::make('serials')
+                    ->repeat()
+                    ->validateUsing(function (string $code) use (&$validations): bool|string {
+                        $validations++;
+
+                        return str_starts_with($code, 'SN-') ?: 'Invalid SN';
+                    }),
+                ScanStep::make('bin')->validateUsing(fn (string $code): bool => str_starts_with($code, 'BIN-')),
+            ],
+            defaultFinishCode: 'DONE',
+            onStepRejected: function () use (&$rejections): void {
+                $rejections++;
+            },
+        );
+
+        // Finish code arriving earlier in the frame than serials must not end the repeat step early.
+        $finishedAfterItems = $engine->handleFrameScans('serials', ['DONE', 'SN-1', 'SN-2'], ScanInput::Camera, []);
+        $this->assertTrue($finishedAfterItems['passes']);
+        $this->assertTrue($finishedAfterItems['finished']);
+        $this->assertSame('bin', $finishedAfterItems['next_step']);
+        $this->assertSame(['serials' => ['SN-1', 'SN-2']], $finishedAfterItems['values']);
+        $this->assertSame([
+            ['step' => 'serials', 'code' => 'SN-1', 'skipped' => []],
+            ['step' => 'serials', 'code' => 'SN-2', 'skipped' => []],
+        ], $finishedAfterItems['accepted_steps']);
+
+        // Single finish code uses the same accepted_steps rule as multi-code frames (does not list finish code as captured).
+        $singleFinish = $engine->handleFrameScans('serials', ['DONE'], ScanInput::Camera, ['serials' => ['SN-9']]);
+        $this->assertTrue($singleFinish['passes']);
+        $this->assertTrue($singleFinish['finished']);
+        $this->assertSame([], $singleFinish['accepted_steps']);
+
+        // Unmatched frame evaluates each candidate exactly once and rejects once.
+        $validations = 0;
+        $rejections = 0;
+        $unmatched = $engine->handleFrameScans('serials', ['BAD-1', 'BAD-2', 'BAD-3'], ScanInput::Camera, []);
+        $this->assertFalse($unmatched['passes']);
+        $this->assertSame(3, $validations);
+        $this->assertSame(1, $rejections);
+
+        // Oversized frames are deduplicated and capped.
+        $validations = 0;
+        $oversized = array_map(static fn (int $i): string => "BAD-{$i}", range(1, 80));
+        $engine->handleFrameScans('serials', ['BAD-1', ...$oversized], ScanInput::Camera, []);
+        $this->assertSame(50, $validations);
+    }
 }

@@ -541,11 +541,10 @@ export function createNativeDecoderModule(Detector) {
 
                     if (config.multiCode) {
                         const hits = sortUniqueDetections(detected);
-                        if (hits.length === 0) return;
 
                         if (typeof config.onResults === 'function') {
                             config.onResults(hits.map((hit) => ({ decodedText: hit.rawValue, result: hit })));
-                        } else {
+                        } else if (hits.length > 0) {
                             hits.forEach((hit) => onSuccess(hit.rawValue, hit));
                         }
 

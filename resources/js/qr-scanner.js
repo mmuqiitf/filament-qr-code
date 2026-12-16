@@ -99,6 +99,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         scannerElementId: '',
         unregisterTarget: null,
         isChecking: false,
+        isFrameProcessing: false,
         isPaused: false,
         isOnline: true,
         offlineMode: 'banner',
@@ -314,7 +315,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 kind: 'field',
                 scope: hardwareScope === 'page' ? 'page' : 'focus',
                 detection: { burstThresholdMs, minFastKeys, minBarcodeLength, terminators, scanTimeoutMs, preventSubmit },
-                accept: () => !this.isChecking && !this.isPaused,
+                accept: () => !this.isChecking && !this.isFrameProcessing && !this.isPaused,
                 hold: (scannedValue) => this.holdScan(scannedValue, 'hardware'),
                 isModalOpen: () => this.isModalOpen,
                 deliver: (scannedValue) => {
@@ -625,6 +626,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         },
 
         replayQueuedScan() {
+            if (this.isFrameProcessing || this.isChecking) {
+                return;
+            }
+
             const queued = this.queuedScan;
             this.queuedScan = null;
 
@@ -638,7 +643,25 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 return;
             }
 
-            this.$nextTick(() => this.handleScanResult(queued.code, queued.source));
+            this.$nextTick(() => {
+                if (this.isFrameProcessing || this.isChecking) {
+                    if (!this.queuedScan) {
+                        this.queuedScan = queued;
+                    } else {
+                        this.dispatchDropped(queued.code, queued.source);
+                    }
+
+                    return;
+                }
+
+                if (this.isPaused) {
+                    this.dispatchDropped(queued.code, queued.source);
+
+                    return;
+                }
+
+                this.handleScanResult(queued.code, queued.source);
+            });
         },
 
         dispatchDropped(code, source) {
@@ -684,49 +707,56 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 return this.onCameraDecode(codes[0]);
             }
 
-            if (this.isChecking || this.isPaused) {
+            if (this.isChecking || this.isFrameProcessing || this.isPaused) {
                 return;
             }
 
-            if (!this.options.serverCheck || !this.options.componentKey) {
+            this.isFrameProcessing = true;
+
+            try {
+                if (!this.options.serverCheck || !this.options.componentKey) {
+                    for (const code of codes) {
+                        if (this.isPaused) break;
+                        await this.handleScanResult(code, 'camera');
+                    }
+                    if (!this.options.keepCameraOpen) {
+                        this.closeScannerModal();
+                    }
+
+                    return;
+                }
+
+                this.pauseCamera();
+
+                let anyPassedOrQueued = false;
+
                 for (const code of codes) {
-                    if (this.isPaused) break;
-                    await this.handleScanResult(code, 'camera');
-                }
-                if (!this.options.keepCameraOpen) {
-                    this.closeScannerModal();
-                }
+                    if (this.isPaused) {
+                        break;
+                    }
 
-                return;
-            }
-
-            this.pauseCamera();
-
-            let anyPassedOrQueued = false;
-
-            for (const code of codes) {
-                if (this.isPaused) {
-                    break;
+                    const result = await this.handleScanResult(code, 'camera');
+                    if (result.passes || result.queued) {
+                        anyPassedOrQueued = true;
+                    }
                 }
 
-                const result = await this.handleScanResult(code, 'camera');
-                if (result.passes || result.queued) {
-                    anyPassedOrQueued = true;
-                }
-            }
+                if (anyPassedOrQueued) {
+                    if (this.options.keepCameraOpen && !this.isPaused) {
+                        this.resumeCamera();
+                    } else if (!this.options.keepCameraOpen) {
+                        this.closeScannerModal();
+                    }
 
-            if (anyPassedOrQueued) {
-                if (this.options.keepCameraOpen && !this.isPaused) {
+                    return;
+                }
+
+                if (!this.isPaused) {
                     this.resumeCamera();
-                } else if (!this.options.keepCameraOpen) {
-                    this.closeScannerModal();
                 }
-
-                return;
-            }
-
-            if (!this.isPaused) {
-                this.resumeCamera();
+            } finally {
+                this.isFrameProcessing = false;
+                this.replayQueuedScan();
             }
         },
 

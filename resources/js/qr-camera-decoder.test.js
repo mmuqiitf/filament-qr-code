@@ -193,9 +193,17 @@ describe('native decoder module', () => {
             'TOP-RIGHT',
             'BOTTOM',
         ]);
+
+        // Empty frames still fire onResults([]) in multiCode so callers can clear in-view state.
+        const originalDetect = FakeBarcodeDetector.prototype.detect;
+        FakeBarcodeDetector.prototype.detect = vi.fn(async () => []);
+        await rafCallback(300);
+        expect(onResults).toHaveBeenCalledTimes(2);
+        expect(onResults.mock.calls[1][0]).toEqual([]);
         await multiScanner.stop();
 
         // scanFileAll returns all unique sorted values.
+        FakeBarcodeDetector.prototype.detect = originalDetect;
         vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
         expect(await multiScanner.scanFileAll(new Blob(['x']))).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
     });

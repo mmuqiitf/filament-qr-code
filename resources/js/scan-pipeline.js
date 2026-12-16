@@ -56,6 +56,45 @@ export function createScanDeduper({ now = () => Date.now(), multi: defaultMulti 
     };
 }
 
+export const DEFAULT_IN_VIEW_GRACE_MS = 500;
+
+export function createInViewTracker({ graceMs = DEFAULT_IN_VIEW_GRACE_MS, now = () => Date.now() } = {}) {
+    const tracked = new Map();
+
+    return {
+        update(codes = []) {
+            const currentTime = now();
+            const present = new Set(codes);
+            const expired = [];
+
+            for (const [code, entry] of tracked.entries()) {
+                if (entry.missingSince !== null && currentTime - entry.missingSince >= graceMs) {
+                    tracked.delete(code);
+                    expired.push(code);
+                }
+            }
+
+            const previouslyInView = new Set(tracked.keys());
+
+            for (const [code, entry] of tracked.entries()) {
+                if (!present.has(code) && entry.missingSince === null) {
+                    entry.missingSince = currentTime;
+                }
+            }
+
+            for (const code of present) {
+                tracked.set(code, { missingSince: null });
+            }
+
+            return { previouslyInView, expired };
+        },
+
+        clear() {
+            tracked.clear();
+        },
+    };
+}
+
 export function normalizeScanResult(result, { code, source, scanFailedMessage, failure = 'transient' }) {
     if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
         // The check never got a decision from the server (network, HTTP error, odd body).

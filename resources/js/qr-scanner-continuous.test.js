@@ -274,4 +274,49 @@ describe('QrScanner continuous mode', () => {
         expect(paused.wire.methodCalls.map(([, , { code }]) => code)).toEqual(['GOOD-1', 'BAD']);
         expect(paused.scanner.isPaused).toBe(true);
     });
+
+    it('replays a hardware burst held mid-multi-code frame after the frame loop completes without dropping it', async () => {
+        let resolveFirst;
+        const resolvers = new Map();
+        const { scanner, wire } = mountContinuous({
+            multiCode: true,
+            keepCameraOpen: true,
+            cooldownMs: 0,
+            respond: (key, method, { code }) => new Promise((resolve) => {
+                resolvers.set(code, resolve);
+                if (code === 'CAM-1') resolveFirst = resolve;
+            }),
+        });
+        const dropped = [];
+        window.addEventListener('qr-scan-dropped', (event) => dropped.push(event.detail));
+        scanner.isModalOpen = true;
+        scanner.html5Qrcode = { pause: () => {}, resume: () => {} };
+
+        const framePromise = scanner.onCameraDecodeFrame(['CAM-1', 'CAM-2']);
+
+        // Hardware burst arrives while CAM-1 check is still in flight; second burst overflows once.
+        expect(scanner.holdScan('GUN-1', 'hardware')).toBe(true);
+        expect(scanner.holdScan('GUN-2', 'hardware')).toBe(true);
+        expect(dropped).toEqual([{ value: 'GUN-2', field: 'sku', source: 'hardware' }]);
+
+        resolveFirst(accepted('CAM-1'));
+        while (!resolvers.has('CAM-2')) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        resolvers.get('CAM-2')(accepted('CAM-2'));
+        await framePromise;
+
+        // Replay schedules on $nextTick after the frame loop ends and processes GUN-1 cleanly.
+        while (!resolvers.has('GUN-1')) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        resolvers.get('GUN-1')(accepted('GUN-1'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(wire.methodCalls.map(([, , { code, source }]) => [code, source])).toEqual([
+            ['CAM-1', 'camera'],
+            ['CAM-2', 'camera'],
+            ['GUN-1', 'hardware'],
+        ]);
+    });
 });

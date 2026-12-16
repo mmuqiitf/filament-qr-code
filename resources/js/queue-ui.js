@@ -199,7 +199,9 @@ export function offlineQueueUiMixin() {
 
             if (failed) this.offlineQueue.queue.update(added.entry.id, { attempts: 1 });
 
-            this.queuePaused = null;
+            if (kick) {
+                this.queuePaused = null;
+            }
             clearTimeout(this.queueTimer);
             this.queueSynced = 0;
             this.refreshQueueView();

@@ -1,6 +1,6 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { normalizeCode } from './scan-pipeline.js';
+import { createInViewTracker, normalizeCode } from './scan-pipeline.js';
 import { inputRouter } from './input-router.js';
 import { announcerMixin, formatMessage } from './announcer.js';
 import { fallbackMessages } from './messages.js';
@@ -64,6 +64,16 @@ function normalizeValues(values) {
     return values && typeof values === 'object' && !Array.isArray(values) ? { ...values } : {};
 }
 
+function countCapturedCodes(values) {
+    return Object.values(normalizeValues(values)).reduce((total, value) => {
+        if (Array.isArray(value)) {
+            return total + value.filter((item) => item !== '' && item !== null && item !== undefined).length;
+        }
+
+        return value !== '' && value !== null && value !== undefined ? total + 1 : total;
+    }, 0);
+}
+
 /**
  * Alpine component for QrScanSequence container. Options live in
  * `this.options` and follow the server through data-qr-options on the
@@ -72,6 +82,8 @@ function normalizeValues(values) {
 export default function qrScanSequenceComponent({ fields = [], editable = true, values = undefined, cameraStorageKey = null, ...options } = {}) {
     const storageKey = cameraStorageKey || storageKeyFor('sequence');
     const rejectedFrameCodes = new Map();
+    const inViewTracker = createInViewTracker();
+    const capturedInView = new Set();
     const REJECT_COOLDOWN_MS = 1500;
 
     return {
@@ -539,6 +551,8 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         async stopScanner() {
+            inViewTracker.clear();
+            capturedInView.clear();
             await stopCameraFeed(this, 'sequence scanner');
 
             if (this.decoderIsStale) {
@@ -620,17 +634,6 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             }
         },
 
-        isCodeAlreadyCaptured(code, currentKey = null) {
-            if (currentKey && this.isRepeating(currentKey)) {
-                const list = this.results[currentKey];
-                return Array.isArray(list) && list.includes(code);
-            }
-
-            return Object.values(this.results).some((value) => (
-                Array.isArray(value) ? value.includes(code) : value === code
-            ));
-        },
-
         async processFrame(hits, source = 'camera') {
             const currentField = this.getCurrentField();
             if (!currentField || this.isPaused || this.isChecking) {
@@ -638,11 +641,12 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             }
 
             const rawCodes = extractFrameCodes(hits);
-            if (rawCodes.length === 0) {
-                return;
-            }
 
             if (!this.options.multiCode) {
+                if (rawCodes.length === 0) {
+                    return;
+                }
+
                 return this.processScan(rawCodes[0], source);
             }
 
@@ -659,6 +663,9 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 unique.push(trimmed);
             }
 
+            const { expired } = inViewTracker.update(unique);
+            expired.forEach((code) => capturedInView.delete(code));
+
             if (unique.length === 0) {
                 return;
             }
@@ -672,7 +679,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             const now = Date.now();
             const candidates = unique.filter((code) => {
-                if (this.isCodeAlreadyCaptured(code, currentField.key)) {
+                if (capturedInView.has(code)) {
                     return false;
                 }
 
@@ -716,6 +723,9 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 }
 
                 this.results[field.key] = code;
+                if (source === 'camera') {
+                    capturedInView.add(code);
+                }
 
                 if (this.$wire) {
                     this.$wire.set(this.statePathFor(field.key), code);
@@ -750,7 +760,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             }
 
             this.emitFeedback();
-            this.announceBatchAccepted(accepted, this.isCompleted);
+            this.announceBatchAccepted(accepted, this.isCompleted, countCapturedCodes(this.results));
 
             if (this.isCompleted) {
                 this.stopScanner();
@@ -826,8 +836,11 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             this.applyPendingOptions();
 
-            if (acceptedSteps.length > 0 && source !== 'manual') {
-                this.emitFeedback();
+            if (source === 'camera') {
+                acceptedSteps.forEach((entry) => entry.code && capturedInView.add(entry.code));
+                if (result.passes && result.finished && result.code) {
+                    capturedInView.add(result.code);
+                }
             }
 
             for (const entry of acceptedSteps) {
@@ -852,8 +865,15 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             this.stepError = null;
             this.isCompleted = Boolean(result.completed && !result.reset);
 
+            if (source !== 'manual') {
+                this.emitFeedback();
+            }
+
             if (acceptedSteps.length > 0) {
-                this.announceBatchAccepted(acceptedSteps, Boolean(result.completed));
+                const totalCount = countCapturedCodes((result.completed && result.reset) ? completedValues : this.results);
+                this.announceBatchAccepted(acceptedSteps, Boolean(result.completed), totalCount);
+            } else {
+                this.announceAccepted(null, result.code ?? codes[0], Boolean(result.completed));
             }
 
             if (result.completed) {
@@ -869,14 +889,15 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return result;
         },
 
-        announceBatchAccepted(acceptedSteps, completed) {
+        announceBatchAccepted(acceptedSteps, completed, totalCount = null) {
             if (acceptedSteps.length === 1) {
                 this.announceAccepted(acceptedSteps[0].step, acceptedSteps[0].code, completed);
 
                 return;
             }
 
-            const parts = [formatMessage(this.options.batchAddedAnnouncement, { added: acceptedSteps.length, count: Object.keys(this.results).length })];
+            const count = totalCount ?? countCapturedCodes(this.results);
+            const parts = [formatMessage(this.options.batchAddedAnnouncement, { added: acceptedSteps.length, count })];
             if (completed) {
                 parts.push(this.options.completedAnnouncement);
             }
@@ -986,11 +1007,13 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
         // Remove one mis-scanned code from a repeat step.
         async removeCode(key, index) {
+            capturedInView.clear();
             return this.runStepAction(key, 'removeStepCode', { step: key, index });
         },
 
         // The Clear control: empty a step (usually sticky) and ask for it again.
         async clearStep(key) {
+            capturedInView.clear();
             return this.runStepAction(key, 'clearStep', { step: key });
         },
 
@@ -1068,6 +1091,13 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             // Remove and Clear only resync state: no feedback, no step events.
             if (quiet) return result;
+
+            if (source === 'camera' && !quiet) {
+                const capturedCode = result.code ?? code;
+                if (capturedCode) {
+                    capturedInView.add(capturedCode);
+                }
+            }
 
             if (source !== 'manual') this.emitFeedback();
 

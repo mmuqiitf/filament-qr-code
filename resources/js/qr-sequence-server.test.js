@@ -39,6 +39,8 @@ function captureEvents(...names) {
 }
 
 afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     inputRouter().destroy();
     document.body.innerHTML = '';
 });
@@ -265,21 +267,51 @@ describe('sequence server path', () => {
         ]);
     });
 
-    it('filters already-captured codes on subsequent multiCode frames and fills client-only sequences', async () => {
-        const { wire, sequence } = mountSequence((key, method, args) => result({
-            code: args.code,
-            step: args.step,
-            next_step: 'serial',
-            values: { po: 'PO-1', sku: args.code },
-        }), { multiCode: true });
-        sequence.results = { po: 'PO-1' };
-        sequence.setCurrentField(1);
+    it('filters captured codes only while continuously in view, allowing deliberate rescan for another step', async () => {
+        vi.useFakeTimers();
+        const { wire, sequence } = mountSequence((key, method, args) => {
+            if (args.step === 'po') {
+                return result({
+                    code: args.code,
+                    step: 'po',
+                    next_step: 'sku',
+                    values: { po: args.code },
+                });
+            }
 
-        // PO-1 is already filled, so only SKU-1 is sent as a single-item check.
-        await sequence.processFrame(['PO-1', 'SKU-1'], 'camera');
+            return result({
+                code: args.code,
+                step: 'sku',
+                next_step: 'serial',
+                values: { po: 'BIN-1', sku: args.code },
+            });
+        }, { multiCode: true });
+
+        // Frame 1 captures BIN-1 for step 1; frame 2 still sees BIN-1 in view so only SKU-1 is checked.
+        await sequence.processFrame(['BIN-1'], 'camera');
+        await sequence.processFrame(['BIN-1', 'SKU-1'], 'camera');
         expect(wire.methodCalls).toEqual([
+            ['form.receipt', 'handleStepScan', { step: 'po', code: 'BIN-1', source: 'camera' }],
             ['form.receipt', 'handleStepScan', { step: 'sku', code: 'SKU-1', source: 'camera' }],
         ]);
+
+        // Same barcode (BIN-1) can be deliberately scanned again for another step once removed from view past grace.
+        const confirm = mountSequence((key, method, args) => result({
+            code: args.code,
+            step: args.step,
+            completed: args.step === 'sku',
+            next_step: args.step === 'po' ? 'sku' : null,
+            values: args.step === 'po' ? { po: 'BIN-1' } : { po: 'BIN-1', sku: 'BIN-1' },
+        }), {
+            multiCode: true,
+            fields: [{ key: 'po', label: 'Bin' }, { key: 'sku', label: 'Confirm Bin' }],
+        });
+        await confirm.sequence.processFrame(['BIN-1'], 'camera');
+        expect(confirm.sequence.results).toEqual({ po: 'BIN-1' });
+        await confirm.sequence.processFrame([], 'camera');
+        vi.advanceTimersByTime(600);
+        await confirm.sequence.processFrame(['BIN-1'], 'camera');
+        expect(confirm.sequence.results).toEqual({ po: 'BIN-1', sku: 'BIN-1' });
 
         // Client-only sequence fills remaining active steps in one frame.
         const clientEvents = captureEvents('qr-sequence-step', 'qr-sequence-completed');
@@ -290,6 +322,57 @@ describe('sequence server path', () => {
         expect(client.isCompleted).toBe(true);
         expect(clientEvents.filter(([name]) => name === 'qr-sequence-step')).toHaveLength(3);
         expect(clientEvents.filter(([name]) => name === 'qr-sequence-completed')).toHaveLength(1);
+    });
+
+    it('announces total code count across repeat steps/reset and announces finish-only frames', async () => {
+        const repeatFields = [{ key: 'serials', label: 'Serials' }];
+        const repeatSteps = [{ key: 'serials', repeating: true, repeat: 2 }];
+
+        const { sequence } = mountSequence(() => ({
+            ...result({
+                code: 'SN-2',
+                step: 'serials',
+                completed: true,
+                reset: true,
+                next_step: 'serials',
+                values: {},
+            }),
+            accepted_steps: [
+                { step: 'serials', code: 'SN-1', skipped: [] },
+                { step: 'serials', code: 'SN-2', skipped: [] },
+            ],
+        }), {
+            multiCode: true,
+            fields: repeatFields,
+            steps: repeatSteps,
+            batchAddedAnnouncement: 'Added :added items (:count total)',
+            completedAnnouncement: 'Sequence complete.',
+        });
+
+        await sequence.processFrame(['SN-1', 'SN-2'], 'camera');
+        expect(sequence.announcement).toBe('Added 2 items (2 total). Sequence complete.');
+
+        // Finish-only frame completes silently if not handled explicitly when accepted_steps is empty.
+        const { sequence: finisher } = mountSequence(() => ({
+            ...result({
+                code: 'DONE',
+                step: 'serials',
+                completed: true,
+                finished: true,
+                next_step: null,
+                values: { serials: ['SN-1'] },
+            }),
+            accepted_steps: [],
+        }), {
+            multiCode: true,
+            fields: repeatFields,
+            steps: repeatSteps,
+            completedAnnouncement: 'Sequence complete.',
+        });
+
+        await finisher.processFrame(['DONE', 'EXTRA'], 'camera');
+        expect(finisher.announcement).toBe('Sequence complete.');
+        expect(finisher.isCompleted).toBe(true);
     });
 
     it('throttles repeated rejected multiCode frames for the same step without blocking valid codes', async () => {

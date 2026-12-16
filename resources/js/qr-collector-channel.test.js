@@ -270,6 +270,32 @@ describe('collector multi-code frames', () => {
         expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.']);
     });
 
+    it('keeps suppressing duplicates across brief missed frames and clears them after empty frames exceed grace', async () => {
+        vi.useFakeTimers();
+        stubWindow();
+        const collector = makeCollector({
+            statePath: 'data.codes',
+            multiCode: true,
+            allowDuplicates: false,
+            delayBetweenScansMs: 1200,
+        });
+        collector.$wire = { set: vi.fn() };
+
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        vi.advanceTimersByTime(1100);
+        // Brief 1-frame decode miss for PRD-1 around cooldown expiry should not drop suppression.
+        await collector.handleDetectedFrame(['PRD-2']);
+        vi.advanceTimersByTime(200);
+        await collector.handleDetectedFrame(['PRD-1', 'PRD-2']);
+        expect(collector.rejectionReasons).toEqual([]);
+
+        // Pulling labels out of view produces empty frames; once grace expires, rescanning rejects once.
+        await collector.handleDetectedFrame([]);
+        vi.advanceTimersByTime(600);
+        await collector.handleDetectedFrame(['PRD-1']);
+        expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.']);
+    });
+
     it('increments each distinct code once per cooldown in quantity mode', async () => {
         vi.useFakeTimers();
         stubWindow();
