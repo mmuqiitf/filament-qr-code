@@ -432,6 +432,18 @@ final class StepEvaluator
     }
 
     /**
+     * Key of the final step in sequence order, or empty string when none exist.
+     *
+     * @param  array<int|string, ScanStep>  $steps
+     */
+    public static function lastStepKey(array $steps): string
+    {
+        $orderedSteps = array_values($steps);
+
+        return $orderedSteps === [] ? '' : $orderedSteps[count($orderedSteps) - 1]->getKey();
+    }
+
+    /**
      * @param  array<int, ScanStep>  $steps
      * @param  array<string, mixed>  $values
      * @param  array<int|string, mixed>|Closure|null  $validateAllUsing
@@ -444,7 +456,7 @@ final class StepEvaluator
         }
 
         $orderedSteps = array_values($steps);
-        $lastStep = $orderedSteps === [] ? '' : $orderedSteps[count($orderedSteps) - 1]->getKey();
+        $lastStep = self::lastStepKey($orderedSteps);
 
         if ($validateAllUsing instanceof Closure) {
             $failures = $this->evaluateValue($validateAllUsing, ['values' => $values]);

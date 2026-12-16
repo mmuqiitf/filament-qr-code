@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
+use Mmuqiitf\FilamentQrCode\Support\ImageRouteSupport;
 use Mmuqiitf\FilamentQrCode\Support\LogoPathGuard;
 use Mmuqiitf\FilamentQrCode\Support\QrRenderSpec;
 
@@ -34,16 +35,11 @@ class QrImageController
             abort(422, (string) $validator->errors()->first());
         }
 
+        /** @var array<string, mixed> $validated */
         $validated = $validator->validated();
 
-        // Opt-in: only the canonical #rrggbb form.
-        if ((bool) config('qr-code.image_route.strict_colors', false)) {
-            foreach (['foreground', 'background'] as $key) {
-                if (isset($validated[$key]) && ! preg_match('/^#[0-9a-fA-F]{6}$/', (string) $validated[$key])) {
-                    abort(422, "The {$key} colour must be #rrggbb.");
-                }
-            }
-        }
+        ImageRouteSupport::assertStrictColors($validated);
+        $data = ImageRouteSupport::requireData($validated);
 
         $spec = QrRenderSpec::fromSignedParams($validated);
 
@@ -58,23 +54,8 @@ class QrImageController
             : (QrFormat::tryFrom($spec->formatValue() ?? 'svg') ?? QrFormat::Svg);
 
         $service = $spec->toService();
-        $service->generate((string) $validated['data']);
+        $service->generate($data);
 
-        return new Response(
-            $service->getRaw(),
-            200,
-            [
-                'Content-Type' => $format->getMimeType(),
-                'Cache-Control' => 'private, max-age='.self::maxAge().', immutable',
-                'X-Content-Type-Options' => 'nosniff',
-            ]
-        );
-    }
-
-    private static function maxAge(): int
-    {
-        $ttl = config('qr-code.image_route.ttl');
-
-        return is_numeric($ttl) && (int) $ttl > 0 ? min(86400, (int) $ttl * 60) : 86400;
+        return ImageRouteSupport::response($service->getRaw(), $format->getMimeType());
     }
 }

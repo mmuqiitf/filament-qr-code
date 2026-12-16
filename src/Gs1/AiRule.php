@@ -46,14 +46,6 @@ final readonly class AiRule
     ) {}
 
     /**
-     * Why `$value` cannot follow this AI, or null when it can.
-     */
-    public function rejectReason(string $value): ?string
-    {
-        return $this->rejection($value)['reason'] ?? null;
-    }
-
-    /**
      * Why `$value` cannot follow this AI, with the InvalidGs1Exception kind,
      * or null when it can.
      *

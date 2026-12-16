@@ -493,13 +493,19 @@ trait HasSequenceSteps
             $step,
             $code,
             $values,
-            function (string $key, string $raw): string {
-                $raw = $this->applyCodeNormalizer($raw);
-                $normalized = $this->normalizeStepValue($key, $raw);
-
-                return is_scalar($normalized) ? trim((string) $normalized) : $raw;
-            },
+            $this->componentCodeNormalizer(),
         );
+    }
+
+    /** @return Closure(string, string): string */
+    private function componentCodeNormalizer(): Closure
+    {
+        return function (string $key, string $raw): string {
+            $raw = $this->applyCodeNormalizer($raw);
+            $normalized = $this->normalizeStepValue($key, $raw);
+
+            return is_scalar($normalized) ? trim((string) $normalized) : $raw;
+        };
     }
 
     /** Provided by HasCodeNormalization. */
@@ -701,10 +707,7 @@ trait HasSequenceSteps
                     }
                 }
 
-                $orderedSteps = array_values($steps);
-                $lastStep = $orderedSteps === [] ? '' : $orderedSteps[count($orderedSteps) - 1]->getKey();
-
-                return [$lastStep, (string) $validator->errors()->first()];
+                return [StepEvaluator::lastStepKey($steps), (string) $validator->errors()->first()];
             },
             onWarning: function (string $message): void {
                 if (app()->isLocal()) {
@@ -728,12 +731,7 @@ trait HasSequenceSteps
             isContinuous: $this->isContinuous(),
             validateAllUsing: $this->validateAllUsing,
             repeatOverrideFor: fn (string $step): ?int => $this->getRepeatCountOverride($step),
-            normalizeComponentCode: function (string $key, string $raw): string {
-                $raw = $this->applyCodeNormalizer($raw);
-                $normalized = $this->normalizeStepValue($key, $raw);
-
-                return is_scalar($normalized) ? trim((string) $normalized) : $raw;
-            },
+            normalizeComponentCode: $this->componentCodeNormalizer(),
             onWriteValues: function (array $values): void {
                 $this->writeSequenceValues($values);
             },
