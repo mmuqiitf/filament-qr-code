@@ -4676,6 +4676,14 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 
 # Upgrade guide
 
+## From 1.4.0 to 1.4.1
+
+Run `php artisan filament:assets`. The scanner, collector, and sequence JavaScript adds opt-in multi-code frame decoding, sequence camera cooldown, and collector hardware-burst and camera-cleanup fixes.
+
+- **Multi-code per frame is opt-in.** Nothing changes on existing surfaces until you call `->multiCode()` or set `qr-code.camera.multi_code`. If you published `config/qr-code.php`, copy `camera.multi_code` (`false`) in if you want to customize it.
+- **Largest barcode wins in single-code mode.** When using native `BarcodeDetector` without `multiCode()`, frames containing multiple codes now select the detection with the largest bounding-box area instead of the first detection returned by the browser.
+- **New translation.** If you published `lang/vendor/filament-qr-code`, copy `announce_batch_added` into each locale.
+
 ## From 1.3.3 to 1.4.0
 
 Run `php artisan filament:assets`. The scanner, collector and station listener JavaScript gains the offline queue.

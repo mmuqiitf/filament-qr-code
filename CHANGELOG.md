@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-16
+
 ### Added
 
 - Multi-code per frame (`->multiCode()`, config `qr-code.camera.multi_code`, default `false`): opt-in decoding of multiple barcodes/QR codes from a single camera frame on native `BarcodeDetector` and custom multi-hit `setDecoder()` adapters (`html5-qrcode` falls back to one hit per frame). `QrCollector` / `QrCollectAction` process all new frame hits with per-code cooldowns and a single batched beep and announcement (`announce_batch_added` across all 7 locales); `QrScanner` supports multi-code frames in `ScanMode::Continuous`; `QrScanSequence` batches frame hits through `handleFrameScans` and matches the current step first so out-of-order labels on one package fill multiple steps cleanly.
@@ -14,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Native `BarcodeDetector` now selects the detection with the largest bounding-box area when `multiCode` is disabled, instead of taking whichever code the browser returns first.
+- Internal: consolidated server/client scan settlement (`QrScanSequence`), queued/item-rule dispatch (`QrCollector`), GS1 result application (`QrHardwareScanner`), and shared image-route guards/headers (`ImageRouteSupport`); removed unused internal/undocumented methods (`QrCodeService::hexToRgb()`, `HasQrRendering::renderQrDataUri()`, `AiRule::rejectReason()`, and dead JS `scannerFormatsConfig()` helpers) and redundant tests.
 
 ### Fixed
 
@@ -616,7 +619,8 @@ tagged or published; version history starts here.
   and Octane workers previously served pages without the package bundle).
 - Missing font files fall back to GD bitmap fonts instead of throwing.
 
-[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.3...v1.4.0
 [1.3.3]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.1...v1.3.2
