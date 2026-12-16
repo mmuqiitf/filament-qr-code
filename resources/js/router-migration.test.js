@@ -65,13 +65,50 @@ describe('router migration', () => {
         expect(inputRouter().hasTargetOfKind('sequence')).toBe(true);
     });
 
-    it('collector receives a burst when it is the only target', () => {
+    it('collector receives rapid gun bursts and holds one burst while busy without dropping it', async () => {
         document.body.innerHTML = '<div id="collector"></div>';
-        const collector = mountInto('collector', qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 0 }));
+        const collector = mountInto('collector', qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 1200 }));
 
-        typeBurst('PRD-1001');
+        // Rapid hardware bursts skip the camera delay and are all collected immediately.
+        typeBurst('GUN-1');
+        typeBurst('GUN-2');
+        typeBurst('GUN-3');
+        expect(collector.items.map(({ code }) => code)).toEqual(['GUN-3', 'GUN-2', 'GUN-1']);
+        collector.destroy();
 
-        expect(collector.items.map(({ code }) => code)).toEqual(['PRD-1001']);
+        // While an async check/delay locks processing, router holds one burst (`queued`) and replays it on release.
+        const routed = captureEvents('qr-scan-routed');
+        let releaseItemCheck;
+        const wire = createWireSpy({
+            respond: () => new Promise((resolve) => {
+                releaseItemCheck = resolve;
+            }),
+        });
+        document.body.innerHTML = '<div id="async-collector"></div>';
+        const checked = mountComponent(qrCollectorComponent({
+            sound: false,
+            vibrate: false,
+            delayBetweenScansMs: 1200,
+            hasItemRules: true,
+            componentKey: 'form.codes',
+        }), { element: document.getElementById('async-collector'), wire });
+
+        typeBurst('ASYNC-1');
+        typeBurst('ASYNC-2');
+        expect(routed.map((detail) => [detail.value, detail.reason])).toEqual([
+            ['ASYNC-1', 'first-listening'],
+            ['ASYNC-2', 'queued'],
+        ]);
+
+        releaseItemCheck({ passes: true, message: null });
+        await Promise.resolve();
+        await Promise.resolve();
+        vi.useRealTimers();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        releaseItemCheck({ passes: true, message: null });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        expect(checked.items.map(({ code }) => code)).toEqual(['ASYNC-2', 'ASYNC-1']);
     });
 
     it('listener no longer adds its own window keydown listener', () => {

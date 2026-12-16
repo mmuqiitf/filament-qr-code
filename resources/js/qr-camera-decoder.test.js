@@ -207,6 +207,33 @@ describe('native decoder module', () => {
         vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
         expect(await multiScanner.scanFileAll(new Blob(['x']))).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
     });
+
+    it('stops camera tracks when video.play() rejects', async () => {
+        const stopTrack = vi.fn();
+        const removeVideo = vi.fn();
+        const { FakeBarcodeDetector } = fakeDetector();
+        const module = createNativeDecoderModule(FakeBarcodeDetector);
+
+        vi.stubGlobal('document', {
+            getElementById: () => ({ appendChild: vi.fn() }),
+            createElement: () => ({
+                setAttribute: vi.fn(),
+                style: {},
+                play: vi.fn().mockRejectedValue(new Error('NotAllowedError')),
+                remove: removeVideo,
+            }),
+        });
+        vi.stubGlobal('navigator', {
+            mediaDevices: {
+                getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] })),
+            },
+        });
+
+        const scanner = new module.Html5Qrcode('reader', {});
+        await expect(scanner.start('cam-1', { fps: 10 }, vi.fn(), vi.fn())).rejects.toThrow('NotAllowedError');
+        expect(stopTrack).toHaveBeenCalledTimes(1);
+        expect(removeVideo).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('camera capabilities', () => {

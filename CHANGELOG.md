@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Native `BarcodeDetector` now selects the detection with the largest bounding-box area when `multiCode` is disabled, instead of taking whichever code the browser returns first.
 
+### Fixed
+
+- `QrScanSequence`: added a camera cooldown (`1500 ms` by default) so holding a label in view no longer fills multiple consecutive steps at once; repeating GS1 steps now compare against the normalized bracketed form to catch raw/FNC1 duplicates.
+- `QrCollector` / `QrCollectAction`: stopped dropping rapid hardware-wedge bursts during the camera `delayBetweenScansMs` window (with router `accept`/`hold` replay during async checks), throttled repeated single-code camera rejections and `announceUsing()` server calls per frame, merged CSV imports with concurrent live scans instead of overwriting them, and switched server CSV parsing to `fgetcsv()` so quoted multiline cells re-import cleanly.
+- Native `BarcodeDetector`: stops camera tracks and removes the video element if `video.play()` rejects during startup.
+
 ## [1.4.0] - 2026-12-09
 
 ### Opt-in offline queue and idempotent replay

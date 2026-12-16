@@ -777,19 +777,32 @@ class QrCollector extends Field
     {
         $csv = (string) preg_replace('/^\xEF\xBB\xBF/', '', $csv);
         $csv = str_replace(["\r\n", "\r"], "\n", $csv);
-        $lines = explode("\n", $csv);
-        $rows = [];
+        $stream = fopen('php://temp', 'r+');
 
-        foreach ($lines as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
-
-            $parsed = str_getcsv($line, ',', '"', '');
-            $rows[] = array_map(fn (?string $cell): string => $cell ?? '', $parsed);
+        if ($stream === false) {
+            return [];
         }
 
-        return $rows;
+        try {
+            fwrite($stream, $csv);
+            rewind($stream);
+
+            $rows = [];
+
+            while (($parsed = fgetcsv($stream, 0, ',', '"', '')) !== false) {
+                $cells = array_map(static fn (?string $cell): string => $cell ?? '', $parsed);
+
+                if (count($cells) === 1 && trim($cells[0]) === '') {
+                    continue;
+                }
+
+                $rows[] = $cells;
+            }
+
+            return $rows;
+        } finally {
+            fclose($stream);
+        }
     }
 
     protected function escapeCsvCell(string $value): string

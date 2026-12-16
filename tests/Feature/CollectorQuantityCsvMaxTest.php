@@ -217,6 +217,26 @@ it('imports CSV rows in quantity mode, merges quantities, respects GS1 and rejec
     });
 });
 
+it('imports quoted CSV cells containing embedded newlines cleanly', function (): void {
+    $test = Livewire::test(CollectorQtyCsvMaxLivewireComponent::class)
+        ->set('useQuantity', true);
+    $key = $test->instance()->keyOf('codes');
+
+    $csv = "code,qty\n\"LINE-1\nLINE-2\",3\n\"PLAIN, \"\"Q\"\"\",2\n";
+
+    $test->call('callSchemaComponentMethod', $key, 'importCollectorCsv', [
+        'csv' => $csv,
+        'existing' => [],
+    ])->assertReturned(function (array $result): bool {
+        return $result['items'] === [
+            ['code' => "LINE-1\nLINE-2", 'qty' => 3],
+            ['code' => 'PLAIN, "Q"', 'qty' => 2],
+        ]
+            && $result['added'] === 2
+            && $result['rejected'] === [];
+    });
+});
+
 it('renders quantity controls, max items badge, and csv buttons when enabled', function (): void {
     $html = Livewire::test(CollectorQtyCsvMaxLivewireComponent::class)
         ->set('useQuantity', true)

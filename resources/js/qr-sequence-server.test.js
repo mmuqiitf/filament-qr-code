@@ -404,4 +404,35 @@ describe('sequence server path', () => {
         expect(sequence.results).toEqual({ po: 'PO-1' });
         expect(sequence.getCurrentField().key).toBe('sku');
     });
+
+    it('throttles repeated identical camera scans so one held label does not fill every step', () => {
+        vi.useFakeTimers();
+        const { sequence } = mountSequence(() => null, {
+            serverCheck: false,
+            cooldownMs: 1500,
+        });
+
+        // Holding PO-1 across camera frames only accepts step 1 (po); distinct SKU-1 advances immediately.
+        sequence.processScan('PO-1', 'camera');
+        sequence.processScan('PO-1', 'camera');
+        expect(sequence.results).toEqual({ po: 'PO-1' });
+        expect(sequence.getCurrentField().key).toBe('sku');
+
+        sequence.processScan('SKU-1', 'camera');
+        expect(sequence.results).toEqual({ po: 'PO-1', sku: 'SKU-1' });
+        expect(sequence.getCurrentField().key).toBe('serial');
+
+        // After cooldown elapses, the same value is allowed again; hardware scans bypass camera cooldown.
+        vi.advanceTimersByTime(1500);
+        sequence.processScan('SKU-1', 'camera');
+        expect(sequence.results).toEqual({ po: 'PO-1', sku: 'SKU-1', serial: 'SKU-1' });
+
+        const { sequence: gun } = mountSequence(() => null, {
+            serverCheck: false,
+            cooldownMs: 1500,
+        });
+        gun.processScan('BIN-1', 'hardware');
+        gun.processScan('BIN-1', 'hardware');
+        expect(gun.results).toEqual({ po: 'BIN-1', sku: 'BIN-1' });
+    });
 });

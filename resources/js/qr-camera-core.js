@@ -514,17 +514,24 @@ export function createNativeDecoderModule(Detector) {
 
         async start(cameraId, config = {}, onSuccess = () => {}, onError = () => {}) {
             const deviceConstraint = typeof cameraId === 'string' ? { deviceId: { exact: cameraId } } : cameraId;
-            this.stream = await navigator.mediaDevices.getUserMedia({ video: deviceConstraint, audio: false });
+            const stream = await navigator.mediaDevices.getUserMedia({ video: deviceConstraint, audio: false });
+            this.stream = stream;
 
             const video = document.createElement('video');
             video.muted = true;
             video.playsInline = true;
             video.setAttribute('playsinline', '');
             video.style.width = '100%';
-            video.srcObject = this.stream;
+            video.srcObject = stream;
             document.getElementById(this.elementId)?.appendChild(video);
             this.video = video;
-            await video.play();
+
+            try {
+                await video.play();
+            } catch (error) {
+                await this.stop();
+                throw error;
+            }
 
             const interval = 1000 / Math.max(1, config.fps ?? 10);
             let last = 0;

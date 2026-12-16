@@ -201,4 +201,72 @@ describe('collector CSV import and export', () => {
         });
         expect(collector.$wire.set).toHaveBeenLastCalledWith('data.codes', [{ code: 'PRD-1', qty: 3 }]);
     });
+
+    it('merges CSV import additions with live scans made while the request is in flight', async () => {
+        stubWindow();
+        let resolveImport;
+        const collector = makeCollector({
+            state: [{ code: 'PRD-1', qty: 1 }],
+            statePath: 'data.codes',
+            quantity: true,
+            csvImport: true,
+            componentKey: 'form.codes',
+        });
+        collector.$wire = {
+            set: vi.fn(),
+            callSchemaComponentMethod: vi.fn(() => new Promise((resolve) => {
+                resolveImport = resolve;
+            })),
+        };
+
+        const importPromise = collector.importCsvText('code,qty\nPRD-1,2\nPRD-2,3\n');
+
+        // Live scans arrive while CSV import is still in flight on the server.
+        collector.handleDetectedCode('PRD-1');
+        collector.handleDetectedCode('PRD-LIVE');
+
+        resolveImport({
+            items: [
+                { code: 'PRD-1', qty: 3 },
+                { code: 'PRD-2', qty: 3 },
+            ],
+            added: 2,
+            rejected: [],
+        });
+        await importPromise;
+
+        expect(collector.items.map(({ code, qty }) => ({ code, qty }))).toEqual([
+            { code: 'PRD-LIVE', qty: 1 },
+            { code: 'PRD-1', qty: 4 },
+            { code: 'PRD-2', qty: 3 },
+        ]);
+
+        // Non-quantity mode also keeps concurrent live scans and ignores duplicates of them from CSV.
+        let resolvePlainImport;
+        const plain = makeCollector({
+            state: ['A-1'],
+            statePath: 'data.plain',
+            allowDuplicates: false,
+            csvImport: true,
+            componentKey: 'form.plain',
+        });
+        plain.$wire = {
+            set: vi.fn(),
+            callSchemaComponentMethod: vi.fn(() => new Promise((resolve) => {
+                resolvePlainImport = resolve;
+            })),
+        };
+
+        const plainPromise = plain.importCsvText('code\nLIVE-1\nIMP-2\n');
+        plain.handleDetectedCode('LIVE-1');
+
+        resolvePlainImport({
+            items: ['A-1', 'LIVE-1', 'IMP-2'],
+            added: 2,
+            rejected: [],
+        });
+        await plainPromise;
+
+        expect(plain.items.map(({ code }) => code)).toEqual(['LIVE-1', 'A-1', 'IMP-2']);
+    });
 });

@@ -1,6 +1,6 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { createInViewTracker, normalizeCode } from './scan-pipeline.js';
+import { createInViewTracker, createScanDeduper, normalizeCode } from './scan-pipeline.js';
 import { inputRouter } from './input-router.js';
 import { announcerMixin, formatMessage } from './announcer.js';
 import { fallbackMessages } from './messages.js';
@@ -43,6 +43,7 @@ const DEFAULT_OPTIONS = {
     preferRearCamera: true,
     formats: [],
     multiCode: false,
+    cooldownMs: 1500,
     statePrefix: 'data',
     componentStatePath: null,
     serverCheck: false,
@@ -84,6 +85,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
     const rejectedFrameCodes = new Map();
     const inViewTracker = createInViewTracker();
     const capturedInView = new Set();
+    const deduper = createScanDeduper();
     const REJECT_COOLDOWN_MS = 1500;
 
     return {
@@ -226,6 +228,9 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
          */
         resetTo(seeded = {}, { writeState = true } = {}) {
             this.results = normalizeValues(seeded);
+            deduper.reset();
+            inViewTracker.clear();
+            capturedInView.clear();
             this.stepError = null;
             this.isPaused = false;
             this.isCompleted = false;
@@ -553,6 +558,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         async stopScanner() {
             inViewTracker.clear();
             capturedInView.clear();
+            deduper.reset();
             await stopCameraFeed(this, 'sequence scanner');
 
             if (this.decoderIsStale) {
@@ -587,9 +593,18 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            const { serverCheck, componentKey, componentStatePath } = this.options;
+            const { serverCheck, componentKey, componentStatePath, cooldownMs } = this.options;
+            const checkServer = Boolean(serverCheck && componentKey && this.$wire);
 
-            if (serverCheck && componentKey && this.$wire) {
+            if (checkServer && this.isChecking) {
+                return;
+            }
+
+            if (source === 'camera' && deduper.isDuplicate(trimmed, cooldownMs)) {
+                return;
+            }
+
+            if (checkServer) {
                 return this.processServerScan(currentField, trimmed, source)
                     .finally(() => this.replayQueuedScan());
             }
@@ -1161,6 +1176,9 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         resetSequence() {
+            deduper.reset();
+            inViewTracker.clear();
+            capturedInView.clear();
             this.currentFieldIndex = 0;
             this.results = {};
             this.stepError = null;
