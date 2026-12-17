@@ -27,15 +27,15 @@ QrHardwareScannerListener::make()
 | GS1 station listener (`QrHardwareScannerListener::make()->gs1()`) | `queueWhenOffline()` is set. Without `gs1()` it does not queue | `handleGs1Scan()` with `scanId` and `queuedAt`, deduplicated by the ledger |
 | `QrCollector` | it has `itemRules()` / `gs1()`, or the host Livewire component defines `handleCollectorScan()`. Otherwise it accepts in the browser and queue mode shows the banner | `checkCollectorItem()` (no side effects), then the host hook `handleCollectorScan($code, $scanId, $queuedAt)`; the hook dedupes its own work with `ScanReplay::once()` |
 | `QrCollectAction` | the host Livewire component defines `handleCollectorScan()`. Otherwise queue mode shows the banner | the host hook, as for the collector |
-| `QrScanSequence` | never in 1.4.0: queue mode becomes `block` | none |
+| `QrScanSequence` | statically linear, server-checked sequences (no `when()`, `optional()`, `repeat()`, or `continuous()`); non-linear server sequences become `block`, client-only fall back to `banner` | full replay via the scan ledger (`ScanReplay::once()`, step hooks, `onCompleted()` and events run once) |
 
 Details per surface: [Scanning](scanning.md) (the `queueWhenOffline()` entry) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline). A worked example is in the [offline queue recipe](recipes/offline-queue.md).
 
 ## What the operator sees
 
-Held scans are **pending**, not applied: nothing changes in the field or the list until the server answers. One quiet text line under the field shows the state with a coloured dot: "Offline. Scans are saved and sent later." with a count, "Sending 2 of 3", "All sent", or "Sent" when some were refused. A collector shows held scans as warning "Waiting to send" rows above the list, and its header adds a waiting count. A single field keeps only its newest held scan.
+Held scans are **pending**, not applied: nothing changes in the field, the sequence values or the list until the server answers. One quiet text line under the field shows the state with a coloured dot: "Offline. Scans are saved and sent later." with a count, "Sending 2 of 3", "Paused on SKU. Retry, skip, or discard.", "All sent", or "Sent" when some were refused. A collector shows held scans as warning "Waiting to send" rows above the list, and its header adds a waiting count. A linear `QrScanSequence` shows pending steps with a "Waiting to send" badge and waiting chip indicator, advances the cursor so you can scan all steps offline, and holds completion (`onCompleted()`, `ScanSequenceCompleted`, `autoSubmit()`) until the queued batch drains. A single field keeps only its newest held scan.
 
-A scan the server refuses on replay is not beeped at and does not pause a continuous field. It goes behind a red **Failed** link, which opens a list with **Retry** and **Discard**. A 419 (session expired) or 401/403 pauses sending and keeps the held scans; the line offers **Reload page** or **Retry**.
+A scan the server refuses on replay is not beeped at and does not pause a continuous field. On a scanner, collector or station listener, it goes behind a red **Failed** link, which opens a list with **Retry** and **Discard**. On a linear `QrScanSequence`, a failing or rejected step **halts at the head** of the queue (`Paused on <Step>. Retry, skip, or discard.`) without advancing to later queued steps behind it: the step shows **Retry**, **Skip** (drops only that halted step and resumes replaying later queued steps), and **Discard** (drops the halted step and all queued scans behind it), or you can scan or type a replacement directly on that step. A 419 (session expired) or 401/403 pauses sending and keeps the held scans; the line offers **Reload page** or **Retry**.
 
 ![A scanner field offline with three held scans: the status line reads "Offline. Scans are saved and sent later. 3", and a single field shows "Held, will send automatically"](images/offline-queue-held.png)
 
@@ -77,7 +77,7 @@ Full table: [Reference](reference.md#configuration).
 
 ## Known caveats
 
-- **Scan sequences do not queue in 1.4.0.** They block. Sequence queueing is planned for 1.4.x.
+- **Non-linear scan sequences do not queue.** A `QrScanSequence` with `when()`, `optional()`, `repeat()`, or `continuous()` degrades to `block` in queue mode; client-only sequences fall back to `banner`. Offline queueing supports statically linear, server-checked sequences only.
 - **The collector hook path has no ledger record of its own.** If the host hook already ran and its answer was lost, a retry that arrives after the replay window is rejected as expired even though the work was done. Keep `queue.ttl_minutes` below `ledger.max_age_minutes`.
 - **Retry on the Failed list is a new scan.** It sends the code with a new id, so a host hook runs again for it.
 - **The `qr-collector-item-added` window event is browser-only.** Nothing is queued for it; a host that forwards it to the server should use the hook instead.

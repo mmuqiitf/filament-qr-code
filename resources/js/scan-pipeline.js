@@ -120,6 +120,28 @@ export function normalizeScanResult(result, { code, source, scanFailedMessage, f
     return normalized;
 }
 
+async function callQueuedSchemaMethod(wire, { componentKey, method, args, scanId, errorLabel, normalize, fallback }) {
+    const stopIntercepting = scanId
+        ? quietTransientErrors(wire, 'callSchemaComponentMethod', (params) => params?.[2]?.scanId === scanId)
+        : () => {};
+
+    try {
+        const result = await wire.callSchemaComponentMethod(componentKey, method, args);
+
+        return normalize(result);
+    } catch (error) {
+        const failure = classifyError(error);
+
+        if (!scanId) {
+            console.error(errorLabel, error);
+        }
+
+        return fallback(failure);
+    } finally {
+        stopIntercepting();
+    }
+}
+
 /**
  * Send one scan to the field's handleScan(). Never throws: a call that did
  * not reach a decision comes back with checked: false and `failure`
@@ -128,29 +150,67 @@ export function normalizeScanResult(result, { code, source, scanFailedMessage, f
  * With a scanId, Livewire's own error modal is skipped for transient
  * failures: the offline queue retries them.
  */
-export async function requestScanCheck(wire, { componentKey, code, source, scanFailedMessage, scanId = null, queuedAt = null, method = 'handleScan' }) {
+export function requestScanCheck(wire, { componentKey, code, source, scanFailedMessage, scanId = null, queuedAt = null, method = 'handleScan' }) {
     const args = method === 'handleScan' ? { code, source } : { code };
 
     if (scanId) args.scanId = scanId;
     if (scanId && queuedAt) args.queuedAt = queuedAt;
 
-    const stopIntercepting = scanId ? quietTransientErrors(wire, 'callSchemaComponentMethod', (params) => params?.[2]?.scanId === scanId) : () => {};
+    return callQueuedSchemaMethod(wire, {
+        componentKey,
+        method,
+        args,
+        scanId,
+        errorLabel: 'QR scan check failed:',
+        normalize: (result) => normalizeScanResult(result, { code, source, scanFailedMessage }),
+        fallback: (failure) => normalizeScanResult(null, { code, source, scanFailedMessage, failure }),
+    });
+}
 
-    try {
-        const result = await wire.callSchemaComponentMethod(componentKey, method, args);
+/**
+ * Send one sequence check (handleStepScan, handleFrameScans, or completeQueuedSequence).
+ * Preserves the SequenceScanResult payload alongside queue flags (`checked`, `failure`,
+ * `inFlight`, `duplicate`, `ledgerUnavailable`).
+ */
+export function requestSequenceCheck(wire, { componentKey, method = 'handleStepScan', args = {}, scanId = null, queuedAt = null, scanFailedMessage }) {
+    const payload = { ...args };
 
-        return normalizeScanResult(result, { code, source, scanFailedMessage });
-    } catch (error) {
-        const failure = classifyError(error);
+    if (scanId) payload.scanId = scanId;
+    if (scanId && queuedAt) payload.queuedAt = queuedAt;
 
-        if (!scanId) {
-            console.error('QR scan check failed:', error);
-        }
+    const failedSequenceResult = (failure) => ({
+        passes: false,
+        checked: false,
+        failure,
+        step: payload.step ?? null,
+        next_step: payload.step ?? null,
+        message: scanFailedMessage,
+        values: {},
+        accepted_steps: [],
+    });
 
-        return normalizeScanResult(null, { code, source, scanFailedMessage, failure });
-    } finally {
-        stopIntercepting();
-    }
+    return callQueuedSchemaMethod(wire, {
+        componentKey,
+        method,
+        args: payload,
+        scanId,
+        errorLabel: 'QR sequence check failed:',
+        normalize: (result) => {
+            if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
+                return failedSequenceResult('transient');
+            }
+
+            return {
+                ...result,
+                checked: true,
+                failure: null,
+                inFlight: result.in_flight === true,
+                duplicate: result.duplicate === true,
+                ledgerUnavailable: result.ledger_unavailable === true,
+            };
+        },
+        fallback: failedSequenceResult,
+    });
 }
 
 /**

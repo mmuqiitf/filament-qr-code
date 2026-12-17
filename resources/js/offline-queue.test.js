@@ -395,3 +395,78 @@ describe('replayer backoff', () => {
         expect(send.mock.calls.map(([entry]) => entry.id)).toEqual(['1', '1']);
     });
 });
+
+describe('haltOnFailure sequence mode', () => {
+    it('halts at the front on failure, leaves later entries pending, and resumes or discards cleanly', async () => {
+        const storage = memoryStorage();
+        const queue = createOfflineQueue({ key: 'fqc:queue:v1:seq', storage });
+        const halted = [];
+        const sent = [];
+        const results = [
+            { passes: true, checked: true },
+            { passes: false, checked: true, message: 'Unknown SKU' },
+            { passes: true, checked: true },
+            { passes: true, checked: true },
+        ];
+        const replayer = createReplayer({
+            queue,
+            lockName: 'seq',
+            haltOnFailure: true,
+            locks: undefined,
+            send: async (entry) => {
+                sent.push([entry.id, entry.step, entry.code]);
+
+                return results.shift();
+            },
+            onHalted: (entry, result) => halted.push([entry.id, result.message]),
+        });
+
+        queue.enqueue({ id: '1', step: 'po', code: 'PO-1' });
+        queue.enqueue({ id: '2', step: 'sku', code: 'BAD-SKU' });
+        queue.enqueue({ id: '3', step: 'serial', code: 'SN-1' });
+
+        await replayer.kick();
+
+        expect(sent).toEqual([['1', 'po', 'PO-1'], ['2', 'sku', 'BAD-SKU']]);
+        expect(halted).toEqual([['2', 'Unknown SKU']]);
+        expect(queue.size()).toBe(2);
+        expect(queue.halted()).toMatchObject({ id: '2', step: 'sku', status: 'halted', failure: { reason: 'rejected', message: 'Unknown SKU' } });
+        expect(queue.pending().map((entry) => entry.id)).toEqual(['2', '3']);
+
+        // Subsequent forced kicks do not skip past the halted head.
+        await replayer.kick({ force: true });
+        expect(sent).toHaveLength(2);
+
+        // Resuming the halted entry with a corrected code drains it and everything behind it.
+        expect(queue.resumeHalted('2', { id: '2b', code: 'SKU-1' })).toBe(true);
+        await replayer.kick({ force: true });
+
+        expect(sent).toEqual([
+            ['1', 'po', 'PO-1'],
+            ['2', 'sku', 'BAD-SKU'],
+            ['2b', 'sku', 'SKU-1'],
+            ['3', 'serial', 'SN-1'],
+        ]);
+        expect(queue.size()).toBe(0);
+    });
+
+    it('replaces a pending step in place and discards from a halted entry onward', () => {
+        const queue = createOfflineQueue({ key: 'fqc:queue:v1:seq2' });
+        queue.enqueue({ id: '1', step: 'po', code: 'PO-1' });
+        queue.enqueue({ id: '2', step: 'sku', code: 'SKU-1' });
+        queue.enqueue({ id: '3', step: 'serial', code: 'SN-1' });
+
+        const replaced = queue.replacePendingStep('po', { id: '1b', code: 'PO-2', source: 'hardware' });
+        expect(replaced.replaced.id).toBe('1');
+        expect(queue.pending().map((entry) => [entry.id, entry.step, entry.code])).toEqual([
+            ['1b', 'po', 'PO-2'],
+            ['2', 'sku', 'SKU-1'],
+            ['3', 'serial', 'SN-1'],
+        ]);
+
+        queue.halt('2', { reason: 'rejected', message: 'No' });
+        const dropped = queue.discardFrom('2');
+        expect(dropped.map((entry) => entry.id)).toEqual(['2', '3']);
+        expect(queue.pending().map((entry) => entry.id)).toEqual(['1b']);
+    });
+});

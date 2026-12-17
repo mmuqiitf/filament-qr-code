@@ -1,0 +1,153 @@
+import { expect, test } from '@playwright/test';
+import { axeViolations } from './helpers.js';
+
+const sequence = (page, index = 0) => page.locator('[data-qr-sequence]').nth(index);
+const part = (scope, key) => scope.locator(`[data-qr-part="${key}"]`);
+const livewireUpdate = (url) => /\/livewire[^/]*\/update/.test(url.pathname);
+
+const waitForFade = async (...locators) => {
+    for (const locator of locators) {
+        await expect(locator.first()).toBeVisible();
+        await expect(locator.first()).toHaveCSS('opacity', '1');
+    }
+};
+
+const open = async (page) => {
+    await page.goto('/workbench/offline-sequence-smoke');
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => {
+        Object.keys(localStorage).filter((key) => key.startsWith('fqc:queue:')).forEach((key) => localStorage.removeItem(key));
+    });
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+};
+
+for (const theme of ['light', 'dark']) {
+    test.describe(`sequence offline queue (${theme})`, () => {
+        test.beforeEach(async ({ page }) => {
+            await page.addInitScript((mode) => localStorage.setItem('filament:theme:mode', mode), theme);
+            await page.emulateMedia({ colorScheme: theme });
+        });
+
+        test('queues linear steps offline, blocks non-linear sequences, halts on failure with retry/skip/discard, and completes once', async ({ page, context }) => {
+            await open(page);
+            const linear = sequence(page, 0);
+            const nonlinear = sequence(page, 1);
+
+            await page.evaluate(() => {
+                window.__seqCompleted = [];
+                window.addEventListener('qr-sequence-completed', (event) => window.__seqCompleted.push(event.detail));
+            });
+
+            // Offline: non-linear sequence blocks, linear sequence queues step scans.
+            await context.setOffline(true);
+            await expect(part(nonlinear, 'offline.banner')).toBeVisible();
+            await nonlinear.evaluate((el) => el.qrScanSequence.feed('PO-1', 'hardware'));
+            await expect(part(nonlinear, 'sequence.status')).toContainText('Scanning is blocked while this page is offline.');
+
+            await linear.evaluate((el) => el.qrScanSequence.feed('PO-10', 'hardware'));
+            await linear.evaluate((el) => el.qrScanSequence.feed('BAD-SKU', 'hardware'));
+            await linear.evaluate((el) => el.qrScanSequence.feed('SN-10', 'hardware'));
+
+            await expect(linear).toHaveAttribute('data-qr-queue-pending', 'true');
+            await expect(part(linear, 'queue.headline')).toHaveText('Offline. Scans are saved and sent later.');
+            await expect(part(linear, 'queue.badge')).toHaveText('3');
+            await expect(part(linear, 'sequence.step-pending')).toHaveCount(3);
+            await expect(part(linear, 'offline.banner')).toBeHidden();
+            await expect(page.getByTestId('submissions')).toHaveText('0');
+            expect(await page.evaluate(() => window.__seqCompleted)).toEqual([]);
+
+            await waitForFade(part(linear, 'queue.status'), part(linear, 'sequence.step-pending'));
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            // Submit guard blocks form save while steps wait.
+            await page.getByRole('button', { name: 'Save', exact: true }).click();
+            await expect(part(linear, 'queue.submit-notice')).toContainText('Scans are still waiting to be sent (3)');
+            await expect(page.getByTestId('saves')).toHaveText('0');
+            await waitForFade(part(linear, 'queue.submit-notice'));
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            // Back online: PO-10 succeeds, BAD-SKU halts queue with SN-10 still pending behind it.
+            await context.setOffline(false);
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+            await expect(part(linear, 'sequence.step-halted')).toBeVisible({ timeout: 15_000 });
+            await expect(part(linear, 'sequence.step-halted')).toContainText('BAD-SKU');
+            await expect(part(linear, 'queue.headline')).toHaveText('Paused on SKU. Retry, skip, or discard.');
+            await expect(part(linear, 'queue.badge')).toHaveText('2');
+            await expect(page.getByTestId('submissions')).toHaveText('0');
+            expect(await page.evaluate(() => window.__seqCompleted)).toEqual([]);
+            await waitForFade(part(linear, 'queue.status'), part(linear, 'sequence.step-halted'));
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            // Retry with the same still-bad code stays halted.
+            await linear.getByRole('button', { name: 'Retry scan BAD-SKU' }).click();
+            await expect(part(linear, 'sequence.step-halted')).toContainText('BAD-SKU');
+            await expect(page.getByTestId('submissions')).toHaveText('0');
+
+            // Skip removes BAD-SKU, drains SN-10, and focuses empty SKU step without completing yet.
+            await linear.getByRole('button', { name: 'Skip scan BAD-SKU' }).click();
+            await expect(part(linear, 'sequence.step-halted')).toBeHidden({ timeout: 15_000 });
+            await expect.poll(async () => JSON.parse(await page.getByTestId('receipt').textContent())).toEqual({
+                po: 'PO-10',
+                serial: 'SN-10',
+            });
+            await expect(page.getByTestId('submissions')).toHaveText('0');
+
+            // Scanning valid SKU-10 now completes the sequence and calls autoSubmit() once!
+            await linear.evaluate((el) => el.qrScanSequence.feed('SKU-10', 'hardware'));
+            await expect(page.getByTestId('submissions')).toHaveText('1', { timeout: 15_000 });
+            await expect.poll(async () => JSON.parse(await page.getByTestId('completed').textContent())).toEqual([
+                { po: 'PO-10', sku: 'SKU-10', serial: 'SN-10' },
+            ]);
+            expect(await page.evaluate(() => window.__seqCompleted)).toEqual([
+                { results: { po: 'PO-10', sku: 'SKU-10', serial: 'SN-10' }, submitted: true },
+            ]);
+
+            // Save works cleanly once nothing is queued.
+            await page.getByRole('button', { name: 'Save', exact: true }).click();
+            await expect(page.getByTestId('saves')).toHaveText('1');
+        });
+
+        test('discard drops the halted batch and 419 pauses while preserving queued steps', async ({ page, context }) => {
+            await open(page);
+            const linear = sequence(page, 0);
+
+            await context.setOffline(true);
+            await linear.evaluate((el) => el.qrScanSequence.feed('PO-1', 'hardware'));
+            await linear.evaluate((el) => el.qrScanSequence.feed('BAD-2', 'hardware'));
+            await linear.evaluate((el) => el.qrScanSequence.feed('SN-2', 'hardware'));
+
+            // Session expired (419) pauses replay without losing held scans.
+            page.on('dialog', (dialog) => dialog.dismiss());
+            let reject419 = true;
+            await page.route(livewireUpdate, (route) => {
+                if (reject419) {
+                    return route.fulfill({ status: 419, body: 'CSRF token mismatch' });
+                }
+
+                return route.continue();
+            });
+
+            await context.setOffline(false);
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+            await expect(part(linear, 'queue.status')).toContainText('Session expired');
+            await expect(part(linear, 'queue.badge')).toHaveText('3');
+            await expect(part(linear, 'queue.status').getByRole('button', { name: 'Reload page' })).toBeVisible();
+
+            // Clear 419 block and resume: PO-1 applies, BAD-2 halts with SN-2 behind it.
+            reject419 = false;
+            await page.evaluate(() => window.Alpine.$data(document.querySelector('[data-qr-sequence]')).resumeQueue());
+            await expect(part(linear, 'sequence.step-halted')).toBeVisible({ timeout: 15_000 });
+            await expect(part(linear, 'queue.badge')).toHaveText('2');
+
+            // Discard removes both BAD-2 and SN-2 and releases the submit guard.
+            await linear.getByRole('button', { name: 'Discard scan BAD-2' }).click();
+            await expect(part(linear, 'sequence.step-halted')).toBeHidden();
+            await expect(part(linear, 'queue.badge')).toBeHidden();
+            await expect(linear).not.toHaveAttribute('data-qr-queue-pending', 'true');
+            await expect.poll(async () => JSON.parse(await page.getByTestId('receipt').textContent())).toEqual({ po: 'PO-1' });
+        });
+    });
+}

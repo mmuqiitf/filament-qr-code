@@ -17,6 +17,7 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasOptionsSync;
 use Mmuqiitf\FilamentQrCode\Concerns\HasRenderHookScopes;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Concerns\HasSequenceSteps;
+use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\RepeatComplete;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanStep;
@@ -422,7 +423,7 @@ class QrScanSequence extends Component implements HasValidationRules
     /** @return array<string, mixed> */
     public function getComponentScanPayload(): array
     {
-        $key = $this->getKey();
+        $key = $this->safeComponentKey();
 
         return [
             'fields' => $this->getScanFields(),
@@ -438,6 +439,39 @@ class QrScanSequence extends Component implements HasValidationRules
             'values' => $this->withoutInactiveSteps($this->getSequenceState()),
             ...(filled($key) ? ['componentKey' => $key] : []),
         ];
+    }
+
+    /** Statically linear server-checked sequences queue offline; non-linear ones block. */
+    protected function supportsOfflineQueue(): bool
+    {
+        return $this->hasServerSequenceWork()
+            && $this->sequenceEngine()->isStaticallyLinear()
+            && filled($this->safeComponentKey());
+    }
+
+    protected function offlineQueueFallback(): OfflineMode
+    {
+        return $this->hasServerSequenceWork() ? OfflineMode::Block : OfflineMode::Banner;
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    protected function getOfflineQueueScope(): ?array
+    {
+        $livewireClass = $this->livewireIdentity()[0];
+        $slot = $this->getControlKey();
+
+        return is_string($livewireClass) && $livewireClass !== '' && $slot !== ''
+            ? [$livewireClass, 'sequence:'.$slot]
+            : null;
+    }
+
+    private function safeComponentKey(): ?string
+    {
+        try {
+            return isset($this->container) ? $this->getKey() : $this->getKey(isAbsolute: false);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** @return list<array{key: string, optional: bool, sticky: bool, repeating: bool, repeat: ?int, advance: bool, active: bool}> */

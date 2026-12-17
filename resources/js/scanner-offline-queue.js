@@ -26,7 +26,7 @@ function webLocks() {
  * whose scan is more than one server call (the collector) passes its own
  * `send(entry)`, answering like requestScanCheck().
  */
-export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', send = null, single, onChange, onSettled, onPaused, onSending, onIdle }) {
+export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', send = null, single, haltOnFailure = false, onChange, onSettled, onPaused, onHalted = () => {}, onSending, onIdle }) {
     const config = options.offlineQueue ?? {};
 
     if (!config.key || !wire || (!componentKey && !send)) {
@@ -50,6 +50,7 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
         suspended: () => suspended,
         lockName: `fqc-queue:${ownKey}`,
         lockSeconds: Number(config.lockSeconds) || 120,
+        haltOnFailure,
         locks,
         send: send ?? ((entry) => requestScanCheck(wire, {
             componentKey,
@@ -65,6 +66,10 @@ export function createScanQueue({ options, wire, componentKey, scanFailedMessage
             onSettled(entry, result);
         },
         onPaused: (reason, entry) => onPaused(reason, entry),
+        onHalted: (entry, result) => {
+            onChange(queue.size());
+            onHalted(entry, result);
+        },
         onSending,
         onIdle,
     });

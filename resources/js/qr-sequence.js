@@ -1,6 +1,9 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { createInViewTracker, createScanDeduper, normalizeCode } from './scan-pipeline.js';
+import { createInViewTracker, createScanDeduper, normalizeCode, requestSequenceCheck } from './scan-pipeline.js';
+import { newScanId } from './offline-queue.js';
+import { createScanQueue } from './scanner-offline-queue.js';
+import { offlineQueueUiMixin } from './queue-ui.js';
 import { inputRouter } from './input-router.js';
 import { announcerMixin, formatMessage } from './announcer.js';
 import { fallbackMessages } from './messages.js';
@@ -90,9 +93,11 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
     return {
         ...cameraControlsMixin(),
         ...announcerMixin(),
+        ...offlineQueueUiMixin(),
         fields: fields, // array of { key: string, label: string }
         currentFieldIndex: 0,
         results: {},
+        confirmedResults: {},
         editable: editable,
         renderedEditable: editable,
         isScanning: false,
@@ -106,6 +111,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         unregisterTarget: null,
         queuedScan: null,
         isChecking: false,
+        isFrameProcessing: false,
         isPaused: false,
         isOnline: true,
         offlineMode: 'banner',
@@ -113,6 +119,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         // Every step is done: no step is highlighted as the one to scan next.
         isCompleted: false,
         stepError: null,
+        manualStepSelection: false,
+        sendingScanId: null,
+        pendingCompletion: null,
+        deferredCompletionPending: false,
         options: { ...DEFAULT_OPTIONS, ...definedOnly(options) },
         pendingOptions: null,
         deferredFields: null,
@@ -126,9 +136,11 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             if (this.options.serverCheck && values !== undefined) {
                 this.results = normalizeValues(values);
+                this.confirmedResults = normalizeValues(values);
                 this.currentFieldIndex = this.firstEmptyActiveIndex();
             }
 
+            this.setUpOfflineQueue();
             this.registerWithRouter();
 
             this.stopWatchingVisibility = watchPageVisibility(this, {
@@ -163,6 +175,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
         destroy() {
             this.unbindOnlineState?.();
+            this.tearDownOfflineQueue();
             this.stopWatchingVisibility?.();
             this.stopWatchingVisibility = null;
             this.stopObservingOptions?.();
@@ -207,8 +220,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             const index = this.indexOfStep(key);
 
             if (index < 0) return;
+            if (this.haltedScan && this.haltedScan.step !== key) return;
 
             this.currentFieldIndex = index;
+            this.manualStepSelection = true;
             this.isCompleted = false;
             this.stepError = null;
         },
@@ -227,6 +242,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
          */
         resetTo(seeded = {}, { writeState = true } = {}) {
             this.results = normalizeValues(seeded);
+            this.confirmedResults = normalizeValues(seeded);
             deduper.reset();
             inViewTracker.clear();
             capturedInView.clear();
@@ -234,8 +250,15 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             this.isPaused = false;
             this.isCompleted = false;
             this.queuedScan = null;
+            this.pendingCompletion = null;
+            this.deferredCompletionPending = false;
+            this.manualStepSelection = false;
             this.applyDeferredFields();
-            this.currentFieldIndex = this.firstEmptyActiveIndex();
+            if (this.offlineQueue && this.queuedCount > 0) {
+                this.syncQueueCursor();
+            } else {
+                this.currentFieldIndex = this.firstEmptyActiveIndex();
+            }
 
             if (writeState) this.writeAllValues();
         },
@@ -288,6 +311,11 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             const changed = changedKeys(this.options, rest);
             this.options = { ...this.options, ...rest };
             if (changed.includes('offline')) this.offlineMode = this.options.offline ?? 'banner';
+
+            if (changed.some((key) => ['offline', 'offlineQueue', 'serverCheck', 'componentKey'].includes(key))) {
+                this.tearDownOfflineQueue();
+                this.setUpOfflineQueue();
+            }
 
             if (changed.includes('formats')) this.markDecoderStale();
             if (changed.some((key) => ROUTER_OPTIONS.includes(key))) this.registerWithRouter();
@@ -360,10 +388,17 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
         applyValues(nextValues) {
             const normalized = normalizeValues(nextValues);
+            this.confirmedResults = normalizeValues(normalized);
 
             if (JSON.stringify(normalized) === JSON.stringify(this.results)) return;
 
             this.results = normalized;
+
+            if (this.offlineQueue && this.queuedCount > 0) {
+                this.syncQueueCursor();
+
+                return;
+            }
 
             const current = this.getCurrentField();
 
@@ -419,7 +454,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 scope: 'page',
                 detection: { burstThresholdMs, minFastKeys, minBarcodeLength, terminators, scanTimeoutMs },
                 // While a server check runs, refuse bursts so the router can hold one for us.
-                accept: () => !this.isChecking && !this.isPaused,
+                accept: () => !this.isChecking && !this.isFrameProcessing && !this.isPaused,
                 hold: (scannedValue) => this.holdScan(scannedValue),
                 deliver: (scannedValue) => {
                     this.focusStepFromInput();
@@ -434,13 +469,25 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
         setCurrentField(index) {
             if (index >= 0 && index < this.fields.length) {
+                const target = this.fields[index];
+                if (this.haltedScan && target?.key !== this.haltedScan.step) return;
+
                 this.currentFieldIndex = index;
+                this.manualStepSelection = true;
                 this.isCompleted = false;
             }
         },
 
         isStepCurrent(index) {
-            return !this.isCompleted && this.currentFieldIndex === index;
+            if (this.isCompleted) return false;
+            if (this.haltedScan) {
+                return this.fields[index]?.key === this.haltedScan.step;
+            }
+            if (this.offlineQueue && this.allStepsCovered() && !this.manualStepSelection) {
+                return false;
+            }
+
+            return this.currentFieldIndex === index;
         },
 
         async loadCameras() {
@@ -588,7 +635,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            const { serverCheck, componentKey, componentStatePath, cooldownMs } = this.options;
+            const { serverCheck, componentKey, cooldownMs } = this.options;
             const checkServer = Boolean(serverCheck && componentKey && this.$wire);
 
             if (checkServer && this.isChecking) {
@@ -600,6 +647,22 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             }
 
             if (checkServer) {
+                if (this.offlineQueue) {
+                    if (this.haltedScan) {
+                        if (currentField.key !== this.haltedScan.step) {
+                            this.syncQueueCursor();
+
+                            return { passes: false, ignored: true };
+                        }
+
+                        return this.replaceHaltedScan(trimmed, source);
+                    }
+
+                    if (this.isOnline === false || this.offlineQueue.size() > 0) {
+                        return this.queueStepScan(currentField, trimmed, source);
+                    }
+                }
+
                 return this.processServerScan(currentField, trimmed, source)
                     .finally(() => this.replayQueuedScan());
             }
@@ -660,7 +723,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
         async processFrame(hits, source = 'camera') {
             const currentField = this.getCurrentField();
-            if (!currentField || this.isPaused || this.isChecking) {
+            if (!currentField || this.isPaused || this.isChecking || this.isFrameProcessing) {
                 return;
             }
 
@@ -721,19 +784,40 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return this.processClientFrame(candidates, source);
             }
 
-            if (candidates.length === 1) {
-                return this.processServerScan(currentField, candidates[0], source)
-                    .then((res) => {
-                        if (res && res.passes === false && !res.queued) {
-                            rejectedFrameCodes.set(`${currentField.key}\u0000${candidates[0]}`, Date.now());
-                        }
-                        return res;
-                    })
-                    .finally(() => this.replayQueuedScan());
+            if (this.offlineQueue) {
+                if (this.haltedScan) {
+                    if (candidates.length === 1 && currentField.key === this.haltedScan.step) {
+                        if (source === 'camera') capturedInView.add(candidates[0]);
+
+                        return this.replaceHaltedScan(candidates[0], source);
+                    }
+
+                    return;
+                }
+
+                if (this.isOnline === false || this.offlineQueue.size() > 0) {
+                    return this.queueFrameScans(candidates, source);
+                }
             }
 
-            return this.processServerFrame(currentField, candidates, source)
-                .finally(() => this.replayQueuedScan());
+            this.isFrameProcessing = true;
+
+            try {
+                if (candidates.length === 1) {
+                    return await this.processServerScan(currentField, candidates[0], source)
+                        .then((res) => {
+                            if (res && res.passes === false && !res.queued) {
+                                rejectedFrameCodes.set(`${currentField.key}\u0000${candidates[0]}`, Date.now());
+                            }
+                            return res;
+                        });
+                }
+
+                return await this.processServerFrame(currentField, candidates, source);
+            } finally {
+                this.isFrameProcessing = false;
+                this.replayQueuedScan();
+            }
         },
 
         processClientFrame(codes, source) {
@@ -777,21 +861,42 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            const { componentKey } = this.options;
+            const { componentKey, scanFailedMessage } = this.options;
+            const scanId = this.offlineQueue ? this.offlineQueue.newScanId() : null;
+            const scannedAt = new Date().toISOString();
             this.isChecking = true;
             let result;
 
             try {
-                result = await this.$wire.callSchemaComponentMethod(
-                    componentKey,
-                    'handleFrameScans',
-                    { step: currentField.key, codes, source },
-                );
+                if (this.offlineQueue) {
+                    result = await requestSequenceCheck(this.$wire, {
+                        componentKey,
+                        method: 'handleFrameScans',
+                        args: { step: currentField.key, codes, source },
+                        scanId,
+                        scanFailedMessage,
+                    });
+                } else {
+                    result = await this.$wire.callSchemaComponentMethod(
+                        componentKey,
+                        'handleFrameScans',
+                        { step: currentField.key, codes, source },
+                    );
+                }
             } catch (error) {
                 console.error('QR sequence frame check failed:', error);
                 result = null;
             } finally {
                 this.isChecking = false;
+            }
+
+            if (this.offlineQueue && (result?.failure === 'transient' || result?.failure === 'session_expired' || result?.failure === 'unauthorized' || result?.inFlight)) {
+                return this.holdLiveFailure(currentField, codes.join(', '), source, {
+                    scanId,
+                    queuedAt: scannedAt,
+                    failure: result.failure,
+                    codes,
+                });
             }
 
             return this.settleServerResult(currentField, codes[0], source, result, { rejectedCodes: codes });
@@ -824,7 +929,11 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             const stepKey = document.activeElement?.closest?.('[data-qr-step]')?.getAttribute('data-qr-step');
             const index = stepKey ? this.indexOfStep(stepKey) : -1;
 
-            if (index >= 0) this.currentFieldIndex = index;
+            if (index >= 0) {
+                if (this.haltedScan && this.haltedScan.step !== stepKey) return;
+                this.currentFieldIndex = index;
+                this.manualStepSelection = true;
+            }
         },
 
         // One burst that arrives during a server check waits; any more are dropped.
@@ -847,6 +956,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         replayQueuedScan() {
+            if (this.isFrameProcessing || this.isChecking) {
+                return;
+            }
+
             const queued = this.queuedScan;
             this.queuedScan = null;
 
@@ -943,16 +1056,35 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            const { componentKey } = this.options;
+            if (this.offlineQueue && method !== 'handleStepScan' && (this.isOnline === false || this.offlineQueue.size() > 0)) {
+                this.rejectOffline(currentField, code, this.options.offlineBlockedMessage);
+
+                return { passes: false, code, source, message: this.options.offlineBlockedMessage, checked: false };
+            }
+
+            const { componentKey, scanFailedMessage } = this.options;
+            const useReplay = Boolean(this.offlineQueue && method === 'handleStepScan');
+            const scanId = useReplay ? this.offlineQueue.newScanId() : null;
+            const scannedAt = new Date().toISOString();
             this.isChecking = true;
             let result;
 
             try {
-                result = await this.$wire.callSchemaComponentMethod(
-                    componentKey,
-                    method,
-                    args ?? { step: currentField.key, code, source },
-                );
+                if (useReplay) {
+                    result = await requestSequenceCheck(this.$wire, {
+                        componentKey,
+                        method,
+                        args: args ?? { step: currentField.key, code, source },
+                        scanId,
+                        scanFailedMessage,
+                    });
+                } else {
+                    result = await this.$wire.callSchemaComponentMethod(
+                        componentKey,
+                        method,
+                        args ?? { step: currentField.key, code, source },
+                    );
+                }
             } catch (error) {
                 console.error('QR sequence check failed:', error);
                 result = null;
@@ -960,10 +1092,18 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 this.isChecking = false;
             }
 
+            if (useReplay && (result?.failure === 'transient' || result?.failure === 'session_expired' || result?.failure === 'unauthorized' || result?.inFlight)) {
+                return this.holdLiveFailure(currentField, code, source, {
+                    scanId,
+                    queuedAt: scannedAt,
+                    failure: result.failure,
+                });
+            }
+
             return this.settleServerResult(currentField, code, source, result, { keepStep, quiet });
         },
 
-        settleServerResult(currentField, code, source, result, { keepStep = false, quiet = false, rejectedCodes = [] } = {}) {
+        settleServerResult(currentField, code, source, result, { keepStep = false, quiet = false, rejectedCodes = [], replayed = false } = {}) {
             const { scanFailedMessage } = this.options;
 
             if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
@@ -978,13 +1118,17 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             }
 
             const hasBatchSteps = Array.isArray(result.accepted_steps);
+            const stepCode = result.code ?? code;
             const acceptedSteps = hasBatchSteps
                 ? result.accepted_steps
-                : (result.passes && result.step && !result.finished
-                    ? [{ step: result.step, code: result.code ?? code, skipped: result.skipped || [] }]
+                : (result.passes && result.step && !result.finished && stepCode !== ''
+                    ? [{ step: result.step, code: stepCode, skipped: result.skipped || [] }]
                     : []);
 
-            const completedValues = { ...this.results };
+            const completedValues = {
+                ...this.results,
+                ...(result.reset ? {} : normalizeValues(result.values)),
+            };
             if (!hasBatchSteps) {
                 (result.skipped || []).forEach((key) => delete completedValues[key]);
             }
@@ -1000,6 +1144,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             }
 
             this.results = normalizeValues(result.values);
+            this.confirmedResults = normalizeValues(result.values);
 
             if (result.completed || result.reset) {
                 this.applyDeferredFields();
@@ -1033,6 +1178,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                             index: this.indexOfStep(entry.step),
                             skipped: entry.skipped || [],
                             source,
+                            ...(replayed ? { replayed: true } : {}),
                         },
                     }));
                 }
@@ -1044,10 +1190,28 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                     rejectedCodes.forEach((item) => rejectedFrameCodes.set(`${currentField.key}\u0000${item}`, timestamp));
                 }
 
-                return this.applyServerRejection(currentField, code, source, result);
+                return this.applyServerRejection(currentField, code, source, result, { replayed });
             }
 
             this.stepError = null;
+            if (result.deferred_completion) {
+                this.deferredCompletionPending = true;
+            }
+
+            if (replayed && this.offlineQueue) {
+                if (result.completed) {
+                    this.deferredCompletionPending = false;
+                    this.pendingCompletion = {
+                        results: completedValues,
+                        submitted: result.submitted ?? null,
+                        reset: Boolean(result.reset),
+                    };
+                    this.isCompleted = false;
+                }
+
+                return result;
+            }
+
             this.isCompleted = Boolean(result.completed && !result.reset);
 
             // Remove and Clear only resync state: no feedback, no step events.
@@ -1085,6 +1249,33 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         syncEditedValue(fieldKey) {
             const trimmed = ((this.results[fieldKey] || '') + '').trim();
 
+            if (this.offlineQueue) {
+                if (this.haltedScan) {
+                    this.results = { ...this.confirmedResults };
+
+                    if (this.haltedScan.step === fieldKey && trimmed) {
+                        return this.replaceHaltedScan(trimmed, 'manual');
+                    }
+
+                    this.syncQueueCursor();
+
+                    return;
+                }
+
+                if (this.isOnline === false || this.offlineQueue.size() > 0) {
+                    this.results = { ...this.confirmedResults };
+
+                    if (trimmed) {
+                        this.manualStepSelection = true;
+                        const field = this.fields[this.indexOfStep(fieldKey)] ?? { key: fieldKey };
+
+                        return this.queueStepScan(field, trimmed, 'manual');
+                    }
+
+                    return;
+                }
+            }
+
             // Typed corrections go through the same server checks as scans.
             if (trimmed && this.canReachServer()) {
                 const field = this.fields[this.indexOfStep(fieldKey)] ?? { key: fieldKey };
@@ -1095,8 +1286,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             if (!trimmed) {
                 delete this.results[fieldKey];
+                delete this.confirmedResults[fieldKey];
             } else {
                 this.results[fieldKey] = trimmed;
+                this.confirmedResults[fieldKey] = trimmed;
             }
 
             if (this.$wire) {
@@ -1121,28 +1314,555 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             capturedInView.clear();
             this.currentFieldIndex = 0;
             this.results = {};
+            this.confirmedResults = {};
+            this.pendingCompletion = null;
+            this.deferredCompletionPending = false;
+            this.manualStepSelection = false;
             this.stepError = null;
             this.applyDeferredFields();
         },
 
-        applyServerRejection(currentField, code, source, result) {
+        applyServerRejection(currentField, code, source, result, { replayed = false } = {}) {
             this.stepError = result.message || this.options.scanFailedMessage;
-            this.rejectionReasons = rememberRejection(this.rejectionReasons, this.stepError);
-            this.announceScan(this.options, {
-                code,
-                accepted: false,
-                reason: this.stepError,
-                field: result.step || currentField.key || null,
-                fallback: formatMessage(this.options.rejectedAnnouncement, { reason: this.stepError }),
-            });
+            if (!replayed) {
+                this.rejectionReasons = rememberRejection(this.rejectionReasons, this.stepError);
+                this.announceScan(this.options, {
+                    code,
+                    accepted: false,
+                    reason: this.stepError,
+                    field: result.step || currentField.key || null,
+                    fallback: formatMessage(this.options.rejectedAnnouncement, { reason: this.stepError }),
+                });
+            }
+
+            const extra = replayed ? { replayed: true } : {};
 
             if (result.invalid_step) {
                 window.dispatchEvent(new CustomEvent('qr-sequence-invalid', {
-                    detail: { field: result.invalid_step, message: this.stepError, values: { ...(result.values || {}) } },
+                    detail: { field: result.invalid_step, message: this.stepError, values: { ...(result.values || {}) }, ...extra },
                 }));
             } else {
                 window.dispatchEvent(new CustomEvent('qr-sequence-rejected', {
-                    detail: { field: result.step ?? currentField.key, value: code, message: this.stepError, source },
+                    detail: { field: result.step ?? currentField.key, value: code, message: this.stepError, source, ...extra },
+                }));
+            }
+
+            return result;
+        },
+
+        setUpOfflineQueue() {
+            const { serverCheck, componentKey, scanFailedMessage } = this.options;
+
+            const queue = this.offlineMode === 'queue' && serverCheck && componentKey && this.$wire
+                ? createScanQueue({
+                    options: this.options,
+                    wire: this.$wire,
+                    componentKey,
+                    scanFailedMessage,
+                    haltOnFailure: true,
+                    send: (entry) => this.sendSequenceEntry(entry),
+                    single: () => false,
+                    ...this.queueHandlers(),
+                    onSending: (entry) => {
+                        this.queueSyncing = true;
+                        this.sendingScanId = entry?.id ?? null;
+                    },
+                    onHalted: (entry, result) => this.handleSequenceHalted(entry, result),
+                    onSettled: (entry, result) => this.settleQueuedStep(entry, result),
+                    onIdle: () => this.handleSequenceQueueIdle(),
+                })
+                : null;
+
+            if (queue) {
+                this.attachQueue(queue);
+                this.syncQueueCursor();
+            } else {
+                this.refreshQueueView();
+            }
+        },
+
+        tearDownOfflineQueue() {
+            this.detachQueue();
+        },
+
+        queueMessageSource() {
+            return this.options;
+        },
+
+        queueFieldName() {
+            return this.options.componentStatePath || this.options.componentKey || null;
+        },
+
+        queueSingle() {
+            return false;
+        },
+
+        queueFeedbackSettings() {
+            return this.options;
+        },
+
+        queueResumed() {
+            if (this.deferredCompletionPending && this.queuedCount === 0 && !this.haltedScan) {
+                this.deferredCompletionPending = false;
+                this.finishDeferredSequence();
+            }
+        },
+
+        pendingForStep(key) {
+            return this.heldScans.find((scan) => scan.step === key && scan.status !== 'halted') ?? null;
+        },
+
+        haltedForStep(key) {
+            return this.haltedScan && this.haltedScan.step === key ? this.haltedScan : null;
+        },
+
+        haltedStepLabel() {
+            const key = this.haltedScan?.step;
+
+            return key ? (this.fields[this.indexOfStep(key)]?.label || key) : '';
+        },
+
+        hasQueuedOrConfirmed(key) {
+            return this.isFilled(key) || this.heldScans.some((scan) => scan.step === key);
+        },
+
+        nextQueueableIndex() {
+            return this.fields.findIndex(({ key }) => this.isActive(key) && !this.hasQueuedOrConfirmed(key));
+        },
+
+        allStepsCovered() {
+            return this.fields.length > 0 && this.nextQueueableIndex() < 0;
+        },
+
+        syncQueueCursor() {
+            if (this.haltedScan) {
+                const haltedIndex = this.indexOfStep(this.haltedScan.step);
+                if (haltedIndex >= 0) this.currentFieldIndex = haltedIndex;
+                this.stepError = this.haltedScan.failure?.message || this.options.scanFailedMessage;
+                this.isCompleted = false;
+
+                return;
+            }
+
+            const nextIndex = this.nextQueueableIndex();
+            if (nextIndex >= 0) {
+                this.currentFieldIndex = nextIndex;
+            } else if (this.queuedCount === 0) {
+                this.currentFieldIndex = this.firstEmptyActiveIndex();
+            }
+        },
+
+        sendSequenceEntry(entry) {
+            const { componentKey, scanFailedMessage } = this.options;
+
+            if (Array.isArray(entry.codes)) {
+                return requestSequenceCheck(this.$wire, {
+                    componentKey,
+                    method: 'handleFrameScans',
+                    args: { step: entry.step, codes: entry.codes, source: entry.source },
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt ?? null,
+                    scanFailedMessage,
+                });
+            }
+
+            const pending = this.offlineQueue?.queue.pending() ?? [];
+            const hasMorePending = pending.filter((candidate) => candidate.id !== entry.id).length > 0;
+
+            return requestSequenceCheck(this.$wire, {
+                componentKey,
+                method: 'handleStepScan',
+                args: {
+                    step: entry.step,
+                    code: entry.code,
+                    source: entry.source,
+                    ...(hasMorePending ? { deferCompletion: true } : {}),
+                },
+                scanId: entry.id,
+                queuedAt: entry.queuedAt ?? null,
+                scanFailedMessage,
+            });
+        },
+
+        holdLiveFailure(currentField, code, source, { scanId, queuedAt, failure, codes = null }) {
+            this.results = { ...this.confirmedResults };
+            const paused = failure === 'session_expired' || failure === 'unauthorized';
+
+            const queued = this.queueStepScan(currentField, code, source, {
+                failed: true,
+                kick: !paused,
+                silent: paused,
+                scanId,
+                queuedAt,
+                codes,
+            });
+
+            if (paused) {
+                this.queuePausedBy(failure);
+            }
+
+            return queued;
+        },
+
+        queueStepScan(currentField, trimmed, source, { failed = false, kick = true, silent = false, scanId = null, queuedAt = null, codes = null } = {}) {
+            if (!failed && this.manualStepSelection) {
+                const replaced = this.offlineQueue.queue.replacePendingStep(
+                    currentField.key,
+                    { id: scanId ?? newScanId(), code: trimmed, source, queuedAt },
+                    { excludeId: this.sendingScanId },
+                );
+
+                if (replaced) {
+                    const field = this.queueFieldName();
+                    window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                        detail: { value: replaced.replaced.code, field, source: replaced.replaced.source, scanId: replaced.replaced.id, reason: 'superseded' },
+                    }));
+                    window.dispatchEvent(new CustomEvent('qr-scan-queued', {
+                        detail: { value: trimmed, field, source, scanId: replaced.entry.id, queued: this.queuedCount, mode: this.options?.mode },
+                    }));
+                    this.manualStepSelection = false;
+                    this.stepError = null;
+                    this.refreshQueueView();
+                    this.syncQueueCursor();
+
+                    if (!silent) {
+                        this.queueHeldFeedback();
+                        this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: trimmed }));
+                    }
+
+                    return { passes: false, queued: true, code: trimmed, source, scanId: replaced.entry.id };
+                }
+            }
+
+            if (!failed && !this.manualStepSelection && this.allStepsCovered()) {
+                return { passes: false, ignored: true };
+            }
+
+            const id = scanId ?? newScanId();
+            const held = this.holdForQueue({
+                id,
+                step: currentField.key,
+                code: trimmed,
+                source,
+                queuedAt,
+                ...(Array.isArray(codes) ? { codes } : {}),
+            }, { failed, kick, silent });
+
+            if (!held.ok) {
+                if (!silent) {
+                    this.rejectOffline(currentField, trimmed, this.offlineQueue.fullMessage);
+                }
+
+                return { passes: false, code: trimmed, source, step: currentField.key, message: this.offlineQueue.fullMessage };
+            }
+
+            this.manualStepSelection = false;
+            this.stepError = null;
+            this.syncQueueCursor();
+
+            if (!failed && this.allStepsCovered() && this.isScanning) {
+                this.stopScanner();
+            }
+
+            return { passes: false, queued: true, code: trimmed, source, scanId: held.entry.id };
+        },
+
+        queueFrameScans(candidates, source) {
+            let queuedAny = false;
+            let lastCode = '';
+
+            for (const code of candidates) {
+                const index = this.nextQueueableIndex();
+                if (index < 0) break;
+
+                const field = this.fields[index];
+                const held = this.holdForQueue({
+                    id: newScanId(),
+                    step: field.key,
+                    code,
+                    source,
+                }, { kick: false, silent: true });
+
+                if (!held.ok) {
+                    this.rejectOffline(field, code, this.offlineQueue.fullMessage);
+                    break;
+                }
+
+                if (source === 'camera') {
+                    capturedInView.add(code);
+                }
+
+                queuedAny = true;
+                lastCode = code;
+                this.syncQueueCursor();
+            }
+
+            if (!queuedAny) return;
+
+            this.stepError = null;
+            this.queueHeldFeedback();
+            this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: lastCode }));
+
+            if (this.allStepsCovered() && this.isScanning) {
+                this.stopScanner();
+            }
+
+            if (this.isOnline !== false && !this.queuePaused) {
+                this.offlineQueue.kick();
+            }
+        },
+
+        replaceHaltedScan(code, source) {
+            const entry = this.haltedScan;
+            if (!this.offlineQueue || !entry) return null;
+
+            const newId = newScanId();
+            const queuedAt = new Date().toISOString();
+            const updated = this.offlineQueue.queue.resumeHalted(entry.id, {
+                id: newId,
+                code,
+                source,
+                queuedAt,
+                enqueuedAt: Date.now(),
+            });
+
+            if (!updated) return null;
+
+            this.stepError = null;
+            this.manualStepSelection = false;
+            this.refreshQueueView();
+            this.syncQueueCursor();
+
+            if (this.isOnline === false) {
+                this.queueHeldFeedback();
+                this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code }));
+            } else {
+                this.offlineQueue.kick({ force: true });
+            }
+
+            return { passes: false, queued: true, code, source, scanId: newId };
+        },
+
+        retryHaltedStep(key) {
+            if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
+
+            const updated = this.offlineQueue.queue.resumeHalted(this.haltedScan.id, {
+                id: newScanId(),
+                queuedAt: new Date().toISOString(),
+                enqueuedAt: Date.now(),
+            });
+
+            if (!updated) return;
+
+            this.stepError = null;
+            this.manualStepSelection = false;
+            this.refreshQueueView();
+            this.syncQueueCursor();
+            this.offlineQueue.kick({ force: true });
+        },
+
+        skipHaltedStep(key) {
+            if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
+
+            const entry = this.haltedScan;
+            this.offlineQueue.queue.remove(entry.id);
+            window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                detail: {
+                    value: entry.code,
+                    field: this.queueFieldName(),
+                    source: entry.source,
+                    scanId: entry.id,
+                    reason: 'skipped',
+                },
+            }));
+
+            this.stepError = null;
+            this.manualStepSelection = false;
+            this.refreshQueueView();
+
+            if (this.queuedCount > 0) {
+                if (this.isOnline !== false && !this.queuePaused) {
+                    this.offlineQueue.kick({ force: true });
+                } else {
+                    this.syncQueueCursor();
+                }
+            } else {
+                this.handleSequenceQueueIdle();
+            }
+        },
+
+        discardHaltedStep(key) {
+            if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
+
+            const entry = this.haltedScan;
+            const dropped = this.offlineQueue.queue.discardFrom(entry.id);
+            const field = this.queueFieldName();
+
+            dropped.forEach((item) => {
+                window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                    detail: {
+                        value: item.code,
+                        field,
+                        source: item.source,
+                        scanId: item.id,
+                        reason: 'discarded',
+                    },
+                }));
+            });
+
+            this.pendingCompletion = null;
+            this.deferredCompletionPending = false;
+            this.stepError = null;
+            this.manualStepSelection = false;
+            this.queueDone = 0;
+            this.queueApplied = 0;
+            this.queueFailedRun = 0;
+            this.refreshQueueView();
+            this.currentFieldIndex = this.firstEmptyActiveIndex();
+        },
+
+        handleSequenceHalted(entry, result) {
+            this.sendingScanId = null;
+            this.refreshQueueView();
+
+            if (result?.checked === true && result.values && typeof result.values === 'object') {
+                this.results = normalizeValues(result.values);
+                this.confirmedResults = normalizeValues(result.values);
+            }
+
+            const field = this.fields[this.indexOfStep(entry.step)] ?? { key: entry.step };
+            this.applyServerRejection(field, entry.code, entry.source, {
+                ...result,
+                step: result?.step ?? entry.step,
+                message: result?.message || this.options.scanFailedMessage,
+            }, { replayed: true });
+
+            const idx = this.indexOfStep(entry.step);
+            if (idx >= 0) this.currentFieldIndex = idx;
+            this.isCompleted = false;
+
+            this.queueAnnounce(this.queueText('queueHaltedAnnouncement', {
+                step: this.haltedStepLabel() || entry.step || '',
+                reason: this.stepError,
+            }));
+        },
+
+        settleQueuedStep(entry, result) {
+            this.sendingScanId = null;
+            this.refreshQueueView();
+
+            if (result.expired) {
+                this.pendingCompletion = null;
+                this.deferredCompletionPending = false;
+                this.queueSettled(entry, result);
+
+                return;
+            }
+
+            const field = this.fields[this.indexOfStep(entry.step)] ?? { key: entry.step };
+
+            if (!result.halted && result.passes === true) {
+                this.settleServerResult(field, entry.code, entry.source, result, { replayed: true });
+            }
+
+            window.dispatchEvent(new CustomEvent('qr-scan-replayed', {
+                detail: {
+                    value: result.code ?? entry.code,
+                    field: this.queueFieldName(),
+                    step: entry.step,
+                    source: entry.source,
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt,
+                    passes: result.passes === true,
+                    duplicate: result.duplicate === true,
+                    message: result.message ?? null,
+                    queued: this.queuedCount,
+                },
+            }));
+
+            this.queueSettled(entry, result);
+        },
+
+        handleSequenceQueueIdle() {
+            this.sendingScanId = null;
+            this.queueIdle();
+
+            if (this.queuedCount > 0 || this.queuePaused || this.haltedScan) {
+                this.syncQueueCursor();
+
+                return;
+            }
+
+            if (this.pendingCompletion) {
+                const completion = this.pendingCompletion;
+                this.pendingCompletion = null;
+                this.isCompleted = Boolean(!completion.reset);
+
+                if (!completion.reset) {
+                    this.stopScanner();
+                }
+
+                window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
+                    detail: { results: completion.results, submitted: completion.submitted, replayed: true },
+                }));
+
+                return;
+            }
+
+            if (this.deferredCompletionPending) {
+                if (this.isOnline === false) {
+                    this.syncQueueCursor();
+
+                    return;
+                }
+
+                this.deferredCompletionPending = false;
+                this.finishDeferredSequence();
+
+                return;
+            }
+
+            this.syncQueueCursor();
+        },
+
+        async finishDeferredSequence() {
+            const { componentKey, scanFailedMessage } = this.options;
+            const lastField = this.fields[this.fields.length - 1] ?? { key: 'sequence' };
+
+            const result = await requestSequenceCheck(this.$wire, {
+                componentKey,
+                method: 'completeQueuedSequence',
+                args: {},
+                scanId: newScanId(),
+                scanFailedMessage,
+            });
+
+            if (result.failure === 'transient') {
+                this.deferredCompletionPending = true;
+
+                return result;
+            }
+
+            if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                this.deferredCompletionPending = true;
+                this.queuePausedBy(result.failure);
+
+                return result;
+            }
+
+            this.settleServerResult(lastField, '', 'manual', result, { replayed: true });
+
+            if (this.pendingCompletion) {
+                const completion = this.pendingCompletion;
+                this.pendingCompletion = null;
+                this.isCompleted = Boolean(!completion.reset);
+
+                if (!completion.reset) {
+                    this.stopScanner();
+                }
+
+                window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
+                    detail: { results: completion.results, submitted: completion.submitted, replayed: true },
                 }));
             }
 
