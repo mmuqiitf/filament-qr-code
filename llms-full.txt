@@ -4676,6 +4676,14 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 
 # Upgrade guide
 
+## From 1.4.1 to 1.4.2
+
+Run `php artisan filament:assets`. The updated JavaScript and CSS add offline queue support for linear `QrScanSequence` components and update the bundled `html5-qrcode` decoder (`2.3.9`).
+
+- **Sequence offline queue is opt-in and linear-only.** `OfflineMode::Queue` / `->queueWhenOffline()` now queues statically linear, server-checked `QrScanSequence` components (`haltOnFailure` policy with Retry, Skip, Discard, and deferred completion). Sequences with `when()`, `optional()`, `repeat()`, or `continuous()` still degrade to `block`, and client-only sequences fall back to `banner`.
+- **New nullable `$replay` property on `ScanSequenceCompleted`.** Existing listeners keep working because `public ?ScanReplayContext $replay = null` is appended at the end of the constructor. `onStepAccepted()`, `onStepRejected()`, and `onCompleted()` hooks can also request `$scanId` or `$replay` (`?ScanReplayContext`).
+- **New translations.** If you published `lang/vendor/filament-qr-code`, copy `queue_skip`, `queue_skip_aria`, `queue_halted`, and `queue_announce_halted` into each locale.
+
 ## From 1.4.0 to 1.4.1
 
 Run `php artisan filament:assets`. The scanner, collector, and sequence JavaScript adds opt-in multi-code frame decoding, sequence camera cooldown, and collector hardware-burst and camera-cleanup fixes.
