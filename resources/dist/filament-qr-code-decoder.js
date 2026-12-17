@@ -416,7 +416,7 @@ var S = function() {
 			static numberOfLeadingZeros(e) {
 				if (e === 0) return 32;
 				let t = 1;
-				return e >>> 16 || (t += 16, e <<= 16), e >>> 24 || (t += 8, e <<= 8), e >>> 28 || (t += 4, e <<= 4), e >>> 30 || (t += 2, e <<= 2), t -= e >>> 31, t;
+				return e >>> 16 || (t += 16, e <<= 16), e >>> 24 || (t += 8, e <<= 8), e >>> 28 || (t += 4, e <<= 4), e >>> 30 || (t += 2, e <<= 2), t -= e >>> 31;
 			}
 			static toHexString(e) {
 				return e.toString(16);
@@ -917,7 +917,7 @@ var S = function() {
 			}
 			hashCode() {
 				let e = this.width;
-				return e = 31 * e + this.width, e = 31 * e + this.height, e = 31 * e + this.rowSize, e = 31 * e + g.hashCode(this.bits), e;
+				return e = 31 * e + this.width, e = 31 * e + this.height, e = 31 * e + this.rowSize, e = 31 * e + g.hashCode(this.bits);
 			}
 			toString(e = "X ", t = "  ", n = "\n") {
 				return this.buildToString(e, t, n);
@@ -1414,9 +1414,7 @@ var S = function() {
 				if (!e) throw new c("An image element must be provided.");
 				this.reset();
 				let t = this.prepareImageElement(e);
-				this.imageElement = t;
-				let n;
-				return n = this.isImageLoaded(t) ? this.decodeOnce(t, !1, !0) : this._decodeOnLoadImage(t), n;
+				return this.imageElement = t, this.isImageLoaded(t) ? this.decodeOnce(t, !1, !0) : this._decodeOnLoadImage(t);
 			}
 			decodeFromVideoElement(e) {
 				let t = this._decodeFromVideoElementSetup(e);
@@ -4444,7 +4442,7 @@ var S = function() {
 				return O.EAN_13;
 			}
 			static determineFirstDigit(e, t) {
-				for (let n = 0; n < 10; n++) if (t === this.FIRST_DIGIT_ENCODINGS[n]) return e = String.fromCharCode(48 + n) + e, e;
+				for (let n = 0; n < 10; n++) if (t === this.FIRST_DIGIT_ENCODINGS[n]) return e = String.fromCharCode(48 + n) + e;
 				throw new E();
 			}
 		}
@@ -15345,7 +15343,7 @@ var S = function() {
 				switch (e) {
 					case Y.BYTE_COMPACTION_MODE_LATCH:
 						let e = /* @__PURE__ */ new Int32Array(6), n = t[r++];
-						for (; r < t[0] && !c;) switch (e[o++] = n, s = 900 * s + n, n = t[r++], n) {
+						for (; r < t[0] && !c;) switch (e[o++] = n, s = 900 * s + n, n = t[r++]) {
 							case Y.TEXT_COMPACTION_MODE_LATCH:
 							case Y.BYTE_COMPACTION_MODE_LATCH:
 							case Y.NUMERIC_COMPACTION_MODE_LATCH:
@@ -18150,7 +18148,7 @@ var S = function() {
 		return new Promise(function(t, n) {
 			var r = e.mediaStream.getVideoTracks().length, i = 0;
 			e.mediaStream.getVideoTracks().forEach(function(n) {
-				e.mediaStream.removeTrack(n), n.stop(), ++i, i >= r && (e.isClosed = !0, e.parentElement.removeChild(e.surface), t());
+				e.mediaStream.removeTrack(n), n.stop(), ++i, i >= r && (e.isClosed = !0, e.parentElement && e.surface && e.surface.parentNode === e.parentElement && e.parentElement.removeChild(e.surface), t());
 			});
 		});
 	}, e.prototype.getCapabilities = function() {
@@ -18601,11 +18599,11 @@ var ye = function() {
 		var n = function() {
 			if (e.element) {
 				var t = document.getElementById(Se.SHADED_REGION_ELEMENT_ID);
-				t && e.element.removeChild(t);
+				t && e.element && t.parentNode === e.element && e.element.removeChild(t);
 			}
 		}, r = this;
 		return this.renderedCamera.close().then(function() {
-			return r.renderedCamera = null, r.element && (r.element.removeChild(r.canvasElement), r.canvasElement = null), n(), r.qrRegion &&= null, r.context &&= null, t.execute(), r.hidePausedState(), r.isScanning = !1, Promise.resolve();
+			return r.renderedCamera = null, r.element && r.canvasElement && r.canvasElement.parentNode === r.element && r.element.removeChild(r.canvasElement), r.canvasElement = null, n(), r.qrRegion &&= null, r.context &&= null, t.execute(), r.hidePausedState(), r.isScanning = !1, Promise.resolve();
 		});
 	}, e.prototype.scanFile = function(e, t) {
 		return this.scanFileV2(e, t).then(function(e) {
@@ -18639,7 +18637,15 @@ var ye = function() {
 				} catch (e) {
 					i(`QR code parse error, error = ${e}`);
 				}
-			}, a.onerror = i, a.onabort = i, a.onstalled = i, a.onsuspend = i, a.src = URL.createObjectURL(e);
+			}, a.onerror = function() {
+				i("Error loading image file. The file may be corrupted or in an unsupported format.");
+			}, a.onabort = function() {
+				return i("Image loading was aborted.");
+			}, a.onstalled = function() {
+				return i("Image loading stalled.");
+			}, a.onsuspend = function() {
+				return i("Image loading was suspended.");
+			}, a.src = URL.createObjectURL(e);
 		});
 	}, e.prototype.clear = function() {
 		this.clearElement();
@@ -18756,7 +18762,7 @@ var ye = function() {
 				}, r.getTimeoutFps(e.fps));
 			};
 			this.scanContext(t, n).then(function(i) {
-				!i && e.disableFlip !== !0 ? (r.context.translate(r.context.canvas.width, 0), r.context.scale(-1, 1), r.scanContext(t, n).finally(function() {
+				!i && e.disableFlip !== !0 && r.context ? (r.context.save(), r.context.translate(r.context.canvas.width, 0), r.context.scale(-1, 1), r.context.drawImage(r.context.canvas, 0, 0), r.context.restore(), r.scanContext(t, n).finally(function() {
 					d();
 				})) : d();
 			}).catch(function(e) {
@@ -19492,7 +19498,7 @@ function Ge(e, t) {
 			n || r.createPermissionButton(e, t);
 		};
 		Ce.getCameras().then(function(n) {
-			r.persistedDataManager.setHasPermission(!0), r.showHideScanTypeSwapLink(!0), r.resetHeaderMessage(), n && n.length > 0 ? (e.removeChild(t), r.renderCameraSelection(n)) : (r.setHeaderMessage(C.noCameraFound(), Ue.STATUS_WARNING), i());
+			r.persistedDataManager.setHasPermission(!0), r.showHideScanTypeSwapLink(!0), r.resetHeaderMessage(), n && n.length > 0 ? (t.parentNode === e && e.removeChild(t), r.renderCameraSelection(n)) : (r.setHeaderMessage(C.noCameraFound(), Ue.STATUS_WARNING), i());
 		}).catch(function(e) {
 			r.persistedDataManager.setHasPermission(!1), n ? n.disabled = !1 : i(), r.setHeaderMessage(e, Ue.STATUS_WARNING), r.showHideScanTypeSwapLink(!0);
 		});
@@ -19593,20 +19599,20 @@ function Ge(e, t) {
 			t.persistedDataManager.setHasPermission(!1);
 		});
 	}, e.prototype.resetHeaderMessage = function() {
-		var e = document.getElementById(this.getHeaderMessageContainerId());
-		e.style.display = "none";
+		var e = this.getHeaderMessageDiv();
+		e && (e.style.display = "none");
 	}, e.prototype.setHeaderMessage = function(e, t) {
 		t ||= Ue.STATUS_DEFAULT;
-		var n = this.getHeaderMessageDiv();
-		switch (n.innerText = e, n.style.display = "block", t) {
+		var n = typeof e == "string" ? e : e instanceof Error ? e.message || String(e) : typeof Event < "u" && e instanceof Event ? `Failed with event: ${e.type}` : String(e), r = this.getHeaderMessageDiv();
+		if (r) switch (r.innerText = n, r.style.display = "block", t) {
 			case Ue.STATUS_SUCCESS:
-				n.style.background = "rgba(106, 175, 80, 0.26)", n.style.color = "#477735";
+				r.style.background = "rgba(106, 175, 80, 0.26)", r.style.color = "#477735";
 				break;
 			case Ue.STATUS_WARNING:
-				n.style.background = "rgba(203, 36, 49, 0.14)", n.style.color = "#cb2431";
+				r.style.background = "rgba(203, 36, 49, 0.14)", r.style.color = "#cb2431";
 				break;
 			case Ue.STATUS_DEFAULT:
-			default: n.style.background = "rgba(0, 0, 0, 0)", n.style.color = "rgb(17, 17, 17)";
+			default: r.style.background = "rgba(0, 0, 0, 0)", r.style.color = "rgb(17, 17, 17)";
 		}
 	}, e.prototype.showHideScanTypeSwapLink = function(e) {
 		this.scanTypeSelector.hasMoreThanOneScanType() && (e !== !0 && (e = !1), this.sectionSwapAllowed = e, this.getDashboardSectionSwapLink().style.display = e ? "inline-block" : "none");
