@@ -19,7 +19,7 @@ Features:
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
 > [!NOTE]
-> **New in 1.4: opt-in offline queue and idempotent replay.** With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector` and `QrCollectAction`. Each scan carries an id, and the server's scan ledger applies a scan sent twice only once. Scan sequences do not queue yet. See [Offline queue and idempotent replay](docs/offline.md).
+> **New in 1.4: opt-in offline queue and idempotent replay.** With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector`, `QrCollectAction`, and statically linear server-checked `QrScanSequence` components (non-linear sequences still block). Each scan carries an id, and the server's scan ledger applies a scan sent twice only once. See [Offline queue and idempotent replay](docs/offline.md).
 
 ---
 

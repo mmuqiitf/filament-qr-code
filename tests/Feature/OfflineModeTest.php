@@ -12,6 +12,7 @@ use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
+use Mmuqiitf\FilamentQrCode\Support\ScanStep;
 
 it('defaults every camera surface to the offline banner', function (object $component): void {
     expect($component->getOfflineMode())->toBe(OfflineMode::Banner)
@@ -59,16 +60,25 @@ it('queues server-checked scanner scans when asked, with config defaults and per
         ->and(QrScanner::make('sku')->getScanPayload())->not->toHaveKey('offlineQueue');
 });
 
-it('queues collector scans that wait for the server, falls back to the banner when none do, and blocks sequences', function (): void {
+it('queues collector scans and linear server sequences, falls back to the banner when client-only, and blocks non-linear sequences', function (): void {
     config(['qr-code.scan.offline' => 'queue']);
 
     expect(QrCollector::make('codes')->itemRules(['starts_with:SKU'])->getOfflineMode())->toBe(OfflineMode::Queue)
         ->and(QrCollector::make('codes')->gs1()->getOfflineMode())->toBe(OfflineMode::Queue)
-        // Nothing to wait for: the collector accepts locally, as in banner mode.
+        // Nothing to wait for: client-only collector and client-only sequence accept locally, as in banner mode.
         ->and(QrCollector::make('codes')->getOfflineMode())->toBe(OfflineMode::Banner)
         ->and(QrCollector::make('codes')->blockWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
-        ->and(QrScanSequence::make(['po'])->getOfflineMode())->toBe(OfflineMode::Block)
-        ->and(QrScanSequence::make(['po'])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block);
+        ->and(QrScanSequence::make(['po'])->getOfflineMode())->toBe(OfflineMode::Banner)
+        ->and(QrScanSequence::make(['po'])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Banner)
+        // Linear server-checked sequences queue offline; non-linear ones degrade to block.
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('sku')])->getOfflineMode())->toBe(OfflineMode::Queue)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')])->autoSubmit()->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Queue)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('opt')->optional()])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('opt')->optional(fn (): bool => false)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('cond')->when(fn (): bool => true)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('serials')->repeat(2)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2'])])->continuous()->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2'])])->queueWhenOffline()->blockWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block);
 });
 
 it('scopes a collector and scanner queue to the record so a later record does not replay the first', function (): void {
@@ -119,6 +129,21 @@ it('scopes a collector and scanner queue to the record so a later record does no
     expect($scannerKey(1))->toBeString()->not->toBe($scannerKey(2))
         ->and($scannerKey(1))->toBe($scannerKey(1))
         ->and($scannerKey(null))->not->toBe($scannerKey(1));
+
+    $sequenceKey = function (?int $recordId) use ($host): string {
+        $host->recordId = $recordId;
+
+        return QrScanSequence::make()
+            ->statePath('receipt')
+            ->steps([ScanStep::make('po')->validateUsing(['min:2'])])
+            ->queueWhenOffline()
+            ->container(Schema::make($host)->statePath('data'))
+            ->getScanPayload()['offlineQueue']['key'];
+    };
+
+    expect($sequenceKey(1))->toBeString()->not->toBe($sequenceKey(2))
+        ->and($sequenceKey(1))->toBe($sequenceKey(1))
+        ->and($sequenceKey(null))->not->toBe($sequenceKey(1));
 });
 
 it('scopes a collector queue to its Livewire class and state path', function (): void {

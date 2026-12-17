@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createScanDeduper, normalizeCode, normalizeScanResult, requestScanCheck } from './scan-pipeline.js';
+import { createScanDeduper, normalizeCode, normalizeScanResult, requestScanCheck, requestSequenceCheck } from './scan-pipeline.js';
 
 function clock(start = 0) {
     const state = { now: start };
@@ -224,5 +224,59 @@ describe('requestScanCheck with a scan id', () => {
         expect(interceptor.name).toBe('callSchemaComponentMethod');
         expect(prevented).toEqual({ 'mine:503': true });
         expect(stop).toHaveBeenCalled();
+    });
+});
+
+describe('requestSequenceCheck', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('forwards step args with scanId/queuedAt and preserves SequenceScanResult + queue flags', async () => {
+        const calls = [];
+        const wire = {
+            callSchemaComponentMethod(...args) {
+                calls.push(args);
+
+                return Promise.resolve({
+                    passes: true,
+                    code: 'PO-1',
+                    step: 'po',
+                    next_step: 'sku',
+                    completed: false,
+                    values: { po: 'PO-1' },
+                    duplicate: true,
+                });
+            },
+        };
+
+        const result = await requestSequenceCheck(wire, {
+            componentKey: 'form.receipt',
+            args: { step: 'po', code: 'PO-1', source: 'hardware', deferCompletion: true },
+            scanId: 'seq-1',
+            queuedAt: '2026-01-01T00:00:00.000Z',
+            scanFailedMessage: 'Failed',
+        });
+
+        expect(calls).toEqual([[
+            'form.receipt',
+            'handleStepScan',
+            { step: 'po', code: 'PO-1', source: 'hardware', deferCompletion: true, scanId: 'seq-1', queuedAt: '2026-01-01T00:00:00.000Z' },
+        ]]);
+        expect(result).toMatchObject({ passes: true, step: 'po', next_step: 'sku', checked: true, duplicate: true, failure: null });
+    });
+
+    it('classifies Livewire transport/auth errors without losing the step', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const wire = { callSchemaComponentMethod: () => Promise.reject({ status: 419 }) };
+
+        const result = await requestSequenceCheck(wire, {
+            componentKey: 'form.receipt',
+            args: { step: 'sku', code: 'SKU-1', source: 'camera' },
+            scanId: 'seq-2',
+            scanFailedMessage: 'Failed',
+        });
+
+        expect(result).toMatchObject({ passes: false, checked: false, failure: 'session_expired', step: 'sku', message: 'Failed' });
     });
 });

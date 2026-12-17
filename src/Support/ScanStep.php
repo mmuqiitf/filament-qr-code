@@ -370,6 +370,12 @@ final class ScanStep
         return (bool) $this->resolve($this->isOptional);
     }
 
+    /** @internal Whether the step can skip dynamically (true or a Closure). */
+    public function canBeOptional(): bool
+    {
+        return $this->isOptional === true || $this->isOptional instanceof Closure;
+    }
+
     public function hasChecks(): bool
     {
         return $this->isGs1

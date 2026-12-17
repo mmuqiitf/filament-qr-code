@@ -28,6 +28,7 @@ use Workbench\App\Filament\Pages\ModalSmoke;
 use Workbench\App\Filament\Pages\MultiCodeSmoke;
 use Workbench\App\Filament\Pages\OfflineCollectorSmoke;
 use Workbench\App\Filament\Pages\OfflineQueueSmoke;
+use Workbench\App\Filament\Pages\OfflineSequenceSmoke;
 use Workbench\App\Filament\Pages\OfflineSmoke;
 use Workbench\App\Filament\Pages\ProductEdit;
 use Workbench\App\Filament\Pages\RapidCollectorSmoke;
@@ -68,7 +69,7 @@ class WorkbenchPanelProvider extends PanelProvider
             ->path('workbench')
             ->topbar(false)
             ->plugin(FilamentQrCodePlugin::make())
-            ->pages([AnnounceSmoke::class, BarcodeSmoke::class, Gs1Smoke::class, ScanSmoke::class, CollectSmoke::class, CollectorSmoke::class, CollectorQtyCsvSmoke::class, ModalSmoke::class, MultiCodeSmoke::class, RapidCollectorSmoke::class, SequenceSmoke::class, TableSmoke::class, ProductEdit::class, OfflineSmoke::class, OfflineQueueSmoke::class, OfflineCollectorSmoke::class, ListenerSmoke::class, LabelsSmoke::class])
+            ->pages([AnnounceSmoke::class, BarcodeSmoke::class, Gs1Smoke::class, ScanSmoke::class, CollectSmoke::class, CollectorSmoke::class, CollectorQtyCsvSmoke::class, ModalSmoke::class, MultiCodeSmoke::class, RapidCollectorSmoke::class, SequenceSmoke::class, TableSmoke::class, ProductEdit::class, OfflineSmoke::class, OfflineQueueSmoke::class, OfflineCollectorSmoke::class, OfflineSequenceSmoke::class, ListenerSmoke::class, LabelsSmoke::class])
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

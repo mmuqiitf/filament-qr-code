@@ -3,9 +3,19 @@
         <span class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
             {{ __('filament-qr-code::ui.sequential_steps') }}
         </span>
-        <span class="text-xs font-medium text-primary-700 dark:text-primary-400">
-            <span x-text="Object.keys(results).length"></span> / <span x-text="fields.length"></span> {{ __('filament-qr-code::ui.captured') }}
-        </span>
+        <div class="flex items-center gap-2">
+            <span class="text-xs font-medium text-primary-700 dark:text-primary-400">
+                <span x-text="Object.keys(results).length"></span> / <span x-text="fields.length"></span> {{ __('filament-qr-code::ui.captured') }}
+            </span>
+            @if(($scanPayload['offline'] ?? null) === 'queue')
+                <span
+                    class="fi-qr-collector-waiting-count"
+                    x-show="heldScans.length > 0"
+                    x-cloak
+                    x-text="@js(__('filament-qr-code::ui.queue_waiting_count')).replace(':count', heldScans.length)"
+                ></span>
+            @endif
+        </div>
     </div>
 
     {{ \Filament\Support\Facades\FilamentView::renderHook(\Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook::SEQUENCE_STEPS_BEFORE, scopes: $renderHookScopes) }}

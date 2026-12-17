@@ -58,10 +58,29 @@ final class SequenceEngine
         return $this->evaluator;
     }
 
+    public function isStaticallyLinear(): bool
+    {
+        if ($this->steps === [] || $this->isContinuous) {
+            return false;
+        }
+
+        foreach ($this->steps as $step) {
+            if (
+                $step->getWhenUsing() !== null
+                || $step->canBeOptional()
+                || $step->isRepeating()
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /**
      * @param  array<string, mixed>  $currentState
      */
-    public function handleScan(string $step, string $code, string|ScanInput $source, array $currentState): SequenceScanResult
+    public function handleScan(string $step, string $code, string|ScanInput $source, array $currentState, bool $deferCompletion = false): SequenceScanResult
     {
         $input = $source instanceof ScanInput ? $source : ScanInput::fromClient($source);
         $values = $this->withoutInactiveSteps($currentState);
@@ -129,7 +148,36 @@ final class SequenceEngine
             return new SequenceScanResult(scan: $result, step: $step, nextStep: $step, values: $values);
         }
 
-        return $this->acceptSingleStep($index, $result, $values, $skipped);
+        return $this->acceptSingleStep($index, $result, $values, $skipped, $deferCompletion);
+    }
+
+    /**
+     * Run whole-set validation and completion once a queued linear sequence
+     * finishes draining after an earlier step deferred completion.
+     *
+     * @param  array<string, mixed>  $currentState
+     */
+    public function completeDeferred(array $currentState): SequenceScanResult
+    {
+        $values = $this->withoutInactiveSteps($currentState);
+        $lastStep = $this->getLastStepKey();
+
+        if (! $this->allRequiredFilled($values)) {
+            $missing = $this->getFirstEmptyStepKey($values);
+
+            return new SequenceScanResult(
+                scan: ScanResult::accept('', ScanInput::Manual),
+                step: $missing,
+                nextStep: $missing,
+                values: $values,
+            );
+        }
+
+        return $this->completeSequence(
+            ScanResult::accept('', ScanInput::Manual),
+            $lastStep !== '' ? $lastStep : 'sequence',
+            $values,
+        );
     }
 
     /**
@@ -346,7 +394,7 @@ final class SequenceEngine
      * @param  array<string, mixed>  $values
      * @param  list<string>  $skipped
      */
-    private function acceptSingleStep(int $index, ScanResult $result, array $values, array $skipped = []): SequenceScanResult
+    private function acceptSingleStep(int $index, ScanResult $result, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
     {
         foreach ($skipped as $skippedKey) {
             unset($values[$skippedKey]);
@@ -362,6 +410,17 @@ final class SequenceEngine
 
         if ($nextStep !== null) {
             return new SequenceScanResult(scan: $result, step: $step, nextStep: $nextStep, values: $values, skipped: $skipped);
+        }
+
+        if ($deferCompletion) {
+            return new SequenceScanResult(
+                scan: $result,
+                step: $step,
+                nextStep: null,
+                values: $values,
+                skipped: $skipped,
+                deferredCompletion: true,
+            );
         }
 
         return $this->completeSequence($result, $step, $values, $skipped);
