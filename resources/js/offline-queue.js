@@ -109,6 +109,7 @@ function writeEntries(storage, key, entries) {
 const MAX_FAILED = 50;
 
 const isFailed = (entry) => entry.status === 'failed';
+const isHalted = (entry) => entry.status === 'halted';
 
 /**
  * One component's queue. Every call reads storage again, so another tab's
@@ -127,11 +128,12 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
         entries,
         pending: () => entries().filter((entry) => !isFailed(entry)),
         failed: () => entries().filter(isFailed),
+        halted: () => entries().find(isHalted) ?? null,
         /** Scans still waiting to be sent. */
         size: () => entries().filter((entry) => !isFailed(entry)).length,
 
         /** Add a scan. A full queue rejects the new scan; `single` keeps only the newest. */
-        enqueue({ id, code, source = 'camera', queuedAt = null }, { single = false } = {}) {
+        enqueue({ id, code, source = 'camera', queuedAt = null, step = null, codes = null }, { single = false } = {}) {
             const current = entries();
             const superseded = single ? current.filter((entry) => !isFailed(entry)) : [];
             const kept = single ? current.filter(isFailed) : current;
@@ -147,6 +149,8 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
                 queuedAt: queuedAt ?? new Date(now()).toISOString(),
                 enqueuedAt: now(),
                 attempts: 0,
+                ...(step ? { step } : {}),
+                ...(Array.isArray(codes) ? { codes } : {}),
             };
 
             try {
@@ -168,6 +172,96 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
             } catch {
                 // Keeping the old attempt count is harmless.
             }
+        },
+
+        /** Pause a sequence queue on this entry until the operator retries, skips or discards it. */
+        halt(id, failure) {
+            try {
+                writeEntries(storage, key, entries().map((entry) => (entry.id === id
+                    ? { ...entry, status: 'halted', failure }
+                    : entry)));
+            } catch {
+                // Storage is best effort; the entry stays pending for the next attempt.
+            }
+        },
+
+        /** Clear the halted flag on an entry (optionally replacing its code/id) so replay continues. */
+        resumeHalted(id, patch = {}) {
+            let found = false;
+            const next = entries().map((entry) => {
+                if (entry.id !== id) return entry;
+                found = true;
+                const { status: _status, failure: _failure, codes: _codes, ...rest } = entry;
+
+                return {
+                    ...rest,
+                    ...(Array.isArray(patch.codes) ? { codes: patch.codes } : (patch.code === undefined && Array.isArray(_codes) ? { codes: _codes } : {})),
+                    attempts: 0,
+                    ...patch,
+                };
+            });
+
+            if (!found) return false;
+
+            try {
+                writeEntries(storage, key, next);
+            } catch {
+                return false;
+            }
+
+            return true;
+        },
+
+        /** Replace an unsent pending entry for `step` in place, keeping FIFO step order. */
+        replacePendingStep(step, { id, code, source = 'camera', queuedAt = null }, { excludeId = null } = {}) {
+            const current = entries();
+            const index = current.findIndex((entry) => !isFailed(entry) && !isHalted(entry) && entry.step === step && entry.id !== excludeId);
+
+            if (index < 0) return null;
+
+            const replaced = current[index];
+            const entry = {
+                id,
+                code,
+                source,
+                queuedAt: queuedAt ?? new Date(now()).toISOString(),
+                enqueuedAt: now(),
+                attempts: 0,
+                step,
+            };
+            const next = [...current];
+            next[index] = entry;
+
+            try {
+                writeEntries(storage, key, next);
+            } catch {
+                return null;
+            }
+
+            return { replaced, entry };
+        },
+
+        /** Remove `id` and every pending entry queued behind it (a halted batch discard). */
+        discardFrom(id) {
+            const current = entries();
+            const index = current.findIndex((entry) => entry.id === id);
+
+            if (index < 0) return [];
+
+            const removed = [];
+            const kept = current.filter((entry, position) => {
+                if (position >= index && !isFailed(entry)) {
+                    removed.push(entry);
+
+                    return false;
+                }
+
+                return true;
+            });
+
+            writeEntries(storage, key, kept);
+
+            return removed;
         },
 
         /** Move a scan to the failed list: `{ reason: 'rejected' | 'ledger_unavailable' | 'error', message }`. */
@@ -284,8 +378,10 @@ export function createReplayer({
     send,
     onSettled = () => {},
     onPaused = () => {},
+    onHalted = () => {},
     onSending = () => {},
     onIdle = () => {},
+    haltOnFailure = false,
     lockSeconds = 120,
     /** True while replay must wait (a hidden modal): scans stay stored and the backoff timer does nothing. */
     suspended = () => false,
@@ -315,6 +411,8 @@ export function createReplayer({
 
                 if (!entry) return;
 
+                if (haltOnFailure && isHalted(entry)) return;
+
                 let result;
 
                 onSending(entry);
@@ -339,18 +437,29 @@ export function createReplayer({
                     return;
                 }
 
-                // Decided. An accepted scan is done; a rejection, a ledger that cannot
-                // lock or another final error stays on the failed list.
+                // Decided. An accepted scan is done; in haltOnFailure mode a failed
+                // scan halts the queue at the front until resolved; otherwise it moves
+                // to the failed list.
                 if (result?.passes === true) {
                     queue.remove(entry.id);
+                    onSettled(entry, result);
+                } else if (haltOnFailure) {
+                    const failure = {
+                        reason: result?.ledgerUnavailable ? 'ledger_unavailable' : (result?.failure === 'fatal' ? 'error' : 'rejected'),
+                        message: result?.message ?? null,
+                    };
+                    queue.halt(entry.id, failure);
+                    onHalted(entry, result);
+                    onSettled(entry, { ...result, halted: true });
+
+                    return;
                 } else {
                     queue.fail(entry.id, {
                         reason: result?.ledgerUnavailable ? 'ledger_unavailable' : (result?.failure === 'fatal' ? 'error' : 'rejected'),
                         message: result?.message ?? null,
                     });
+                    onSettled(entry, result);
                 }
-
-                onSettled(entry, result);
             }
         } finally {
             onIdle();

@@ -1,6 +1,21 @@
 <div data-qr-part="sequence.step-value" class="fi-qr-sequence-step-value text-right">
+    @if(($scanPayload['offline'] ?? null) === 'queue')
+        <template x-if="pendingForStep(f.key)">
+            <div
+                data-qr-part="sequence.step-pending"
+                class="fi-qr-sequence-step-pending-meta"
+            >
+                <span class="fi-qr-collector-pending-code" x-text="pendingForStep(f.key)?.code ?? ''"></span>
+                <span class="fi-qr-collector-pending-state">
+                    <x-filament::icon icon="heroicon-m-clock" class="fi-qr-collector-pending-icon" aria-hidden="true" />
+                    <span>{{ __('filament-qr-code::ui.queue_held') }}</span>
+                </span>
+            </div>
+        </template>
+    @endif
+
     {{-- Edited mode: every step is an input — scans fill it, operators can type or correct freely --}}
-    <template x-if="editable && !isRepeating(f.key)">
+    <template x-if="editable && !isRepeating(f.key) && !pendingForStep(f.key)">
         <input
             type="text"
             :data-qr-step="f.key"
@@ -30,10 +45,10 @@
     </template>
 
     {{-- Unedited (locked) mode: captured values are read-only --}}
-    <template x-if="!editable && !isRepeating(f.key)">
+    <template x-if="!editable && !isRepeating(f.key) && !pendingForStep(f.key)">
         <div class="flex items-center justify-end gap-1.5">
             <span class="font-mono text-xs text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700" x-text="Array.isArray(results[f.key]) ? results[f.key].join(', ') : (results[f.key] || '')"></span>
-            <span x-show="!results[f.key] && isStepCurrent(idx)" class="text-xs font-semibold text-primary-700 dark:text-primary-400 animate-pulse">
+            <span x-show="!results[f.key] && !haltedForStep(f.key) && isStepCurrent(idx)" class="text-xs font-semibold text-primary-700 dark:text-primary-400 animate-pulse">
                 {{ __('filament-qr-code::ui.ready_to_scan') }}
             </span>
         </div>

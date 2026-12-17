@@ -20,12 +20,16 @@ use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
 use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
+use Mmuqiitf\FilamentQrCode\Events\ScanSequenceCompleted;
 use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
+use Mmuqiitf\FilamentQrCode\Support\ScanStep;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\NoLockTestStore;
 use RuntimeException;
@@ -552,4 +556,199 @@ it('gives each signed-in user an opaque browser queue key for a component', func
     $this->actingAs(new GenericUser(['id' => 2]));
 
     expect($guard->queueKey(ScanReplayTestComponent::class, 'data.sku'))->not->toBe($first);
+});
+
+class ScanReplaySequenceComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    /** @var list<array{step: string, code: string, scanId: ?string}> */
+    public array $acceptedSteps = [];
+
+    /** @var list<array<string, mixed>> */
+    public array $completed = [];
+
+    public int $submissions = 0;
+
+    public bool $hostInFlight = false;
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                QrScanSequence::make()
+                    ->statePath('receipt')
+                    ->steps([
+                        ScanStep::make('po')->validateUsing(['starts_with:PO-']),
+                        ScanStep::make('label')->gs1(fill: ['10' => 'batch'], require: ['10']),
+                    ])
+                    ->queueWhenOffline()
+                    ->onStepAccepted(function (string $step, string $code, ?string $scanId): void {
+                        $this->acceptedSteps[] = ['step' => $step, 'code' => $code, 'scanId' => $scanId];
+                    })
+                    ->onCompleted(function (array $values, ?string $scanId): void {
+                        if ($this->hostInFlight) {
+                            throw new ScanReplayInFlightException($scanId ?? REPLAY_ID);
+                        }
+
+                        $this->completed[] = $values;
+                    })
+                    ->autoSubmit(),
+                TextInput::make('batch'),
+            ])
+            ->statePath('data');
+    }
+
+    public function submit(): void
+    {
+        $this->submissions++;
+    }
+}
+
+it('dedupes sequence step scans by scan id, attaches replay context to ScanSequenceCompleted, and refills GS1 fields', function (): void {
+    Event::fake([ScanAccepted::class, ScanRejected::class, ScanReplayDeduplicated::class, ScanSequenceCompleted::class, QrCodeScanned::class]);
+
+    $firstId = '11111111-1111-4111-8111-111111111111';
+    $secondId = '22222222-2222-4222-8222-222222222222';
+    $queuedAt = Carbon::now()->subMinutes(5)->utc()->toIso8601ZuluString();
+
+    $test = Livewire::test(ScanReplaySequenceComponent::class);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'po',
+        'code' => 'PO-7',
+        'source' => 'hardware',
+        'scanId' => $firstId,
+        'queuedAt' => $queuedAt,
+    ])->assertReturned(fn (array $res): bool => $res['passes'] === true && $res['next_step'] === 'label');
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'label',
+        'code' => '(10)LOT-9',
+        'source' => 'camera',
+        'scanId' => $secondId,
+        'queuedAt' => $queuedAt,
+    ])
+        ->assertSet('data.batch', 'LOT-9')
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => $res['passes'] === true && $res['completed'] === true && $res['submitted'] === true);
+
+    // Clear state locally and replay the completing step with the same id: restores values & GS1 fill, no double submit/events.
+    $test->set('data.receipt', [])->set('data.batch', null);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'label',
+        'code' => '(10)LOT-9',
+        'source' => 'camera',
+        'scanId' => $secondId,
+        'queuedAt' => $queuedAt,
+    ])
+        ->assertSet('data.receipt', ['po' => 'PO-7', 'label' => '(10)LOT-9'])
+        ->assertSet('data.batch', 'LOT-9')
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => $res['passes'] === true && ($res['duplicate'] ?? false) === true && $res['submitted'] === true);
+
+    $test->assertSet('acceptedSteps', [
+        ['step' => 'po', 'code' => 'PO-7', 'scanId' => $firstId],
+        ['step' => 'label', 'code' => '(10)LOT-9', 'scanId' => $secondId],
+    ])->assertSet('completed', [
+        ['po' => 'PO-7', 'label' => '(10)LOT-9'],
+    ]);
+
+    Event::assertDispatchedTimes(ScanAccepted::class, 2);
+    Event::assertDispatchedTimes(QrCodeScanned::class, 2);
+    Event::assertDispatchedTimes(ScanSequenceCompleted::class, 1);
+    Event::assertDispatched(ScanSequenceCompleted::class, fn (ScanSequenceCompleted $event): bool => $event->replay instanceof ScanReplayContext
+        && $event->replay->scanId === $secondId
+        && $event->replay->replayed() === true);
+    Event::assertDispatchedTimes(ScanReplayDeduplicated::class, 1);
+});
+
+it('rejects stale queued sequence scans without changing state and answers in_flight or ledger_unavailable cleanly', function (): void {
+    config(['qr-code.scan.queue.ledger.max_age_minutes' => 10]);
+    $staleAt = Carbon::now()->subMinutes(15)->utc()->toIso8601ZuluString();
+
+    $test = Livewire::test(ScanReplaySequenceComponent::class);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'po',
+        'code' => 'PO-1',
+        'source' => 'hardware',
+        'scanId' => REPLAY_ID,
+        'queuedAt' => $staleAt,
+    ])
+        ->assertSet('data.receipt', [])
+        ->assertReturned(fn (array $res): bool => $res['passes'] === false && $res['message'] === __('filament-qr-code::ui.scan_replay_expired'));
+
+    // In-flight completion rollback + retry recovery.
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'po',
+        'code' => 'PO-1',
+        'source' => 'hardware',
+    ]);
+    $test->set('hostInFlight', true);
+
+    $inFlightId = '33333333-3333-4333-8333-333333333333';
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'label',
+        'code' => '(10)LOT-2',
+        'source' => 'hardware',
+        'scanId' => $inFlightId,
+    ])
+        ->assertSet('data.receipt', ['po' => 'PO-1'])
+        ->assertSet('submissions', 0)
+        ->assertReturned(fn (array $res): bool => ($res['in_flight'] ?? false) === true && $res['passes'] === false);
+
+    $test->set('hostInFlight', false);
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'label',
+        'code' => '(10)LOT-2',
+        'source' => 'hardware',
+        'scanId' => $inFlightId,
+    ])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => $res['passes'] === true && $res['completed'] === true && ! isset($res['duplicate']));
+
+    // No-lock ledger store reports ledger_unavailable on sequence scans with an id.
+    Cache::extend('fqc-nolock-seq', fn () => Cache::repository(new NoLockTestStore));
+    config(['cache.stores.fqc-nolock-seq' => ['driver' => 'fqc-nolock-seq'], 'qr-code.scan.queue.ledger.store' => 'fqc-nolock-seq']);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'po',
+        'code' => 'PO-9',
+        'source' => 'hardware',
+        'scanId' => '44444444-4444-4444-8444-444444444444',
+    ])->assertReturned(fn (array $res): bool => ($res['ledger_unavailable'] ?? false) === true
+        && $res['passes'] === false
+        && $res['message'] === __('filament-qr-code::ui.scan_ledger_unavailable'));
+});
+
+it('dedupes completeQueuedSequence by scan id', function (): void {
+    $test = Livewire::test(ScanReplaySequenceComponent::class);
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'po',
+        'code' => 'PO-5',
+        'source' => 'hardware',
+    ]);
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'label',
+        'code' => '(10)LOT-5',
+        'source' => 'hardware',
+        'deferCompletion' => true,
+    ])
+        ->assertSet('submissions', 0)
+        ->assertReturned(fn (array $res): bool => ($res['deferred_completion'] ?? false) === true && $res['completed'] === false);
+
+    $completeId = '55555555-5555-4555-8555-555555555555';
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'completeQueuedSequence', [
+        'scanId' => $completeId,
+    ])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => $res['completed'] === true && $res['submitted'] === true);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'completeQueuedSequence', [
+        'scanId' => $completeId,
+    ])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => ($res['duplicate'] ?? false) === true && $res['submitted'] === true);
 });

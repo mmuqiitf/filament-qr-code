@@ -137,7 +137,7 @@ Send the same id again and the server skips `onScanned()`, `onRejected()`, `Scan
 
 Pass `queuedAt` (ISO 8601) for a scan held back before it was sent. One older than `scan.queue.ledger.max_age_minutes` is rejected with a translated message and does not change the field, unless that scan id was already processed: a later retry is still a duplicate, even after the window. The window is the time the browser claims; omitting `queuedAt` skips it. A missing or malformed id means no deduplication. Ids are scoped to the signed-in user (guard and model) or, for a guest, the session, plus the component. A request with neither does not share a ledger with other anonymous requests. Ids are deduplicated through the cache, so set `scan.queue.ledger.store` to a store all your web workers share (`null` uses the default store), or bind your own `Contracts\ScanLedger`. `php artisan qr-code:doctor` checks this. The store needs lock support (redis, database, memcached, dynamodb, file): on one without it, a scan sent with an id gets a final `ledger_unavailable: true` answer with a translated message, and the doctor warns (fails when `scan.offline` is `queue`). A `ScanReplay::once()` that throws `ScanReplayInFlightException` inside `onScanned()` restores the field and answers `in_flight: true`; the browser queue sends the scan again later.
 
-For side effects the funnels do not cover, wrap them in `ScanReplay::once()`. It takes the id from the `$scanId` or `$replay` argument that `onScanned()` and `onRejected()` can ask for:
+For side effects the funnels do not cover, wrap them in `ScanReplay::once()`. It takes the id from the `$scanId` or `$replay` argument that `onScanned()`, `onRejected()`, `onStepAccepted()`, `onStepRejected()`, and `onCompleted()` can ask for:
 
 ```php
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
@@ -179,7 +179,7 @@ Hooks are for side effects only. Their return value is ignored, and they can't c
 
 ## Richer events
 
-`ScanAccepted` and `ScanRejected` carry `statePath`, `livewireClass` and `livewireId`. Sequence step events also carry `sequence` (the sequence state path) and `values`. Their `statePath` is the step's own path, for example `data.receipt.sku`. `ScanSequenceCompleted` carries `livewireClass` and `livewireId`. The `QrCodeScanned` context gains `state_path`. All new fields are optional constructor arguments, so existing listeners keep working.
+`ScanAccepted` and `ScanRejected` carry `statePath`, `livewireClass` and `livewireId`. Sequence step events also carry `sequence` (the sequence state path) and `values`. Their `statePath` is the step's own path, for example `data.receipt.sku`. `ScanSequenceCompleted` carries `livewireClass`, `livewireId` and nullable `replay` (`ScanReplayContext`). The `QrCodeScanned` context gains `state_path`. All new fields are optional constructor arguments, so existing listeners keep working.
 
 ## Macros
 
@@ -210,7 +210,7 @@ For table-driven Avery-style sheets (QR + barcode, Digital Link, presets), see [
 ## Styling
 
 - **Extra attributes**: `->extraAttributes(['class' => 'my-scanner', 'data-test' => 'sku'])` merges onto the root of the scanner, sequence and collector.
-- **Offline queue parts** (`queueWhenOffline()`): `queue`, `queue.status`, `queue.headline`, `queue.badge`, `queue.failed-toggle`, `queue.failed`, `queue.failed-item` and `queue.submit-notice`, with `fi-qr-queue*` classes. The state-dot colours come from Filament's `--warning-*`, `--primary-*`, `--success-*`, `--danger-*` and `--gray-*` variables. The scanner and collector roots have `data-qr-queue-pending="true"` while scans are held. Collector rows still waiting are `collector.pending-item` (`fi-qr-collector-pending`).
+- **Offline queue parts** (`queueWhenOffline()`): `queue`, `queue.status`, `queue.headline`, `queue.badge`, `queue.failed-toggle`, `queue.failed`, `queue.failed-item` and `queue.submit-notice`, with `fi-qr-queue*` classes. The state-dot colours come from Filament's `--warning-*`, `--primary-*`, `--success-*`, `--danger-*` and `--gray-*` variables. The scanner, collector and sequence roots have `data-qr-queue-pending="true"` while scans are held. Collector rows still waiting are `collector.pending-item` (`fi-qr-collector-pending`); sequence steps show `sequence.step-pending` (`fi-qr-sequence-step-pending`) and `sequence.step-halted` (`fi-qr-sequence-step-halted`), plus `fi-qr-sequence-chip-pending` / `fi-qr-sequence-chip-halted` on the step chips.
 - **Classes**: every part has a stable class, for example `fi-qr-scanner`, `fi-qr-scanner-input`, `fi-qr-scanner-modal`, `fi-qr-sequence-step`, `fi-qr-sequence-step-chip` and `fi-qr-collector-items`, plus a `data-qr-part` attribute such as `sequence.step-chip`.
 - **CSS variables** (each defaults to the old value):
 

@@ -136,7 +136,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `getStepValuePath(string $key): string` | Where each step's value lives in Livewire state: the component's own state path when it has one, else the flat per-step path. |
 | `goToStep(string $step): void` | Move the browser to a step (page code). |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Default GS1 rules for every step that does not set its own gs1(). `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. A step-level `ScanStep::gs1()` wins for that step. |
-| `handleStepScan(string $step, string $code, string $source): array` | Run the server checks for one step scan; called by the sequence JS, usable from tests. |
+| `handleStepScan(string $step, string $code, string $source, ?string $scanId = null, ?string $queuedAt = null, bool $deferCompletion = false): array` | Run the server checks for one step scan; called by the sequence JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `isSequenceComplete(?array $mergedState = null): bool` | Whether every required step has a value. |
 | `isStepActive(ScanStep $step, array $values): bool` | A step is active unless its when() condition returns false. A condition that throws counts as active, so a broken closure never hides a step. |
@@ -765,7 +765,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `__construct(array $values, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null)` | Dispatched when a sequence has every required step. |
+| `__construct(array $values, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?ScanReplayContext $replay = null)` | Dispatched when a sequence has every required step. |
 
 ## Enums
 

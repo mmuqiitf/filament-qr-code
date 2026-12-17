@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Events;
 
 use Illuminate\Foundation\Events\Dispatchable;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 
 class ScanSequenceCompleted
 {
@@ -20,5 +21,6 @@ class ScanSequenceCompleted
         public ?string $statePath = null,
         public ?string $livewireClass = null,
         public ?string $livewireId = null,
+        public ?ScanReplayContext $replay = null,
     ) {}
 }

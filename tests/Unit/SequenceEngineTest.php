@@ -462,4 +462,61 @@ final class SequenceEngineTest extends TestCase
         $engine->handleFrameScans('serials', ['BAD-1', ...$oversized], ScanInput::Camera, []);
         $this->assertSame(50, $validations);
     }
+
+    public function test_static_linearity_detection_covers_steps_and_continuous_mode(): void
+    {
+        $linear = new SequenceEngine(steps: [
+            ScanStep::make('po')->validateUsing(['min:2']),
+            ScanStep::make('operator')->sticky(),
+            ScanStep::make('sku')->optional(false)->gs1(),
+        ]);
+
+        $this->assertTrue($linear->isStaticallyLinear());
+        $this->assertFalse((new SequenceEngine(steps: []))->isStaticallyLinear());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po')], isContinuous: true))->isStaticallyLinear());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional()]))->isStaticallyLinear());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional(fn (): bool => false)]))->isStaticallyLinear());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('cond')->when(fn (): bool => true)]))->isStaticallyLinear());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat(2)]))->isStaticallyLinear());
+    }
+
+    public function test_deferred_completion_waits_for_complete_deferred_and_handles_missing_steps(): void
+    {
+        $completions = [];
+
+        $engine = new SequenceEngine(
+            steps: [
+                ScanStep::make('po'),
+                ScanStep::make('sku'),
+            ],
+            validateAllUsing: fn (array $values): ?string => ($values['po'] ?? '') === 'PO-BAD' ? 'Bad batch' : null,
+            onSequenceCompleted: function (array $values) use (&$completions): bool {
+                $completions[] = $values;
+
+                return true;
+            },
+        );
+
+        $deferred = $engine->handleScan('po', 'PO-1', ScanInput::Hardware, ['sku' => 'SKU-1'], deferCompletion: true);
+        $this->assertTrue($deferred->scan->passes);
+        $this->assertFalse($deferred->completed);
+        $this->assertTrue($deferred->deferredCompletion);
+        $this->assertTrue($deferred->toClient()['deferred_completion']);
+        $this->assertSame([], $completions);
+
+        $incomplete = $engine->completeDeferred(['po' => 'PO-1']);
+        $this->assertFalse($incomplete->completed);
+        $this->assertSame('sku', $incomplete->nextStep);
+        $this->assertSame([], $completions);
+
+        $invalid = $engine->completeDeferred(['po' => 'PO-BAD', 'sku' => 'SKU-1']);
+        $this->assertFalse($invalid->scan->passes);
+        $this->assertSame('sku', $invalid->invalidStep);
+        $this->assertSame([], $completions);
+
+        $done = $engine->completeDeferred(['po' => 'PO-1', 'sku' => 'SKU-1']);
+        $this->assertTrue($done->completed);
+        $this->assertTrue($done->submitted);
+        $this->assertSame([['po' => 'PO-1', 'sku' => 'SKU-1']], $completions);
+    }
 }

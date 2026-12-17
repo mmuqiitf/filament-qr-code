@@ -24,10 +24,11 @@ final readonly class SequenceScanResult
         public ?bool $submitted = null,
         public bool $reset = false,
         public bool $finished = false,
+        public bool $deferredCompletion = false,
     ) {}
 
     /**
-     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, step: ?string, skipped: list<string>, next_step: ?string, completed: bool, invalid_step: ?string, submitted: ?bool, reset: bool, finished: bool, values: array<string, mixed>}
+     * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, step: ?string, skipped: list<string>, next_step: ?string, completed: bool, invalid_step: ?string, submitted: ?bool, reset: bool, finished: bool, deferred_completion?: bool, values: array<string, mixed>}
      */
     public function toClient(): array
     {
@@ -41,6 +42,7 @@ final readonly class SequenceScanResult
             'submitted' => $this->submitted,
             'reset' => $this->reset,
             'finished' => $this->finished,
+            ...($this->deferredCompletion ? ['deferred_completion' => true] : []),
             'values' => $this->values,
         ];
     }

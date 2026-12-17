@@ -20,6 +20,7 @@ export function offlineQueueUiMixin() {
         offlineQueue: null,
         queuedCount: 0,
         heldScans: [],
+        haltedScan: null,
         failedScans: [],
         failedOpen: false,
         queuePaused: null,
@@ -164,18 +165,29 @@ export function offlineQueueUiMixin() {
                 },
                 onIdle: () => this.queueIdle(),
                 onPaused: (reason) => this.queuePausedBy(reason),
+                onHalted: () => this.refreshQueueView(),
             };
         },
 
         refreshQueueView() {
             const queue = this.offlineQueue?.queue;
 
-            this.heldScans = (queue?.pending() ?? []).map(({ id, code, source, attempts }) => ({ id, code, source, attempts: attempts ?? 0 }));
+            this.heldScans = (queue?.pending() ?? []).map((entry) => ({
+                id: entry.id,
+                code: entry.code,
+                source: entry.source,
+                attempts: entry.attempts ?? 0,
+                ...(entry.step ? { step: entry.step } : {}),
+                ...(entry.status ? { status: entry.status } : {}),
+                ...(entry.failure ? { failure: entry.failure } : {}),
+            }));
+            this.haltedScan = this.heldScans.find((scan) => scan.status === 'halted') ?? null;
             this.queuedCount = this.heldScans.length;
             this.failedScans = (queue?.failed() ?? []).map((entry) => ({
                 id: entry.id,
                 code: entry.code,
                 source: entry.source,
+                ...(entry.step ? { step: entry.step } : {}),
                 text: this.failureText(entry),
             }));
 
@@ -260,6 +272,10 @@ export function offlineQueueUiMixin() {
                 return;
             }
 
+            if (result.halted) {
+                return;
+            }
+
             this.queueDone++;
             result.passes ? this.queueApplied++ : this.queueFailedRun++;
         },
@@ -268,7 +284,7 @@ export function offlineQueueUiMixin() {
             this.queueSyncing = false;
             this.refreshQueueView();
 
-            if (this.queuedCount > 0 || this.queuePaused || this.queueDone + this.queueFailedRun === 0) return;
+            if (this.queuedCount > 0 || this.queuePaused || this.haltedScan || this.queueDone + this.queueFailedRun === 0) return;
 
             const applied = this.queueApplied;
             const failed = this.queueFailedRun;
@@ -320,7 +336,12 @@ export function offlineQueueUiMixin() {
 
             if (!entry) return;
 
-            const held = this.holdForQueue({ id: newScanId(), code: entry.code, source: entry.source });
+            const held = this.holdForQueue({
+                id: newScanId(),
+                code: entry.code,
+                source: entry.source,
+                ...(entry.step ? { step: entry.step } : {}),
+            });
 
             if (!held.ok) {
                 this.queueAnnounce(this.offlineQueue.fullMessage);
@@ -370,6 +391,7 @@ export function offlineQueueUiMixin() {
             if (this.queuedCount > 0) {
                 if (this.queuePaused) return 'paused';
                 if (this.queueSyncing) return 'syncing';
+                if (this.haltedScan) return 'halted';
                 if (this.queueOnline === false) return 'offline';
 
                 return this.heldScans.some((scan) => scan.attempts > 0) ? 'retrying' : 'waiting';
@@ -391,7 +413,7 @@ export function offlineQueueUiMixin() {
             if (this.queueIsHint()) return 'gray';
             if (view === 'syncing') return 'primary';
             if (view === 'synced') return 'success';
-            if (view === 'paused') return 'danger';
+            if (view === 'paused' || view === 'halted') return 'danger';
 
             return 'warning';
         },
@@ -404,6 +426,7 @@ export function offlineQueueUiMixin() {
                     ? this.queueText('queueSentMessage')
                     : this.queueText('queueSyncedMessage');
                 case 'paused': return this.queueText(this.queuePaused === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage');
+                case 'halted': return this.queueText('queueHaltedMessage', { step: this.haltedStepLabel?.() || this.haltedScan?.step || '' });
                 case 'idle': return '';
                 default:
                     if (this.queueIsHint()) return this.queueText('queueHeldSingleMessage');
@@ -419,6 +442,7 @@ export function offlineQueueUiMixin() {
                 case 'waiting':
                 case 'retrying':
                 case 'paused':
+                case 'halted':
                 case 'offline': return this.queueIsHint() || this.queuedCount === 0 ? '' : String(this.queuedCount);
                 default: return '';
             }

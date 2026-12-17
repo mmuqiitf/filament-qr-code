@@ -17,13 +17,20 @@ use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
 use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
+use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Events\ScanSequenceCompleted;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Support\ConfigValue;
 use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
 use Mmuqiitf\FilamentQrCode\Support\ScanStep;
 use Mmuqiitf\FilamentQrCode\Support\SequenceEngine;
+use Mmuqiitf\FilamentQrCode\Support\SequenceScanResult;
 use Mmuqiitf\FilamentQrCode\Support\StepEvaluator;
 use Mmuqiitf\FilamentQrCode\Validation\SequenceSetRule;
 use Mmuqiitf\FilamentQrCode\Validation\SequenceStepRule;
@@ -55,6 +62,9 @@ trait HasSequenceSteps
     protected ?Closure $onStepAcceptedCallback = null;
 
     protected ?Closure $onStepRejectedCallback = null;
+
+    /** The scan id (and queue time) of the scan being handled, when the browser sent one. */
+    protected ?ScanReplayContext $scanReplay = null;
 
     /** @return array<int, ScanStep> */
     abstract public function getScanSteps(): array;
@@ -109,7 +119,11 @@ trait HasSequenceSteps
                 'record' => $result->record,
                 'source' => $result->source,
                 'values' => $values,
+                'scanId' => $this->scanReplay?->scanId,
+                'replay' => $this->scanReplay,
             ], [ScanResult::class => $result]);
+        } catch (ScanReplayInFlightException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             report($exception);
         }
@@ -118,7 +132,7 @@ trait HasSequenceSteps
     /** @param  array<string, mixed>  $values */
     protected function rejectStep(ScanResult $result, string $step, array $values): void
     {
-        event(new ScanRejected($result, $step, ...$this->stepEventContext($step, $values)));
+        event(new ScanRejected($result, $step, ...$this->stepEventContext($step, $values), replay: $this->scanReplay));
 
         $this->runStepHook($this->onStepRejectedCallback, $result, $step, $values);
     }
@@ -370,11 +384,49 @@ trait HasSequenceSteps
      * @return array<string, mixed>
      */
     #[ExposedLivewireMethod]
-    public function handleStepScan(string $step, string $code, string $source): array
-    {
-        return $this->sequenceEngine()
-            ->handleScan($step, $code, $source, $this->getSequenceState())
-            ->toClient();
+    public function handleStepScan(
+        string $step,
+        string $code,
+        string $source,
+        ?string $scanId = null,
+        ?string $queuedAt = null,
+        bool $deferCompletion = false,
+    ): array {
+        $input = ScanInput::fromClient($source);
+        $trimmed = trim($code);
+
+        return $this->runWithScanReplay(
+            $scanId,
+            $queuedAt,
+            $step,
+            fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
+                ->handleScan($step, $code, $source, $this->getSequenceState(), $deferCompletion)
+                ->toClient(),
+            fn (array $previousState): array => (new SequenceScanResult(
+                scan: ScanResult::reject($trimmed, $input, (string) __('filament-qr-code::ui.scan_replay_expired')),
+                step: $step,
+                nextStep: $step,
+                values: $previousState,
+            ))->toClient(),
+            fn (array $previousState): array => [
+                ...(new SequenceScanResult(
+                    scan: new ScanResult(passes: false, code: $trimmed, source: $input),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'in_flight' => true,
+            ],
+            fn (array $previousState, string $message): array => [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject($trimmed, $input, $message),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'ledger_unavailable' => true,
+            ],
+        );
     }
 
     /**
@@ -387,10 +439,101 @@ trait HasSequenceSteps
      * #[ExposedLivewireMethod]; not covered by semver.
      */
     #[ExposedLivewireMethod]
-    public function handleFrameScans(string $step, array $codes, string $source): array
+    public function handleFrameScans(
+        string $step,
+        array $codes,
+        string $source,
+        ?string $scanId = null,
+        ?string $queuedAt = null,
+    ): array {
+        $input = ScanInput::fromClient($source);
+        $first = isset($codes[0]) ? trim($codes[0]) : '';
+
+        return $this->runWithScanReplay(
+            $scanId,
+            $queuedAt,
+            $step,
+            fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
+                ->handleFrameScans($step, $codes, $source, $this->getSequenceState()),
+            fn (array $previousState): array => [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject($first, $input, (string) __('filament-qr-code::ui.scan_replay_expired')),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'accepted_steps' => [],
+            ],
+            fn (array $previousState): array => [
+                ...(new SequenceScanResult(
+                    scan: new ScanResult(passes: false, code: $first, source: $input),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'accepted_steps' => [],
+                'in_flight' => true,
+            ],
+            fn (array $previousState, string $message): array => [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject($first, $input, $message),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'accepted_steps' => [],
+                'ledger_unavailable' => true,
+            ],
+        );
+    }
+
+    /**
+     * Finish whole-set validation and completion once a queued sequence drains
+     * after an earlier step deferred completion.
+     *
+     * @return array<string, mixed>
+     *
+     * @internal Public only because the sequence JS calls it through
+     * #[ExposedLivewireMethod]; not covered by semver.
+     */
+    #[ExposedLivewireMethod]
+    public function completeQueuedSequence(?string $scanId = null, ?string $queuedAt = null): array
     {
-        return $this->sequenceEngine()
-            ->handleFrameScans($step, $codes, $source, $this->getSequenceState());
+        $lastStep = $this->getLastStepKey();
+        $step = $lastStep !== '' ? $lastStep : 'sequence';
+
+        return $this->runWithScanReplay(
+            $scanId,
+            $queuedAt,
+            $step,
+            fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
+                ->completeDeferred($this->getSequenceState())
+                ->toClient(),
+            fn (array $previousState): array => (new SequenceScanResult(
+                scan: ScanResult::reject('', ScanInput::Manual, (string) __('filament-qr-code::ui.scan_replay_expired')),
+                step: $step,
+                nextStep: $step,
+                values: $previousState,
+            ))->toClient(),
+            fn (array $previousState): array => [
+                ...(new SequenceScanResult(
+                    scan: new ScanResult(passes: false, code: '', source: ScanInput::Manual),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'in_flight' => true,
+            ],
+            fn (array $previousState, string $message): array => [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject('', ScanInput::Manual, $message),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                'ledger_unavailable' => true,
+            ],
+        );
     }
 
     /**
@@ -745,10 +888,14 @@ trait HasSequenceSteps
                 $this->rejectStep($result, $step, $values);
             },
             onSequenceCompleted: function (array $values): ?bool {
-                $this->evaluate($this->onCompletedCallback, ['values' => $values]);
+                $this->evaluate($this->onCompletedCallback, [
+                    'values' => $values,
+                    'scanId' => $this->scanReplay?->scanId,
+                    'replay' => $this->scanReplay,
+                ]);
 
                 [$livewireClass, $livewireId] = $this->livewireIdentity();
-                event(new ScanSequenceCompleted($values, $this->getComponentStatePath(), $livewireClass, $livewireId));
+                event(new ScanSequenceCompleted($values, $this->getComponentStatePath(), $livewireClass, $livewireId, $this->scanReplay));
 
                 return $this->shouldAutoSubmit() ? $this->submitSequence() : null;
             },
@@ -782,14 +929,144 @@ trait HasSequenceSteps
     protected function dispatchAcceptedStep(ScanResult $result, string $step, array $values = []): void
     {
         $this->forgetStepErrors([$step]);
-        event(new ScanAccepted($result, $step, ...$this->stepEventContext($step, $values)));
+        event(new ScanAccepted($result, $step, ...$this->stepEventContext($step, $values), replay: $this->scanReplay));
         $this->runStepHook($this->onStepAcceptedCallback, $result, $step, $values);
         event(new QrCodeScanned(
             code: $result->code,
             source: ($result->source ?? ScanInput::Camera)->value,
             field: $step,
-            context: ['record_key' => $result->recordKey()],
+            context: [
+                'record_key' => $result->recordKey(),
+                ...($this->scanReplay?->toContext() ?? []),
+            ],
         ));
+    }
+
+    /**
+     * @param  Closure(?ScanReplayAttempt): array<string, mixed>  $run
+     * @param  Closure(array<string, mixed>): array<string, mixed>  $stalePayload
+     * @param  Closure(array<string, mixed>): array<string, mixed>  $inFlightPayload
+     * @param  Closure(array<string, mixed>, string): array<string, mixed>  $ledgerUnavailablePayload
+     * @return array<string, mixed>
+     */
+    private function runWithScanReplay(
+        ?string $scanId,
+        ?string $queuedAt,
+        string $step,
+        Closure $run,
+        Closure $stalePayload,
+        Closure $inFlightPayload,
+        Closure $ledgerUnavailablePayload,
+    ): array {
+        $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
+
+        if (! $replay instanceof ScanReplayContext) {
+            return $run(null);
+        }
+
+        $this->scanReplay = $replay;
+        $guard = app(ScanReplayGuard::class);
+        [$livewireClass, $livewireId] = $this->livewireIdentity();
+        $scope = $guard->scope($livewireClass ?? static::class, 'sequence:'.$this->getControlKey());
+
+        try {
+            /** @var array<string, mixed> */
+            return $guard->run(
+                $replay,
+                $scope,
+                function (ScanReplayAttempt $attempt) use ($guard, $replay, $run, $stalePayload, $inFlightPayload): array {
+                    $previousState = $this->getSequenceState();
+
+                    if ($guard->isStale($replay)) {
+                        $attempt->dontRemember();
+
+                        return $stalePayload($previousState);
+                    }
+
+                    try {
+                        return $run($attempt);
+                    } catch (ScanReplayInFlightException) {
+                        $this->writeSequenceValues($previousState);
+                        $attempt->dontRemember();
+
+                        return $inFlightPayload($previousState);
+                    } catch (Throwable $exception) {
+                        $this->writeSequenceValues($previousState);
+                        $attempt->dontRemember();
+
+                        throw $exception;
+                    }
+                },
+                function (array $outcome) use ($step, $replay, $livewireClass, $livewireId): void {
+                    $this->reapplyRecordedSequenceOutcome($outcome);
+                    $eventStep = is_string($outcome['step'] ?? null) ? $outcome['step'] : $step;
+
+                    event(new ScanReplayDeduplicated(
+                        $replay->scanId,
+                        $outcome,
+                        $eventStep,
+                        $this->getStepValuePath($eventStep),
+                        $livewireClass,
+                        $livewireId,
+                    ));
+                },
+                fn (): array => $inFlightPayload($this->getSequenceState()),
+            );
+        } catch (ScanLedgerUnavailableException $exception) {
+            report($exception);
+
+            return $ledgerUnavailablePayload(
+                $this->getSequenceState(),
+                (string) __('filament-qr-code::ui.scan_ledger_unavailable'),
+            );
+        } finally {
+            $this->scanReplay = null;
+        }
+    }
+
+    /** @param  array<string, mixed>  $outcome */
+    protected function reapplyRecordedSequenceOutcome(array $outcome): void
+    {
+        $values = is_array($outcome['values'] ?? null) ? $outcome['values'] : [];
+        $this->writeSequenceValues($values);
+
+        if (($outcome['passes'] ?? false) !== true) {
+            return;
+        }
+
+        $defaultGs1 = $this->isGs1() ? $this->getGs1ScanCheck() : null;
+        $keepMissing = $this->shouldKeepMissingGs1Fields();
+        $stepsByKey = [];
+
+        foreach ($this->getScanSteps() as $stepObj) {
+            $stepsByKey[$stepObj->getKey()] = $stepObj;
+        }
+
+        $accepted = is_array($outcome['accepted_steps'] ?? null)
+            ? $outcome['accepted_steps']
+            : (is_string($outcome['step'] ?? null) && is_string($outcome['code'] ?? null)
+                ? [['step' => $outcome['step'], 'code' => $outcome['code']]]
+                : []);
+
+        $evaluator = $this->stepEvaluator();
+
+        foreach ($accepted as $entry) {
+            if (! is_array($entry) || ! is_string($entry['step'] ?? null) || ! is_string($entry['code'] ?? null) || $entry['code'] === '') {
+                continue;
+            }
+
+            $stepObj = $stepsByKey[$entry['step']] ?? null;
+
+            if (! $stepObj instanceof ScanStep) {
+                continue;
+            }
+
+            $plan = $evaluator->gs1FillPlan($stepObj, $entry['code'], $defaultGs1, $keepMissing);
+
+            if ($plan !== null) {
+                $this->fillGs1Fields($plan['elements'], $plan['check'], $plan['keepMissing']);
+            }
+        }
     }
 
     /** @param  list<string>|null  $steps  null forgets every step */

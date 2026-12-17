@@ -8,13 +8,14 @@
 <div data-qr-options="{{ json_encode($scanPayload, JSON_THROW_ON_ERROR) }}">
 <div
     data-qr-sequence
+    wire:ignore
+    x-bind:data-qr-queue-pending="queuedCount ? 'true' : null"
     x-data="qrScanSequence({
         ...@js($scanPayload)
     })"
     @qr-sequence-editable.window="editable = $event.detail.enabled"
     {{ $extraAttributes->except('class') }}
     @class(['fi-qr-sequence grid grid-cols-1 lg:grid-cols-12 gap-6 items-start rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 shadow-sm', $extraAttributes->get('class')])
-    wire:ignore
 >
     {{ \Filament\Support\Facades\FilamentView::renderHook(\Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook::SEQUENCE_START, scopes: $renderHookScopes) }}
     {{-- Left: Scanner Viewfinder & Controls --}}
@@ -25,6 +26,9 @@
         @include('filament-qr-code::components.sequence.camera-select')
 
         @include('filament-qr-code::components.sequence.status')
+        @if (($scanPayload['offline'] ?? null) === 'queue')
+            @include('filament-qr-code::components.offline-queue-status')
+        @endif
         @include('filament-qr-code::components.rejection-reasons')
         @include('filament-qr-code::components.announcer')
 

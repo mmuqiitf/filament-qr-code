@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Offline queue and idempotent replay for statically linear, server-checked `QrScanSequence` components (`queueWhenOffline()` / `offline(OfflineMode::Queue)` / `qr-code.scan.offline = 'queue'`): queues per-step scans and multi-code frame scans while offline or on transport failures, shows pending badges/chips and halts at the queue head on a rejected/failing step with **Retry**, **Skip**, **Discard**, or direct rescan/edit recovery, defers completion/`autoSubmit()` until queue drain (completing via `completeQueuedSequence` when trailing steps are skipped after deferral), injects `$scanId`/`$replay` into sequence step and completion hooks and attaches `?ScanReplayContext $replay` to `ScanSequenceCompleted`, and adds `queue_skip`, `queue_skip_aria`, `queue_halted`, and `queue_announce_halted` translations across all 7 locales. Non-linear server sequences (`when()`, `optional()`, `repeat()`, `continuous()`) continue to block in queue mode, and client-only sequences fall back to `banner`.
+
 ## [1.4.1] - 2026-12-16
 
 ### Added
