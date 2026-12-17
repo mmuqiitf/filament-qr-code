@@ -127,10 +127,12 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         pendingOptions: null,
         deferredFields: null,
         decoderIsStale: false,
+        sequenceRoot: null,
         stopObservingOptions: null,
         stopListeningForControls: null,
 
         init() {
+            this.sequenceRoot = this.$root ?? this.$el;
             bindOnlineState(this);
             this.elementId = `qr-sequence-${this.$id('qr-seq')}`;
 
@@ -1422,6 +1424,87 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return key ? (this.fields[this.indexOfStep(key)]?.label || key) : '';
         },
 
+        hasFocusWithin() {
+            const root = this.sequenceRoot ?? this.$root ?? this.$el;
+
+            return typeof document !== 'undefined' && Boolean(root?.contains?.(document.activeElement));
+        },
+
+        hasFocusedTargetStep() {
+            const root = this.sequenceRoot ?? this.$root ?? this.$el;
+            const active = typeof document !== 'undefined' ? document.activeElement : null;
+            const targetKey = this.haltedScan?.step || this.getCurrentField()?.key || null;
+
+            return Boolean(
+                targetKey
+                && active
+                && active.tagName === 'INPUT'
+                && active.getAttribute('data-qr-step') === targetKey
+                && root?.contains?.(active),
+            );
+        },
+
+        focusCurrentStepInput({ fallbackToRoot = false } = {}) {
+            const root = this.sequenceRoot ?? this.$root ?? this.$el;
+            const targetKey = this.haltedScan?.step || this.getCurrentField()?.key || null;
+
+            if (targetKey && (!this.offlineQueue || !this.allStepsCovered() || this.haltedScan?.step === targetKey)) {
+                const input = root?.querySelector?.(`[data-qr-step="${targetKey}"]`);
+
+                if (input && typeof input.focus === 'function') {
+                    input.focus({ preventScroll: true });
+
+                    return true;
+                }
+            }
+
+            if (fallbackToRoot && typeof root?.focus === 'function') {
+                root.focus({ preventScroll: true });
+
+                return true;
+            }
+
+            return false;
+        },
+
+        preserveStepFocus(callback, { fallbackToRoot = false } = {}) {
+            const hadFocus = this.hasFocusWithin();
+            const result = callback();
+
+            if (hadFocus && !this.isCompleted) {
+                const apply = () => {
+                    if (this.isCompleted || this.hasFocusedTargetStep()) {
+                        return;
+                    }
+
+                    const active = typeof document !== 'undefined' ? document.activeElement : null;
+                    const movedOutside = active && active !== document.body && !this.hasFocusWithin();
+
+                    if (movedOutside) {
+                        return;
+                    }
+
+                    this.focusCurrentStepInput({
+                        fallbackToRoot: fallbackToRoot || Boolean(this.offlineQueue && this.allStepsCovered()),
+                    });
+                };
+
+                this.$nextTick(() => {
+                    apply();
+
+                    if (typeof queueMicrotask === 'function') {
+                        queueMicrotask(() => {
+                            if (!this.isCompleted && !this.hasFocusWithin()) {
+                                apply();
+                            }
+                        });
+                    }
+                });
+            }
+
+            return result;
+        },
+
         hasQueuedOrConfirmed(key) {
             return this.isFilled(key) || this.heldScans.some((scan) => scan.step === key);
         },
@@ -1505,66 +1588,70 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         queueStepScan(currentField, trimmed, source, { failed = false, kick = true, silent = false, scanId = null, queuedAt = null, codes = null } = {}) {
-            if (!failed && this.manualStepSelection) {
-                const replaced = this.offlineQueue.queue.replacePendingStep(
-                    currentField.key,
-                    { id: scanId ?? newScanId(), code: trimmed, source, queuedAt },
-                    { excludeId: this.sendingScanId },
-                );
+            return this.preserveStepFocus(() => {
+                this.results = { ...this.confirmedResults };
 
-                if (replaced) {
-                    const field = this.queueFieldName();
-                    window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                        detail: { value: replaced.replaced.code, field, source: replaced.replaced.source, scanId: replaced.replaced.id, reason: 'superseded' },
-                    }));
-                    window.dispatchEvent(new CustomEvent('qr-scan-queued', {
-                        detail: { value: trimmed, field, source, scanId: replaced.entry.id, queued: this.queuedCount, mode: this.options?.mode },
-                    }));
-                    this.manualStepSelection = false;
-                    this.stepError = null;
-                    this.refreshQueueView();
-                    this.syncQueueCursor();
+                if (!failed && this.manualStepSelection) {
+                    const replaced = this.offlineQueue.queue.replacePendingStep(
+                        currentField.key,
+                        { id: scanId ?? newScanId(), code: trimmed, source, queuedAt },
+                        { excludeId: this.sendingScanId },
+                    );
 
+                    if (replaced) {
+                        const field = this.queueFieldName();
+                        window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                            detail: { value: replaced.replaced.code, field, source: replaced.replaced.source, scanId: replaced.replaced.id, reason: 'superseded' },
+                        }));
+                        window.dispatchEvent(new CustomEvent('qr-scan-queued', {
+                            detail: { value: trimmed, field, source, scanId: replaced.entry.id, queued: this.queuedCount, mode: this.options?.mode },
+                        }));
+                        this.manualStepSelection = false;
+                        this.stepError = null;
+                        this.refreshQueueView();
+                        this.syncQueueCursor();
+
+                        if (!silent) {
+                            this.queueHeldFeedback();
+                            this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: trimmed }));
+                        }
+
+                        return { passes: false, queued: true, code: trimmed, source, scanId: replaced.entry.id };
+                    }
+                }
+
+                if (!failed && !this.manualStepSelection && this.allStepsCovered()) {
+                    return { passes: false, ignored: true };
+                }
+
+                const id = scanId ?? newScanId();
+                const held = this.holdForQueue({
+                    id,
+                    step: currentField.key,
+                    code: trimmed,
+                    source,
+                    queuedAt,
+                    ...(Array.isArray(codes) ? { codes } : {}),
+                }, { failed, kick, silent });
+
+                if (!held.ok) {
                     if (!silent) {
-                        this.queueHeldFeedback();
-                        this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: trimmed }));
+                        this.rejectOffline(currentField, trimmed, this.offlineQueue.fullMessage);
                     }
 
-                    return { passes: false, queued: true, code: trimmed, source, scanId: replaced.entry.id };
-                }
-            }
-
-            if (!failed && !this.manualStepSelection && this.allStepsCovered()) {
-                return { passes: false, ignored: true };
-            }
-
-            const id = scanId ?? newScanId();
-            const held = this.holdForQueue({
-                id,
-                step: currentField.key,
-                code: trimmed,
-                source,
-                queuedAt,
-                ...(Array.isArray(codes) ? { codes } : {}),
-            }, { failed, kick, silent });
-
-            if (!held.ok) {
-                if (!silent) {
-                    this.rejectOffline(currentField, trimmed, this.offlineQueue.fullMessage);
+                    return { passes: false, code: trimmed, source, step: currentField.key, message: this.offlineQueue.fullMessage };
                 }
 
-                return { passes: false, code: trimmed, source, step: currentField.key, message: this.offlineQueue.fullMessage };
-            }
+                this.manualStepSelection = false;
+                this.stepError = null;
+                this.syncQueueCursor();
 
-            this.manualStepSelection = false;
-            this.stepError = null;
-            this.syncQueueCursor();
+                if (!failed && this.allStepsCovered() && this.isScanning) {
+                    this.stopScanner();
+                }
 
-            if (!failed && this.allStepsCovered() && this.isScanning) {
-                this.stopScanner();
-            }
-
-            return { passes: false, queued: true, code: trimmed, source, scanId: held.entry.id };
+                return { passes: false, queued: true, code: trimmed, source, scanId: held.entry.id };
+            });
         },
 
         queueFrameScans(candidates, source) {
@@ -1613,138 +1700,149 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         replaceHaltedScan(code, source) {
-            const entry = this.haltedScan;
-            if (!this.offlineQueue || !entry) return null;
+            return this.preserveStepFocus(() => {
+                this.results = { ...this.confirmedResults };
 
-            const newId = newScanId();
-            const queuedAt = new Date().toISOString();
-            const updated = this.offlineQueue.queue.resumeHalted(entry.id, {
-                id: newId,
-                code,
-                source,
-                queuedAt,
-                enqueuedAt: Date.now(),
-            });
+                const entry = this.haltedScan;
+                if (!this.offlineQueue || !entry) return null;
 
-            if (!updated) return null;
+                const newId = newScanId();
+                const queuedAt = new Date().toISOString();
+                const updated = this.offlineQueue.queue.resumeHalted(entry.id, {
+                    id: newId,
+                    code,
+                    source,
+                    queuedAt,
+                    enqueuedAt: Date.now(),
+                });
 
-            this.stepError = null;
-            this.manualStepSelection = false;
-            this.refreshQueueView();
-            this.syncQueueCursor();
+                if (!updated) return null;
 
-            if (this.isOnline === false) {
-                this.queueHeldFeedback();
-                this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code }));
-            } else {
-                this.offlineQueue.kick({ force: true });
-            }
+                this.stepError = null;
+                this.manualStepSelection = false;
+                this.refreshQueueView();
+                this.syncQueueCursor();
 
-            return { passes: false, queued: true, code, source, scanId: newId };
+                if (this.isOnline === false) {
+                    this.queueHeldFeedback();
+                    this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code }));
+                } else {
+                    this.offlineQueue.kick({ force: true });
+                }
+
+                return { passes: false, queued: true, code, source, scanId: newId };
+            }, { fallbackToRoot: true });
         },
 
         retryHaltedStep(key) {
-            if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
+            this.preserveStepFocus(() => {
+                if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
 
-            const updated = this.offlineQueue.queue.resumeHalted(this.haltedScan.id, {
-                id: newScanId(),
-                queuedAt: new Date().toISOString(),
-                enqueuedAt: Date.now(),
-            });
+                const updated = this.offlineQueue.queue.resumeHalted(this.haltedScan.id, {
+                    id: newScanId(),
+                    queuedAt: new Date().toISOString(),
+                    enqueuedAt: Date.now(),
+                });
 
-            if (!updated) return;
+                if (!updated) return;
 
-            this.stepError = null;
-            this.manualStepSelection = false;
-            this.refreshQueueView();
-            this.syncQueueCursor();
-            this.offlineQueue.kick({ force: true });
+                this.stepError = null;
+                this.manualStepSelection = false;
+                this.refreshQueueView();
+                this.syncQueueCursor();
+                this.offlineQueue.kick({ force: true });
+            }, { fallbackToRoot: true });
         },
 
         skipHaltedStep(key) {
-            if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
+            this.preserveStepFocus(() => {
+                if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
 
-            const entry = this.haltedScan;
-            this.offlineQueue.queue.remove(entry.id);
-            window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                detail: {
-                    value: entry.code,
-                    field: this.queueFieldName(),
-                    source: entry.source,
-                    scanId: entry.id,
-                    reason: 'skipped',
-                },
-            }));
+                const entry = this.haltedScan;
+                this.offlineQueue.queue.remove(entry.id);
+                window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                    detail: {
+                        value: entry.code,
+                        field: this.queueFieldName(),
+                        source: entry.source,
+                        scanId: entry.id,
+                        reason: 'skipped',
+                    },
+                }));
 
-            this.stepError = null;
-            this.manualStepSelection = false;
-            this.refreshQueueView();
+                this.stepError = null;
+                this.manualStepSelection = false;
+                this.refreshQueueView();
+                this.syncQueueCursor();
 
-            if (this.queuedCount > 0) {
-                if (this.isOnline !== false && !this.queuePaused) {
-                    this.offlineQueue.kick({ force: true });
+                if (this.queuedCount > 0) {
+                    if (this.isOnline !== false && !this.queuePaused) {
+                        this.offlineQueue.kick({ force: true });
+                    }
                 } else {
-                    this.syncQueueCursor();
+                    this.handleSequenceQueueIdle();
                 }
-            } else {
-                this.handleSequenceQueueIdle();
-            }
+            }, { fallbackToRoot: true });
         },
 
         discardHaltedStep(key) {
-            if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
+            this.preserveStepFocus(() => {
+                if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
 
-            const entry = this.haltedScan;
-            const dropped = this.offlineQueue.queue.discardFrom(entry.id);
-            const field = this.queueFieldName();
+                const entry = this.haltedScan;
+                const dropped = this.offlineQueue.queue.discardFrom(entry.id);
+                const field = this.queueFieldName();
 
-            dropped.forEach((item) => {
-                window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                    detail: {
-                        value: item.code,
-                        field,
-                        source: item.source,
-                        scanId: item.id,
-                        reason: 'discarded',
-                    },
-                }));
+                dropped.forEach((item) => {
+                    window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                        detail: {
+                            value: item.code,
+                            field,
+                            source: item.source,
+                            scanId: item.id,
+                            reason: 'discarded',
+                        },
+                    }));
+                });
+
+                this.pendingCompletion = null;
+                this.deferredCompletionPending = false;
+                this.stepError = null;
+                this.manualStepSelection = false;
+                this.queueDone = 0;
+                this.queueApplied = 0;
+                this.queueFailedRun = 0;
+                this.refreshQueueView();
+                this.currentFieldIndex = this.firstEmptyActiveIndex();
             });
-
-            this.pendingCompletion = null;
-            this.deferredCompletionPending = false;
-            this.stepError = null;
-            this.manualStepSelection = false;
-            this.queueDone = 0;
-            this.queueApplied = 0;
-            this.queueFailedRun = 0;
-            this.refreshQueueView();
-            this.currentFieldIndex = this.firstEmptyActiveIndex();
         },
 
         handleSequenceHalted(entry, result) {
-            this.sendingScanId = null;
-            this.refreshQueueView();
+            this.preserveStepFocus(() => {
+                this.sendingScanId = null;
+                this.refreshQueueView();
 
-            if (result?.checked === true && result.values && typeof result.values === 'object') {
-                this.results = normalizeValues(result.values);
-                this.confirmedResults = normalizeValues(result.values);
-            }
+                if (result?.checked === true && result.values && typeof result.values === 'object') {
+                    this.results = normalizeValues(result.values);
+                    this.confirmedResults = normalizeValues(result.values);
+                }
 
-            const field = this.fields[this.indexOfStep(entry.step)] ?? { key: entry.step };
-            this.applyServerRejection(field, entry.code, entry.source, {
-                ...result,
-                step: result?.step ?? entry.step,
-                message: result?.message || this.options.scanFailedMessage,
-            }, { replayed: true });
+                const field = this.fields[this.indexOfStep(entry.step)] ?? { key: entry.step };
+                this.applyServerRejection(field, entry.code, entry.source, {
+                    ...result,
+                    step: result?.step ?? entry.step,
+                    message: result?.message || this.options.scanFailedMessage,
+                }, { replayed: true });
 
-            const idx = this.indexOfStep(entry.step);
-            if (idx >= 0) this.currentFieldIndex = idx;
-            this.isCompleted = false;
+                const idx = this.indexOfStep(entry.step);
+                if (idx >= 0) this.currentFieldIndex = idx;
+                this.isCompleted = false;
 
-            this.queueAnnounce(this.queueText('queueHaltedAnnouncement', {
-                step: this.haltedStepLabel() || entry.step || '',
-                reason: this.stepError,
-            }));
+                this.queueAnnounce(this.queueText('queueHaltedAnnouncement', {
+                    step: this.haltedStepLabel() || entry.step || '',
+                    reason: this.stepError,
+                }));
+            });
         },
 
         settleQueuedStep(entry, result) {
@@ -1784,45 +1882,47 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         handleSequenceQueueIdle() {
-            this.sendingScanId = null;
-            this.queueIdle();
+            this.preserveStepFocus(() => {
+                this.sendingScanId = null;
+                this.queueIdle();
 
-            if (this.queuedCount > 0 || this.queuePaused || this.haltedScan) {
-                this.syncQueueCursor();
-
-                return;
-            }
-
-            if (this.pendingCompletion) {
-                const completion = this.pendingCompletion;
-                this.pendingCompletion = null;
-                this.isCompleted = Boolean(!completion.reset);
-
-                if (!completion.reset) {
-                    this.stopScanner();
-                }
-
-                window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
-                    detail: { results: completion.results, submitted: completion.submitted, replayed: true },
-                }));
-
-                return;
-            }
-
-            if (this.deferredCompletionPending) {
-                if (this.isOnline === false) {
+                if (this.queuedCount > 0 || this.queuePaused || this.haltedScan) {
                     this.syncQueueCursor();
 
                     return;
                 }
 
-                this.deferredCompletionPending = false;
-                this.finishDeferredSequence();
+                if (this.pendingCompletion) {
+                    const completion = this.pendingCompletion;
+                    this.pendingCompletion = null;
+                    this.isCompleted = Boolean(!completion.reset);
 
-                return;
-            }
+                    if (!completion.reset) {
+                        this.stopScanner();
+                    }
 
-            this.syncQueueCursor();
+                    window.dispatchEvent(new CustomEvent('qr-sequence-completed', {
+                        detail: { results: completion.results, submitted: completion.submitted, replayed: true },
+                    }));
+
+                    return;
+                }
+
+                if (this.deferredCompletionPending) {
+                    if (this.isOnline === false) {
+                        this.syncQueueCursor();
+
+                        return;
+                    }
+
+                    this.deferredCompletionPending = false;
+                    this.finishDeferredSequence();
+
+                    return;
+                }
+
+                this.syncQueueCursor();
+            });
         },
 
         async finishDeferredSequence() {

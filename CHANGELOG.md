@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-17
+
+### Fixed
+
+- `QrScanSequence` offline queue focus & halted editing: kept focus anchored to the cached `sequenceRoot` element across pending `<template x-if>` step unmounts and halted Retry/Skip/Discard actions so subsequent keyboard-wedge bursts never drop to `document.body` or jump to an earlier scanner/collector on the same page; restored the editable replacement `<input>` instead of the `"Waiting to send"` badge on halted steps with direct Enter submission; and cleared unconfirmed in-progress input values before `queueStepScan()` or `replaceHaltedScan()` enqueues a step.
+
 ## [1.4.2] - 2026-12-17
 
 ### Added
@@ -629,7 +635,8 @@ tagged or published; version history starts here.
   and Octane workers previously served pages without the package bundle).
 - Missing font files fall back to GD bitmap fonts instead of throwing.
 
-[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.3...HEAD
+[1.4.3]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.3.3...v1.4.0

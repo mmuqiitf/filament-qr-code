@@ -4676,6 +4676,12 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 
 # Upgrade guide
 
+## From 1.4.2 to 1.4.3
+
+Run `php artisan filament:assets`. The updated JavaScript and sequence views fix keyboard focus continuity across queued/halted `QrScanSequence` steps and show the editable replacement input (instead of the pending badge) when a step halts.
+
+- **Published views check.** If you published `resources/views/vendor/filament-qr-code/components/qr-scan-sequence.blade.php` or `sequence/step-value.blade.php` (or `sequence/step-chip.blade.php` from 1.4.2), sync those changes so halted steps expose their replacement input and keyboard focus stays inside the sequence.
+
 ## From 1.4.1 to 1.4.2
 
 Run `php artisan filament:assets`. The updated JavaScript and CSS add offline queue support for linear `QrScanSequence` components and update the bundled `html5-qrcode` decoder (`2.3.9`).

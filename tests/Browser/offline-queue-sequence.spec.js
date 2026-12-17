@@ -71,14 +71,51 @@ for (const theme of ['light', 'dark']) {
             await context.setOffline(false);
             await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
+            // Halted step shows the editable replacement input instead of the Waiting-to-send badge.
             await expect(part(linear, 'sequence.step-halted')).toBeVisible({ timeout: 15_000 });
             await expect(part(linear, 'sequence.step-halted')).toContainText('BAD-SKU');
+            await expect(linear.locator('input[data-qr-step="sku"]')).toBeVisible();
+            await expect(part(linear, 'sequence.step').nth(1).locator('[data-qr-part="sequence.step-pending"]')).toHaveCount(0);
             await expect(part(linear, 'queue.headline')).toHaveText('Paused on SKU. Retry, skip, or discard.');
             await expect(part(linear, 'queue.badge')).toHaveText('2');
             await expect(page.getByTestId('submissions')).toHaveText('0');
             expect(await page.evaluate(() => window.__seqCompleted)).toEqual([]);
             await waitForFade(part(linear, 'queue.status'), part(linear, 'sequence.step-halted'));
             expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            // Typing a valid replacement directly into the halted input and pressing Enter works cleanly without hitting the submit guard.
+            const skuHaltedInput = linear.locator('input[data-qr-step="sku"]');
+            await skuHaltedInput.fill('SKU-99');
+            await skuHaltedInput.press('Enter');
+            await expect(part(linear, 'sequence.step-halted')).toBeHidden({ timeout: 15_000 });
+            await expect(page.getByTestId('submissions')).toHaveText('1', { timeout: 15_000 });
+        });
+
+        test('halted Retry stays paused and Skip/Discard resume or drop the batch cleanly', async ({ page, context }) => {
+            await open(page);
+            const linear = sequence(page, 0);
+
+            await page.evaluate(() => {
+                window.__seqCompleted = [];
+                window.addEventListener('qr-sequence-completed', (event) => window.__seqCompleted.push(event.detail));
+            });
+
+            // Focusing the first step input moves focus across pending steps without falling to <body>.
+            await context.setOffline(true);
+            await linear.locator('input[data-qr-step="po"]').click();
+            await page.keyboard.type('PO-10');
+            await page.keyboard.press('Enter');
+            await expect(linear.locator('input[data-qr-step="sku"]')).toBeFocused();
+            await page.keyboard.type('BAD-SKU');
+            await page.keyboard.press('Enter');
+            await expect(linear.locator('input[data-qr-step="serial"]')).toBeFocused();
+            await page.keyboard.type('SN-10');
+            await page.keyboard.press('Enter');
+            await expect(linear).toBeFocused();
+
+            await context.setOffline(false);
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(part(linear, 'sequence.step-halted')).toBeVisible({ timeout: 15_000 });
 
             // Retry with the same still-bad code stays halted.
             await linear.getByRole('button', { name: 'Retry scan BAD-SKU' }).click();
@@ -88,6 +125,7 @@ for (const theme of ['light', 'dark']) {
             // Skip removes BAD-SKU, drains SN-10, and focuses empty SKU step without completing yet.
             await linear.getByRole('button', { name: 'Skip scan BAD-SKU' }).click();
             await expect(part(linear, 'sequence.step-halted')).toBeHidden({ timeout: 15_000 });
+            await expect(linear.locator('input[data-qr-step="sku"]')).toBeFocused();
             await expect.poll(async () => JSON.parse(await page.getByTestId('receipt').textContent())).toEqual({
                 po: 'PO-10',
                 serial: 'SN-10',
