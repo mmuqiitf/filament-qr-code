@@ -9,13 +9,14 @@
 <div
     data-qr-sequence
     wire:ignore
+    tabindex="-1"
     x-bind:data-qr-queue-pending="queuedCount ? 'true' : null"
     x-data="qrScanSequence({
         ...@js($scanPayload)
     })"
     @qr-sequence-editable.window="editable = $event.detail.enabled"
     {{ $extraAttributes->except('class') }}
-    @class(['fi-qr-sequence grid grid-cols-1 lg:grid-cols-12 gap-6 items-start rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 shadow-sm', $extraAttributes->get('class')])
+    @class(['fi-qr-sequence grid grid-cols-1 lg:grid-cols-12 gap-6 items-start rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 shadow-sm focus:outline-none', $extraAttributes->get('class')])
 >
     {{ \Filament\Support\Facades\FilamentView::renderHook(\Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook::SEQUENCE_START, scopes: $renderHookScopes) }}
     {{-- Left: Scanner Viewfinder & Controls --}}

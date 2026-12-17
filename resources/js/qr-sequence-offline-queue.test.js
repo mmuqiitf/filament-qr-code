@@ -429,4 +429,56 @@ describe('qrScanSequence linear offline queue', () => {
         ]);
         expect(sequence.getCurrentField().key).toBe('serial');
     });
+
+    it('preserves sequence focus when pending step inputs unmount and clears unconfirmed results on replaceHaltedScan', async () => {
+        const { sequence } = mountQueuedSequence({
+            respond: linearServer({ rejectCodes: new Set(['BAD-SKU']) }),
+        });
+        await settle();
+
+        const seqEl = document.getElementById('seq');
+        seqEl.setAttribute('tabindex', '-1');
+        // Real Alpine flushes reactive <template x-if> removals before running $nextTick callbacks.
+        sequence.$nextTick = (callback) => queueMicrotask(callback);
+        seqEl.innerHTML = '<input data-qr-step="po" /><input data-qr-step="sku" /><input data-qr-step="serial" />';
+        const poInput = seqEl.querySelector('[data-qr-step="po"]');
+        poInput.focus();
+        expect(document.activeElement).toBe(poInput);
+
+        setOnline(false);
+        sequence.processScan('PO-1', 'hardware');
+        poInput.remove(); // Matches <template x-if="!pendingForStep"> unmounting during the same tick before $nextTick.
+        await settle();
+
+        expect(document.activeElement).toBe(seqEl.querySelector('[data-qr-step="sku"]'));
+
+        sequence.processScan('BAD-SKU', 'hardware');
+        seqEl.querySelector('[data-qr-step="sku"]').remove();
+        await settle();
+        expect(document.activeElement).toBe(seqEl.querySelector('[data-qr-step="serial"]'));
+
+        sequence.processScan('SN-1', 'hardware');
+        seqEl.querySelector('[data-qr-step="serial"]').remove();
+        await settle();
+
+        expect(document.activeElement).toBe(seqEl);
+
+        // Online replay halts on BAD-SKU and restores the halted step input + focus; replacing resets unconfirmed results.
+        setOnline(true);
+        await pause(600);
+        const restoredSkuInput = document.createElement('input');
+        restoredSkuInput.setAttribute('data-qr-step', 'sku');
+        seqEl.appendChild(restoredSkuInput);
+        await settle();
+
+        sequence.handleSequenceHalted(sequence.haltedScan, { passes: false, step: 'sku', message: 'Bad sku', checked: true, values: { po: 'PO-1' } });
+        await settle();
+        expect(document.activeElement).toBe(restoredSkuInput);
+
+        sequence.results.sku = 'TYPED-IN-PROGRESS';
+        sequence.replaceHaltedScan('SKU-1', 'hardware');
+        expect(sequence.results).toEqual({ po: 'PO-1' });
+        await pause(40);
+        expect(sequence.results).toEqual({ po: 'PO-1', sku: 'SKU-1', serial: 'SN-1' });
+    });
 });

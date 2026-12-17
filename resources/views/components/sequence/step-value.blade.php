@@ -1,6 +1,6 @@
 <div data-qr-part="sequence.step-value" class="fi-qr-sequence-step-value text-right">
     @if(($scanPayload['offline'] ?? null) === 'queue')
-        <template x-if="pendingForStep(f.key)">
+        <template x-if="pendingForStep(f.key) && !haltedForStep(f.key)">
             <div
                 data-qr-part="sequence.step-pending"
                 class="fi-qr-sequence-step-pending-meta"
@@ -15,13 +15,14 @@
     @endif
 
     {{-- Edited mode: every step is an input — scans fill it, operators can type or correct freely --}}
-    <template x-if="editable && !isRepeating(f.key) && !pendingForStep(f.key)">
+    <template x-if="editable && !isRepeating(f.key) && (!pendingForStep(f.key) || haltedForStep(f.key))">
         <input
             type="text"
             :data-qr-step="f.key"
             :value="results[f.key] || ''"
             @input="results[f.key] = $event.target.value"
             @change="syncEditedValue(f.key)"
+            @keydown.enter="if (!$event.defaultPrevented && offlineQueue && (haltedForStep(f.key) || isOnline === false || offlineQueue.size() > 0)) { $event.preventDefault(); syncEditedValue(f.key); }"
             placeholder="{{ __('filament-qr-code::ui.type_or_scan') }}"
             class="fi-input font-mono text-xs w-44 rounded-md border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white px-2 py-1"
         />
