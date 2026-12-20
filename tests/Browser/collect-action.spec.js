@@ -49,3 +49,40 @@ test('collect action modal explains a denied camera and offers retry (#35)', asy
     await expect(status).toContainText('Camera access denied or unavailable.', { timeout: 10_000 });
     await expect(status.getByRole('button', { name: /retry/i })).toBeVisible();
 });
+
+test('collect action modal enforces normalizeWith, gs1, itemRules, validateItemUsing, and keepInvalid', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('response', (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`));
+    await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+            throw new DOMException('Permission denied', 'NotAllowedError');
+        };
+        navigator.mediaDevices.enumerateDevices = async () => [];
+    });
+
+    await page.goto('/workbench/collect-smoke');
+    await page.getByRole('button', { name: 'Validated collect' }).click();
+    const modal = page.locator('.fi-modal-window').filter({ has: page.locator('.filament-qr-viewfinder') });
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText('Camera access denied or unavailable.', { timeout: 10_000 });
+
+    const fireWedge = async (code) => {
+        await page.evaluate((value) => {
+            for (const key of value.split('')) {
+                window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            }
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        }, code);
+    };
+
+    await fireWedge('PRE:(01)09506000134352(10)lot-1');
+    await expect(modal).toContainText('(01)09506000134352(10)LOT-1', { timeout: 10_000 });
+
+    await fireWedge('(01)09506000134352(10)BLOCK');
+    const invalidRow = modal.locator('.fi-qr-collector-item[data-qr-invalid="true"]');
+    await expect(invalidRow).toContainText('(01)09506000134352(10)BLOCK', { timeout: 10_000 });
+    await expect(invalidRow.locator('[data-qr-part="collector.item-invalid"]')).toHaveText('Blocked lot.');
+    await expect(modal).toBeVisible();
+    expect(errors).toEqual([]);
+});

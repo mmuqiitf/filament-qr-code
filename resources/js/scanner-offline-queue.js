@@ -26,7 +26,23 @@ function webLocks() {
  * whose scan is more than one server call (the collector) passes its own
  * `send(entry)`, answering like requestScanCheck().
  */
-export function createScanQueue({ options, wire, componentKey, scanFailedMessage, method = 'handleScan', send = null, single, isEntryBusy = () => false, haltOnFailure = false, onChange, onSettled, onPaused, onHalted = () => {}, onSending, onIdle }) {
+export function createScanQueue({
+    options,
+    wire,
+    componentKey,
+    scanFailedMessage,
+    method = 'handleScan',
+    send = null,
+    single,
+    isEntryBusy = () => false,
+    haltOnFailure = false,
+    onChange,
+    onSettled,
+    onPaused,
+    onHalted = () => {},
+    onSending,
+    onIdle,
+}) {
     const config = options.offlineQueue ?? {};
 
     if (!config.key || !wire || (!componentKey && !send)) {

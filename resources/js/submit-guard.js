@@ -80,15 +80,16 @@ export function registerCloseGuard({ element, pending, mode = 'block', message, 
     let confirmedCloseOnce = false;
 
     const onClose = (event) => {
-        if (event.type === 'close-modal' && confirmedCloseOnce) {
+        const ours = event.type === CLOSE_REQUEST_EVENT
+            ? modal.contains(event.target)
+            : event.detail?.id === modalId;
+
+        if (ours && event.type === 'close-modal' && confirmedCloseOnce) {
             confirmedCloseOnce = false;
 
             return;
         }
 
-        const ours = event.type === CLOSE_REQUEST_EVENT
-            ? modal.contains(event.target)
-            : event.detail?.id === modalId;
         const count = ours ? pending() : 0;
 
         if (count === 0) return;

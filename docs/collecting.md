@@ -51,7 +51,7 @@ Every `handleScan()` call also fires a `QrCodeScanned` event — see [Audit scan
 
 Custom terminators and minimum lengths are configurable via `->hardwareScanner(terminators: [...], minBarcodeLength: 3)` and feedback pitch/duration via `->beepFrequency(660)`, `->beepDuration(120)`, `->vibrateDuration(200)`. Server-side, `->distinctItems()` rejects duplicate codes on submit to match `->allowDuplicates(false)` in the browser.
 
-`->itemRules()` runs Laravel validation rules on each code before the browser adds it, and again on submit for `QrCollector`. Both `QrCollector` and `QrCollectAction` run live item checks (`checkCollectorItem` on the field, `checkCollectActionItem` on the mounted modal action). An empty list accepts every code.
+`->itemRules()` runs Laravel validation rules on each code before the browser adds it, and again on submit for `QrCollector`. Both `QrCollector` and `QrCollectAction` validate items on the server before accepting a live scan. An empty list accepts every code.
 
 ```php
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -155,4 +155,4 @@ QrCollector::make('items')
 Or enable each direction individually with `->csvImport()` and `->csvExport(fileName: '...')`, and format items from PHP with `$collector->toCsv($items)`.
 
 - **Export** writes RFC 4180 CSV (`code` header in standard mode, `code,qty` header in quantity mode).
-- **Import** accepts UTF-8 BOM or plain UTF-8 CSV with an optional `code` / `qty` (or `quantity`) header, runs `normalizeWith()`, `gs1()`, `itemRules()`, duplicate rules, and `maxItems()` on every row on the server, merges quantities in quantity mode, and renders a dismissible summary listing any rejected rows with their row number and reason.
+- **Import** accepts UTF-8 BOM or plain UTF-8 CSV with an optional `code` / `qty` (or `quantity`) header, runs `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, duplicate rules, and `maxItems()` on every row on the server, merges quantities in quantity mode, and renders a dismissible summary listing any rejected rows with their row number and reason.

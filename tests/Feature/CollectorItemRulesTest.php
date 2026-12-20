@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Filament\Forms\Contracts\HasForms;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -135,4 +136,46 @@ it('keeps invalid live scans flagged when keepInvalid() is enabled while still r
     $test->set('data.codes', ['SKU-1', 'NOPE'])
         ->call('submit')
         ->assertHasErrors(['data.codes']);
+});
+
+it('catches ValidationException from validateItemUsing and still rejects invalid rows in CSV import when keepInvalid is enabled', function () {
+    $called = false;
+
+    $disabled = QrCollector::make('codes')
+        ->disabled()
+        ->validateItemUsing(function () use (&$called): true {
+            $called = true;
+
+            return true;
+        });
+
+    expect($disabled->checkCollectorItem('SKU-1'))->toBe([
+        'passes' => false,
+        'message' => __('filament-qr-code::ui.scan_rejected'),
+    ])->and($called)->toBeFalse();
+
+    $collector = QrCollector::make('codes')
+        ->keepInvalid()
+        ->csvImport()
+        ->validateItemUsing(function (string $code): true {
+            if (! str_starts_with($code, 'OK-')) {
+                throw ValidationException::withMessages([
+                    'code' => 'Custom bag rejection.',
+                ]);
+            }
+
+            return true;
+        });
+
+    expect($collector->checkCollectorItem('BAD'))->toBe([
+        'passes' => false,
+        'message' => 'Custom bag rejection.',
+        'keep' => true,
+        'code' => 'BAD',
+    ]);
+
+    $imported = $collector->importCollectorCsv("OK-1\nBAD\n");
+    expect($imported['items'])->toBe(['OK-1'])
+        ->and($imported['rejected'])->toHaveCount(1)
+        ->and($imported['rejected'][0]['reason'])->toBe('Custom bag rejection.');
 });

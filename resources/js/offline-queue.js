@@ -395,6 +395,7 @@ export function createReplayer({
     let timer = null;
     let running = null;
     let stopped = false;
+    let queuedKick = false;
 
     const retryLater = (attempts) => {
         cancel(timer);
@@ -475,7 +476,12 @@ export function createReplayer({
 
         /** Replay now. While a retry waits out its backoff, only `force` (back online, page shown) cuts it short. */
         kick({ force = false } = {}) {
-            if (stopped || suspended() || running) return running ?? Promise.resolve();
+            if (stopped || suspended()) return Promise.resolve();
+            if (running) {
+                if (force) queuedKick = true;
+
+                return running;
+            }
             if (timer !== null && !force) return Promise.resolve();
 
             cancel(timer);
@@ -487,6 +493,11 @@ export function createReplayer({
 
             running = Promise.resolve(run).finally(() => {
                 running = null;
+
+                if (queuedKick && !stopped && !suspended()) {
+                    queuedKick = false;
+                    replayer.kick({ force: true });
+                }
             });
 
             return running;
@@ -499,6 +510,7 @@ export function createReplayer({
 
         stop() {
             stopped = true;
+            queuedKick = false;
             cancel(timer);
             timer = null;
         },

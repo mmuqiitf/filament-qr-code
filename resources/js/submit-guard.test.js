@@ -138,9 +138,10 @@ describe('modal close guard', () => {
 
         // Second press confirms: qr-collect-close allows close(), which dispatches close-modal immediately.
         expect(pressDone()).toBe(true);
+        closeModal('m2', document.getElementById('other'));
         closeModal('m1');
 
         expect(confirm).toHaveBeenCalledTimes(2);
-        expect(closed).toHaveBeenCalledTimes(1);
+        expect(closed).toHaveBeenCalledTimes(2);
     });
 });

@@ -17,6 +17,15 @@ class CollectSmoke extends Page
 
     protected function getHeaderActions(): array
     {
-        return [QrCollectAction::make()];
+        return [
+            QrCollectAction::make(),
+            QrCollectAction::make('validated_collect')
+                ->label('Validated collect')
+                ->normalizeWith(uppercase: true, stripPrefix: ['PRE:'])
+                ->gs1(require: ['01'])
+                ->itemRules(['regex:/^\(01\)09506000134352/'])
+                ->validateItemUsing(fn (string $code): bool|string => str_contains($code, 'BLOCK') ? 'Blocked lot.' : true)
+                ->keepInvalid(),
+        ];
     }
 }

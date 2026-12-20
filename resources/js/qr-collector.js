@@ -1,6 +1,13 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
-import { createInViewTracker, createScanDeduper, normalizeCode, requestActionItemCheck, requestCollectorNotify, requestScanCheck } from './scan-pipeline.js';
+import {
+    createInViewTracker,
+    createScanDeduper,
+    normalizeCode,
+    requestActionItemCheck,
+    requestCollectorNotify,
+    requestScanCheck,
+} from './scan-pipeline.js';
 import { retryDelay } from './offline-queue.js';
 import { createScanQueue } from './scanner-offline-queue.js';
 import { offlineQueueUiMixin } from './queue-ui.js';
@@ -97,7 +104,6 @@ export default function qrCollectorComponent({
     autoStart = false,
     wireScanHandler = false,
     hasItemRules = false,
-    keepInvalid = false,
     normalize = null,
     announcements = true,
     customAnnouncements = false,
@@ -553,6 +559,12 @@ export default function qrCollectorComponent({
             try {
                 let keptInvalid = false;
 
+                const applyKeptInvalid = (code, reason) => {
+                    this.addItem(code, { invalid: true, error: reason });
+                    keptInvalid = true;
+                    rejections.push(reason);
+                };
+
                 for (const trimmed of candidates) {
                     if (this.offlineQueue) {
                         const outcome = await this.dispatchQueuedScan(trimmed, source, { silent: true });
@@ -572,11 +584,10 @@ export default function qrCollectorComponent({
                                 alreadyNotifiedWire: wireScanHandler,
                             });
                         } else if (outcome.result.keep === true) {
-                            const invalidCode = outcome.result.code ?? trimmed;
-                            const reason = outcome.result.message || messages.scanFailedMessage;
-                            this.addItem(invalidCode, { invalid: true, error: reason });
-                            keptInvalid = true;
-                            rejections.push(reason);
+                            applyKeptInvalid(
+                                outcome.result.code ?? trimmed,
+                                outcome.result.message || messages.scanFailedMessage,
+                            );
                         } else {
                             rejections.push(outcome.result.message || messages.scanFailedMessage);
                         }
@@ -588,9 +599,7 @@ export default function qrCollectorComponent({
                     if (outcome.passes) {
                         accepted.push({ code: outcome.code, item: this.addItem(outcome.code) });
                     } else if (outcome.keep === true) {
-                        this.addItem(outcome.code, { invalid: true, error: outcome.rejected });
-                        keptInvalid = true;
-                        rejections.push(outcome.rejected);
+                        applyKeptInvalid(outcome.code, outcome.rejected);
                     } else if (outcome.rejected) {
                         rejections.push(outcome.rejected);
                     }
@@ -668,7 +677,14 @@ export default function qrCollectorComponent({
         async performItemCheck(code, { source = 'camera', scanId = null, queuedAt = null } = {}) {
             if (actionName) {
                 if (!this.$wire || typeof this.$wire.checkCollectActionItem !== 'function') {
-                    return { passes: false, checked: true, code, source, message: messages.scanFailedMessage, failure: null };
+                    return {
+                        passes: false,
+                        checked: true,
+                        code,
+                        source,
+                        message: messages.scanFailedMessage,
+                        failure: null,
+                    };
                 }
 
                 return requestActionItemCheck(this.$wire, {
@@ -682,7 +698,14 @@ export default function qrCollectorComponent({
             }
 
             if (!componentKey || typeof this.$wire?.callSchemaComponentMethod !== 'function') {
-                return { passes: false, checked: true, code, source, message: messages.scanFailedMessage, failure: null };
+                return {
+                    passes: false,
+                    checked: true,
+                    code,
+                    source,
+                    message: messages.scanFailedMessage,
+                    failure: null,
+                };
             }
 
             return requestScanCheck(this.$wire, {
@@ -694,6 +717,16 @@ export default function qrCollectorComponent({
                 queuedAt,
                 method: 'checkCollectorItem',
             });
+        },
+
+        resolveKeptInvalidCandidate(stored, reason) {
+            const listRejection = this.listRejection(stored);
+
+            if (listRejection !== null) {
+                return { passes: false, code: stored, rejected: listRejection };
+            }
+
+            return { passes: false, keep: true, code: stored, rejected: reason };
         },
 
         // Item rules are checked before the code is added. A missing key or a
@@ -710,14 +743,8 @@ export default function qrCollectorComponent({
                         : messages.scanFailedMessage;
                     stored = typeof result?.code === 'string' && result.code !== '' ? result.code : trimmed;
 
-                    if (keepInvalid && result?.checked && result.keep === true) {
-                        const listRejection = this.listRejection(stored);
-
-                        if (listRejection !== null) {
-                            return { code: stored, rejected: listRejection };
-                        }
-
-                        return { passes: false, keep: true, code: stored, rejected: reason };
+                    if (result?.checked && result.keep === true) {
+                        return this.resolveKeptInvalidCandidate(stored, reason);
                     }
 
                     return { code: trimmed, rejected: reason };
@@ -766,6 +793,9 @@ export default function qrCollectorComponent({
                 if (invalid) {
                     existing.invalid = true;
                     existing.error = error;
+                } else {
+                    delete existing.invalid;
+                    delete existing.error;
                 }
 
                 return existing;
@@ -991,7 +1021,7 @@ export default function qrCollectorComponent({
             this.offlineQueue.queue.remove(scan.id);
             this.refreshQueueView();
 
-            if (!silent && (this.offlineQueue?.size() ?? 0) > 0 && !this.queuePaused && this.isOnline !== false) {
+            if ((this.offlineQueue?.size() ?? 0) > 0 && !this.queuePaused && this.isOnline !== false) {
                 this.offlineQueue.kick({ force: true });
             }
 
@@ -1069,20 +1099,19 @@ export default function qrCollectorComponent({
                         return check;
                     }
 
-                    if (keepInvalid && check.keep === true) {
+                    if (check.keep === true) {
                         stored = typeof check.code === 'string' && check.code !== '' ? check.code : entry.code;
-                        const reason = this.listRejection(stored);
-
-                        if (reason !== null) {
-                            return { passes: false, code: stored, source: entry.source, message: reason, checked: true, failure: null };
-                        }
+                        const kept = this.resolveKeptInvalidCandidate(
+                            stored,
+                            check.message || messages.scanFailedMessage,
+                        );
 
                         return {
                             passes: false,
-                            keep: true,
+                            ...(kept.keep ? { keep: true } : {}),
                             code: stored,
                             source: entry.source,
-                            message: check.message || messages.scanFailedMessage,
+                            message: kept.rejected,
                             checked: true,
                             failure: null,
                         };
@@ -1104,7 +1133,11 @@ export default function qrCollectorComponent({
             }
 
             if (wireScanHandler) {
-                const notified = await requestCollectorNotify(this.$wire, { code: stored, scanId: entry.id, queuedAt: entry.queuedAt ?? null });
+                const notified = await requestCollectorNotify(this.$wire, {
+                    code: stored,
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt ?? null,
+                });
 
                 if (!notified.passes) return notified;
 

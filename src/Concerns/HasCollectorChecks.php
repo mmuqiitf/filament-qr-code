@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode\Concerns;
 use Closure;
 use Filament\Support\Components\Attributes\ExposedLivewireMethod;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
@@ -41,12 +42,7 @@ trait HasCollectorChecks
      */
     public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false): static
     {
-        if (is_array($fill) && $fill !== []) {
-            throw new InvalidArgumentException(sprintf(
-                '%s::gs1() does not take fill: each collected item is a GS1 string in the list. Pass require: for AIs every item must carry, or use QrScanner / QrScanSequence to write AIs into sibling fields.',
-                class_basename(static::class),
-            ));
-        }
+        $this->guardNoGs1Fill($fill);
 
         $this->configureGs1($fill, $require, $keepMissing);
         $this->onCollectorChecksConfigured();
@@ -56,8 +52,8 @@ trait HasCollectorChecks
 
     /**
      * Laravel rules for one collected code. The browser asks before adding
-     * the code, and submit fails on the first code that does not pass.
-     * Calling this again replaces the rules. An empty list accepts every code.
+     * the code; on QrCollector, form submit also fails on the first code that
+     * does not pass. Calling this again replaces the rules. An empty list accepts every code.
      *
      * @param  array<int, mixed>|Closure  $rules
      */
@@ -124,6 +120,10 @@ trait HasCollectorChecks
     #[ExposedLivewireMethod]
     public function checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array
     {
+        if ($this->collectorUnavailableForChecks()) {
+            return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_rejected')];
+        }
+
         $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
 
         if ($replay instanceof ScanReplayContext && app(ScanReplayGuard::class)->isStale($replay)) {
@@ -165,7 +165,16 @@ trait HasCollectorChecks
         }
 
         if ($this->validateItemUsing !== null) {
-            $outcome = $this->evaluate($this->validateItemUsing, ['code' => $normalized]);
+            try {
+                $outcome = $this->evaluate($this->validateItemUsing, ['code' => $normalized]);
+            } catch (ValidationException $exception) {
+                $message = (string) $exception->validator->errors()->first();
+
+                return $this->failedItemCheckResult(
+                    $message !== '' ? $message : (string) __('filament-qr-code::ui.scan_rejected'),
+                    $normalized,
+                );
+            }
 
             if ($outcome !== true) {
                 $message = is_string($outcome) && trim($outcome) !== ''
@@ -181,6 +190,27 @@ trait HasCollectorChecks
         }
 
         return ['passes' => true, 'message' => null];
+    }
+
+    protected function collectorUnavailableForChecks(): bool
+    {
+        if (! property_exists($this, 'container') || isset($this->container)) {
+            if ($this->isDisabled() || $this->isHidden()) {
+                return true;
+            }
+
+            if (method_exists($this, 'isReadOnly') && $this->isReadOnly()) {
+                return true;
+            }
+
+            if (method_exists($this, 'isAuthorized') && ! $this->isAuthorized()) {
+                return true;
+            }
+
+            return false;
+        }
+
+        return (bool) $this->evaluate($this->isDisabled);
     }
 
     /**
@@ -223,7 +253,15 @@ trait HasCollectorChecks
             return;
         }
 
-        if ($this->getGs1ScanCheck()->fill !== []) {
+        $this->guardNoGs1Fill($this->getGs1ScanCheck()->fill);
+    }
+
+    /**
+     * @param  array<int|string, mixed>|Closure  $fill
+     */
+    protected function guardNoGs1Fill(array|Closure $fill): void
+    {
+        if (is_array($fill) && $fill !== []) {
             throw new InvalidArgumentException(sprintf(
                 '%s::gs1() does not take fill: each collected item is a GS1 string in the list. Pass require: for AIs every item must carry, or use QrScanner / QrScanSequence to write AIs into sibling fields.',
                 class_basename(static::class),

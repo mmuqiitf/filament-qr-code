@@ -6,6 +6,10 @@ use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Table;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -267,5 +271,72 @@ it('reports in_flight and ledger_unavailable cleanly for collector host hook cal
         'passes' => false,
         'ledger_unavailable' => true,
         'message' => __('filament-qr-code::ui.scan_ledger_unavailable'),
+    ]);
+});
+
+class MountedTableCollectActionHost extends Component implements HasActions, HasSchemas, HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->records(fn (): array => [
+                1 => ['id' => 1, 'name' => 'Allowed row'],
+                2 => ['id' => 2, 'name' => 'Locked row'],
+            ])
+            ->columns([
+                TextColumn::make('name'),
+            ])
+            ->recordActions([
+                QrCollectAction::make('collect')
+                    ->normalizeWith(uppercase: true)
+                    ->itemRules(['regex:/^SKU-\d+$/'])
+                    ->keepInvalid()
+                    ->authorize(fn (array $record): bool => ($record['id'] ?? null) === 1),
+            ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->table }}</div>';
+    }
+}
+
+it('checks mounted table QrCollectAction items and blocks unauthorized or unmounted calls cleanly', function () {
+    $test = Livewire::test(MountedTableCollectActionHost::class);
+
+    // Unmounted / mismatched checkCollectActionItem fails cleanly without throwing MethodNotFoundException.
+    $test->call('checkCollectActionItem', 'collect', 'SKU-1');
+    expect($test->effects['returns'][0] ?? null)->toBe([
+        'passes' => false,
+        'message' => __('filament-qr-code::ui.scan_failed'),
+    ]);
+
+    // Mount record 1 (authorized): passes valid code and keeps invalid flagged.
+    $test->call('mountTableAction', 'collect', '1');
+    $test->call('checkCollectActionItem', 'collect', 'sku-42');
+    expect($test->effects['returns'][0] ?? null)->toBe(['passes' => true, 'message' => null]);
+
+    $test->call('checkCollectActionItem', 'collect', 'bad-99');
+    expect($test->effects['returns'][0] ?? null)->toBe([
+        'passes' => false,
+        'message' => 'The code field format is invalid.',
+        'keep' => true,
+        'code' => 'BAD-99',
+    ]);
+
+    // Craft mountedActions for unauthorized record 2: blocked cleanly by action authorization.
+    $test->set('mountedActions', [[
+        'name' => 'collect',
+        'context' => ['table' => true, 'recordKey' => '2'],
+        'arguments' => [],
+    ]]);
+    $test->call('checkCollectActionItem', 'collect', 'SKU-1');
+    expect($test->effects['returns'][0] ?? null)->toBe([
+        'passes' => false,
+        'message' => __('filament-qr-code::ui.scan_rejected'),
     ]);
 });

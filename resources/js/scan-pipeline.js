@@ -158,7 +158,10 @@ function callQueuedSchemaMethod(wire, { componentKey, method, args, scanId, erro
 /**
  * Send one mounted collect-action item check through Livewire (`checkCollectActionItem`).
  */
-export function requestActionItemCheck(wire, { actionName, code, source, scanFailedMessage, scanId = null, queuedAt = null }) {
+export function requestActionItemCheck(
+    wire,
+    { actionName, code, source, scanFailedMessage, scanId = null, queuedAt = null },
+) {
     const args = [actionName, code];
 
     if (scanId) args.push(scanId);
@@ -269,6 +272,7 @@ export async function requestCollectorNotify(wire, { code, scanId, queuedAt = nu
                 message: typeof answer.message === 'string' ? answer.message : null,
                 checked: true,
                 failure: null,
+                duplicate: answer.duplicate === true,
                 inFlight: answer.in_flight === true,
                 ledgerUnavailable: answer.ledger_unavailable === true,
             };

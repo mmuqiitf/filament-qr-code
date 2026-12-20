@@ -88,6 +88,14 @@ final class CollectorHookReplayWindow
         }
 
         if (! $action instanceof QrCollectAction) {
+            $returnEarly(['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_failed')]);
+
+            return;
+        }
+
+        if ($action->isHidden() || $action->isDisabled() || ! $action->isAuthorized()) {
+            $returnEarly(['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_rejected')]);
+
             return;
         }
 

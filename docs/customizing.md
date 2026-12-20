@@ -45,7 +45,7 @@ QrScanner::make('sku')
 - `normalizeWith(trim: true, uppercase: false, stripPrefix: ...)` presets run in the browser too, so duplicate detection and step matching see the cleaned code. They run trim first, then strip the first matching prefix, then uppercase.
 - `normalizeUsing()` runs on the server after the presets, before rules, lookup, closures and stages.
 - On sequences, `normalizeWith()` applies to every step. Then `normalizeStepUsing()` runs, then the step's own `ScanStep::normalizeUsing(fn (string $code, array $values) => ...)`.
-- On collectors, `normalizeWith()` is the same preset API. It runs in the browser before duplicate detection and again on the server before `itemRules()`. `normalizeUsing()` is still a scanner and sequence API.
+- On collectors (`QrCollector` and `QrCollectAction`), `normalizeWith()` is the same preset API. It runs in the browser before duplicate detection and again on the server before `gs1()`, `itemRules()`, and `validateItemUsing()`. `normalizeUsing()` is still a scanner and sequence API.
 
 ## Custom check stages: `pipe()`
 
@@ -127,7 +127,7 @@ The event carries `code`, `source`, `field`, and `context`. When the scan came w
 
 ## Scan ids and exactly-once side effects
 
-A scan the browser sends twice must not be applied twice: a response can be lost after the server already handled the scan, and a held-back scan is sent again later. Give `handleScan()` (and the station listener's `handleGs1Scan()`) a `scanId` (a UUID) and the server remembers its outcome:
+A scan the browser sends twice must not be applied twice: a response can be lost after the server already handled the scan, and a held-back scan is sent again later. Give `handleScan()`, the station listener's `handleGs1Scan()`, or the collector's `handleCollectorScan()` a `scanId` (a UUID) and the server remembers its outcome:
 
 ```php
 $field->handleScan(code: 'SKU-1', source: 'hardware', scanId: (string) Str::uuid());

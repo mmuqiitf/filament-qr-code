@@ -7,7 +7,7 @@
 - One input scanned by camera, upload, typing or gun: `Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner` (QR Scanner Field).
 - A gun driving several fields with no camera UI: `Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener` (Station Listener).
 - One camera filling many fields in order: `Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence` with `Mmuqiitf\FilamentQrCode\Support\ScanStep` (Scan Sequence Container).
-- Many scans appended to one list: `Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector` or `Mmuqiitf\FilamentQrCode\Tables\Actions\QrCollectAction` (Batch Collector Scanning).
+- Many scans appended to one list: `Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector` or `Mmuqiitf\FilamentQrCode\Tables\Actions\QrCollectAction` (Batch Collector Scanning; both share `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, and `keepInvalid()`).
 - Showing QR codes: `QrCodeDisplay` (forms), `QrColumn` (tables), `QrEntry` (infolists), `DownloadQrAction` / `DownloadQrBulkAction`; in PHP the `Mmuqiitf\FilamentQrCode\Facades\FilamentQrCode` facade and `Mmuqiitf\FilamentQrCode\Support\QrPayload`.
 - Printing labels: `PrintLabelsAction` / `PrintLabelsBulkAction` with `Mmuqiitf\FilamentQrCode\Printing\LabelSheet` (Avery 5160/5163, L7160, or `LabelSheet::make()`). Each label can carry a QR (including `Label::digitalLink()` / `->digitalLink()`) and a barcode (`BarcodeType::Gs1DataMatrix`, Data Matrix, PDF417, …). There is no required PDF library; `LabelSheetRenderer::format(QrFormat::Png)->toDocument($labels)` is the HTML a host-app dompdf install can load. See docs/printing.md.
 - Showing 1D barcodes: `BarcodeDisplay` and `BarcodeEntry` embed a data URI. `BarcodeColumn` loads the signed `filamentQrCode.barcode` route.
