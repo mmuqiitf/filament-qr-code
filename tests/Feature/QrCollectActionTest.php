@@ -20,6 +20,7 @@ use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
+use Mmuqiitf\FilamentQrCode\Support\CollectorHookReplayWindow;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\QrCollectAction;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\NoLockTestStore;
 
@@ -328,15 +329,71 @@ it('checks mounted table QrCollectAction items and blocks unauthorized or unmoun
         'code' => 'BAD-99',
     ]);
 
-    // Craft mountedActions for unauthorized record 2: blocked cleanly by action authorization.
+    // Craft mountedActions for unauthorized record 2: blocked across both Filament 5.11 (action auth guard) and 5.12+ (table resolver).
     $test->set('mountedActions', [[
         'name' => 'collect',
         'context' => ['table' => true, 'recordKey' => '2'],
         'arguments' => [],
     ]]);
     $test->call('checkCollectActionItem', 'collect', 'SKU-1');
-    expect($test->effects['returns'][0] ?? null)->toBe([
-        'passes' => false,
-        'message' => __('filament-qr-code::ui.scan_rejected'),
-    ]);
+    $response = $test->effects['returns'][0] ?? null;
+
+    expect($response)->toBeArray()
+        ->and($response['passes'] ?? null)->toBeFalse()
+        ->and($response['message'] ?? null)->toBeIn([
+            __('filament-qr-code::ui.scan_rejected'),
+            __('filament-qr-code::ui.scan_failed'),
+        ]);
+});
+
+it('rejects disabled or unauthorized mounted QrCollectAction instances without running validateItemUsing', function () {
+    $host = new class extends Component implements HasActions
+    {
+        use InteractsWithActions;
+
+        public bool $validated = false;
+
+        public function resolveGuardedAction(bool $disabled, bool $authorized): QrCollectAction
+        {
+            return QrCollectAction::make('collect')
+                ->disabled($disabled)
+                ->authorize($authorized)
+                ->validateItemUsing(function (): true {
+                    $this->validated = true;
+
+                    return true;
+                });
+        }
+    };
+
+    foreach ([[true, true], [false, false]] as [$disabled, $authorized]) {
+        $action = $host->resolveGuardedAction($disabled, $authorized);
+        $component = new class($action) extends Component implements HasActions
+        {
+            use InteractsWithActions;
+
+            public function __construct(private readonly QrCollectAction $mountedAction) {}
+
+            public function getMountedActions(): array
+            {
+                return [$this->mountedAction];
+            }
+        };
+
+        $returned = null;
+        CollectorHookReplayWindow::beforeCall(
+            $component,
+            CollectorHookReplayWindow::ACTION_ITEM_CHECK,
+            ['collect', 'SKU-1'],
+            null,
+            function (mixed $value) use (&$returned): void {
+                $returned = $value;
+            },
+        );
+
+        expect($returned)->toBe([
+            'passes' => false,
+            'message' => __('filament-qr-code::ui.scan_rejected'),
+        ])->and($host->validated)->toBeFalse();
+    }
 });
