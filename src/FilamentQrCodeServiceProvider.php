@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode;
 use Filament\Support\Assets\Css;
 use Filament\Support\Assets\Js;
 use Filament\Support\Facades\FilamentAsset;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Foundation\Console\ServeCommand;
@@ -94,10 +95,10 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
         // Rebind ScanLedger to keep scan ids somewhere other than the cache.
         $this->app->bind(ScanLedger::class, CacheScanLedger::class);
 
-        $this->app->singleton(QrRenderCache::class, function (): QrRenderCache {
+        $this->app->singleton(QrRenderCache::class, static function (Container $app): QrRenderCache {
             return new QrRenderCache(
-                cache: $this->app->make(CacheFactory::class),
-                config: $this->app->make(ConfigRepository::class),
+                cache: $app->make(CacheFactory::class),
+                config: $app->make(ConfigRepository::class),
             );
         });
 
@@ -135,7 +136,7 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
             'Laravel\\Octane\\Events\\TickReceived',
         ] as $event) {
             Event::listen($event, static function (): void {
-                QrRenderCache::resolve()->flushMemory();
+                QrRenderCache::flushResolvedMemory();
             });
         }
 

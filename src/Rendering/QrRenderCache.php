@@ -10,6 +10,7 @@ use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use RuntimeException;
 use Throwable;
+use WeakMap;
 
 /**
  * Two-level render cache: L1 in-process (200-entry FIFO) and an optional
@@ -33,7 +34,8 @@ final class QrRenderCache
 
     private const VERSION_KEY = 'filament-qr-code:render-version';
 
-    private static ?self $fallback = null;
+    /** @var WeakMap<Container, self>|null */
+    private static ?WeakMap $fallbacks = null;
 
     /** @var array<string, string> */
     private array $memory = [];
@@ -43,6 +45,8 @@ final class QrRenderCache
     private int|false|null $ttl = null;
 
     private ?string $store = null;
+
+    private ?int $resolvedVersion = null;
 
     public function __construct(
         private readonly ?CacheFactory $cache = null,
@@ -57,7 +61,25 @@ final class QrRenderCache
             return $container->make(self::class);
         }
 
-        return self::$fallback ??= new self;
+        self::$fallbacks ??= new WeakMap;
+
+        return self::$fallbacks[$container] ??= new self;
+    }
+
+    /** Clear L1 memory only if this container has already resolved a render cache. */
+    public static function flushResolvedMemory(): void
+    {
+        $container = Container::getInstance();
+
+        if ($container->resolved(self::class)) {
+            $container->make(self::class)->flushMemory();
+
+            return;
+        }
+
+        if (self::$fallbacks !== null && isset(self::$fallbacks[$container])) {
+            self::$fallbacks[$container]->flushMemory();
+        }
     }
 
     /**
@@ -69,22 +91,27 @@ final class QrRenderCache
             return $this->memory[$key];
         }
 
-        $persistentKey = $this->persistentKey($key);
-        $hit = $this->readPersistent($persistentKey);
-        if ($hit !== null) {
-            $this->memory[$key] = $hit;
+        $ttl = $this->effectiveTtl();
+        $persistent = $this->isPersistentActive($ttl);
+        $persistentKey = $persistent ? $this->persistentKey($key) : null;
 
-            return $hit;
+        if ($persistentKey !== null) {
+            $hit = $this->readPersistent($persistentKey);
+
+            if ($hit !== null) {
+                $this->putMemory($key, $hit);
+
+                return $hit;
+            }
         }
 
         $value = $render();
 
-        if (count($this->memory) >= self::L1_LIMIT) {
-            array_shift($this->memory);
-        }
+        $this->putMemory($key, $value);
 
-        $this->memory[$key] = $value;
-        $this->writePersistent($persistentKey, $value);
+        if ($persistentKey !== null) {
+            $this->writePersistent($persistentKey, $value, $ttl);
+        }
 
         return $value;
     }
@@ -92,16 +119,19 @@ final class QrRenderCache
     public function enablePersistent(bool $enabled = true): void
     {
         $this->persistentEnabled = $enabled;
+        $this->resolvedVersion = null;
     }
 
     public function setTtl(int|false|null $seconds): void
     {
-        $this->ttl = $seconds;
+        $this->ttl = is_int($seconds) ? max(0, $seconds) : $seconds;
+        $this->resolvedVersion = null;
     }
 
     public function setStore(?string $store): void
     {
         $this->store = $store;
+        $this->resolvedVersion = null;
     }
 
     /**
@@ -113,7 +143,7 @@ final class QrRenderCache
             return $this->ttl;
         }
 
-        $configured = $this->readConfiguredTtl();
+        $configured = $this->readConfig('qr-code.generator.cache_ttl', 86400);
 
         if ($configured === null || $configured === false) {
             return $configured;
@@ -122,9 +152,21 @@ final class QrRenderCache
         return is_numeric($configured) ? max(0, (int) $configured) : 86400;
     }
 
+    public function effectiveStore(): ?string
+    {
+        if ($this->store !== null) {
+            return $this->store !== '' ? $this->store : null;
+        }
+
+        $configured = $this->readConfig('qr-code.generator.cache_store');
+
+        return is_string($configured) && $configured !== '' ? $configured : null;
+    }
+
     public function flushMemory(): void
     {
         $this->memory = [];
+        $this->resolvedVersion = null;
     }
 
     public function flushPersistent(): void
@@ -138,6 +180,17 @@ final class QrRenderCache
         }
     }
 
+    private function putMemory(string $key, string $value): void
+    {
+        if (isset($this->memory[$key])) {
+            unset($this->memory[$key]);
+        } elseif (count($this->memory) >= self::L1_LIMIT) {
+            unset($this->memory[array_key_first($this->memory)]);
+        }
+
+        $this->memory[$key] = $value;
+    }
+
     private function persistentKey(string $key): string
     {
         return self::KEY_PREFIX.'v'.$this->version().':'.$key;
@@ -145,8 +198,8 @@ final class QrRenderCache
 
     private function version(): int
     {
-        if (! $this->persistentActive()) {
-            return 1;
+        if ($this->resolvedVersion !== null) {
+            return $this->resolvedVersion;
         }
 
         try {
@@ -155,7 +208,7 @@ final class QrRenderCache
             return 1;
         }
 
-        return is_numeric($version) && (int) $version > 0 ? (int) $version : 1;
+        return $this->resolvedVersion = is_numeric($version) && (int) $version > 0 ? (int) $version : 1;
     }
 
     /**
@@ -164,6 +217,10 @@ final class QrRenderCache
      */
     private function bumpVersion(CacheRepository $store): void
     {
+        if ($store->add(self::VERSION_KEY, 2)) {
+            return;
+        }
+
         $current = $store->get(self::VERSION_KEY);
 
         if (! is_numeric($current) || (int) $current < 1) {
@@ -179,17 +236,17 @@ final class QrRenderCache
         }
     }
 
-    private function persistentActive(): bool
+    private function isPersistentActive(int|false|null $ttl): bool
     {
-        return $this->persistentEnabled && $this->effectiveTtl() !== false;
+        if (! $this->persistentEnabled || $ttl === false) {
+            return false;
+        }
+
+        return ! is_int($ttl) || $ttl > 0;
     }
 
     private function readPersistent(string $key): ?string
     {
-        if (! $this->persistentActive()) {
-            return null;
-        }
-
         try {
             $value = $this->store()->get($key);
 
@@ -199,19 +256,14 @@ final class QrRenderCache
         }
     }
 
-    private function writePersistent(string $key, string $value): void
+    private function writePersistent(string $key, string $value, int|false|null $ttl): void
     {
-        if (! $this->persistentActive()) {
-            return;
-        }
-
         try {
             $store = $this->store();
-            $ttl = $this->effectiveTtl();
 
             if ($ttl === null) {
                 $store->forever($key, $value);
-            } elseif ($ttl > 0) {
+            } elseif (is_int($ttl) && $ttl > 0) {
                 $store->put($key, $value, $ttl);
             }
         } catch (Throwable) {
@@ -219,31 +271,33 @@ final class QrRenderCache
         }
     }
 
-    private function readConfiguredTtl(): mixed
+    private function readConfig(string $key, mixed $default = null): mixed
     {
         if ($this->config instanceof ConfigRepository) {
-            return $this->config->get('qr-code.generator.cache_ttl', 86400);
+            return $this->config->get($key, $default);
         }
 
         $container = Container::getInstance();
 
         if ($container->bound('config')) {
-            return $container->make('config')->get('qr-code.generator.cache_ttl', 86400);
+            return $container->make('config')->get($key, $default);
         }
 
-        return 86400;
+        return $default;
     }
 
     private function store(): CacheRepository
     {
+        $name = $this->effectiveStore();
+
         if ($this->cache instanceof CacheFactory) {
-            return $this->cache->store($this->store);
+            return $this->cache->store($name);
         }
 
         $container = Container::getInstance();
 
         if ($container->bound('cache')) {
-            return $container->make('cache')->store($this->store);
+            return $container->make('cache')->store($name);
         }
 
         throw new RuntimeException('Cache factory is not available.');

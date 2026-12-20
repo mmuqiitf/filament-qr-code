@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use BaconQrCode\Common\ErrorCorrectionLevel;
+use Illuminate\Config\Repository as ConfigRepository;
 use Illuminate\Container\Container;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
@@ -143,6 +144,101 @@ it('isolates render cache state and runtime overrides per container instance', f
 
     expect($afterForget)->toBe('after-forget')
         ->and($renders)->toBe(3);
+});
+
+it('enforces the L1 limit on L2 hits and preserves numeric FIFO order', function (): void {
+    config()->set('qr-code.generator.cache_ttl', 60);
+    $cache = app(QrRenderCache::class);
+
+    // Pre-warm 205 L2 entries (including numeric string keys) with L1 cleared.
+    for ($i = 0; $i < 205; $i++) {
+        $cache->remember((string) $i, static fn (): string => "val-{$i}");
+    }
+    $cache->flushMemory();
+
+    // Populate L1 solely via L2 hits.
+    for ($i = 0; $i < 205; $i++) {
+        expect($cache->remember((string) $i, static fn (): string => 'unexpected'))->toBe("val-{$i}");
+    }
+
+    Cache::flush();
+    $renders = 0;
+
+    // Key "204" stays in L1; key "0" was evicted from the 200-entry L1 FIFO.
+    expect($cache->remember('204', function () use (&$renders): string {
+        $renders++;
+
+        return 're-rendered-204';
+    }))->toBe('val-204')
+        ->and($renders)->toBe(0);
+
+    expect($cache->remember('0', function () use (&$renders): string {
+        $renders++;
+
+        return 're-rendered-0';
+    }))->toBe('re-rendered-0')
+        ->and($renders)->toBe(1);
+});
+
+it('does not eagerly instantiate the render cache on Octane events when unused', function (): void {
+    expect(app()->resolved(QrRenderCache::class))->toBeFalse();
+
+    event('Laravel\\Octane\\Events\\RequestReceived');
+
+    expect(app()->resolved(QrRenderCache::class))->toBeFalse();
+});
+
+it('resolves sandbox config and isolates unbound containers cleanly', function (): void {
+    $original = Container::getInstance();
+
+    // 1. Two unbound containers stay isolated via WeakMap fallback.
+    $unboundA = new Container;
+    $unboundB = new Container;
+
+    try {
+        Container::setInstance($unboundA);
+        QrCodeService::cacheTtl(12);
+        expect(QrCodeService::effectiveCacheTtl())->toBe(12);
+
+        Container::setInstance($unboundB);
+        expect(QrCodeService::effectiveCacheTtl())->toBe(86400);
+    } finally {
+        Container::setInstance($original);
+    }
+
+    // 2. Cloned sandbox resolves its own config instead of capturing the base app.
+    $sandbox = clone app();
+    $sandbox->forgetInstance(QrRenderCache::class);
+    $sandbox->instance('config', new ConfigRepository([
+        'qr-code' => ['generator' => ['cache_ttl' => 42]],
+    ]));
+
+    try {
+        Container::setInstance($sandbox);
+        expect(QrCodeService::effectiveCacheTtl())->toBe(42);
+    } finally {
+        Container::setInstance($original);
+    }
+
+    expect(QrCodeService::effectiveCacheTtl())->toBe(86400);
+});
+
+it('clears memoized L2 version when switching stores', function (): void {
+    config()->set('cache.stores.store_a', ['driver' => 'array']);
+    config()->set('cache.stores.store_b', ['driver' => 'array']);
+    config()->set('qr-code.generator.cache_ttl', 60);
+
+    QrCodeService::cacheStore('store_b');
+    QrCodeService::flushPersistentCache();
+
+    QrCodeService::cacheStore('store_a');
+    app(QrRenderCache::class)->remember('k-a', static fn (): string => 'in-a');
+
+    QrCodeService::cacheStore('store_b');
+    app(QrRenderCache::class)->remember('k-b', static fn (): string => 'in-b');
+
+    expect(Cache::store('store_a')->get('filament-qr-code:render:v1:k-a'))->toBe('in-a')
+        ->and(Cache::store('store_b')->get('filament-qr-code:render:v2:k-b'))->toBe('in-b');
 });
 
 /** @return array{string, Closure(): void} */

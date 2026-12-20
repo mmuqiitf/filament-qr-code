@@ -87,3 +87,47 @@ it('falls back to the config when cacheTtl(null) clears the override', function 
     QrCodeService::cacheTtl(null);
     expect(QrCodeService::effectiveCacheTtl())->toBe(60);
 });
+
+it('treats zero and clamped negative TTLs as inactive for L2 reads and writes', function (): void {
+    config()->set('qr-code.generator.cache_ttl', 0);
+    Cache::put(renderCacheKey('k-zero'), 'stale');
+
+    $zeroValue = app(QrRenderCache::class)->remember('k-zero', fn (): string => 'fresh-zero');
+
+    expect($zeroValue)->toBe('fresh-zero')
+        ->and(Cache::get(renderCacheKey('k-zero')))->toBe('stale')
+        ->and(QrCodeService::effectiveCacheTtl())->toBe(0);
+
+    QrCodeService::cacheTtl(-15);
+    Cache::put(renderCacheKey('k-neg'), 'stale');
+
+    $negValue = app(QrRenderCache::class)->remember('k-neg', fn (): string => 'fresh-neg');
+
+    expect($negValue)->toBe('fresh-neg')
+        ->and(Cache::get(renderCacheKey('k-neg')))->toBe('stale')
+        ->and(QrCodeService::effectiveCacheTtl())->toBe(0);
+});
+
+it('uses qr-code.generator.cache_store from config until overridden at runtime', function (): void {
+    config()->set('cache.stores.qr_configured', ['driver' => 'array']);
+    config()->set('cache.stores.qr_override', ['driver' => 'array']);
+    config()->set('qr-code.generator.cache_store', 'qr_configured');
+
+    app(QrRenderCache::class)->remember('store-key', fn (): string => 'configured-value');
+
+    expect(Cache::store('qr_configured')->get(renderCacheKey('store-key')))->toBe('configured-value')
+        ->and(Cache::store('array')->has(renderCacheKey('store-key')))->toBeFalse();
+
+    QrCodeService::cacheStore('qr_override');
+    QrCodeService::flushRenderCache();
+    app(QrRenderCache::class)->remember('override-key', fn (): string => 'override-value');
+
+    expect(Cache::store('qr_override')->get(renderCacheKey('override-key')))->toBe('override-value')
+        ->and(Cache::store('qr_configured')->has(renderCacheKey('override-key')))->toBeFalse();
+
+    QrCodeService::cacheStore(null);
+    QrCodeService::flushRenderCache();
+    app(QrRenderCache::class)->remember('back-to-config', fn (): string => 'config-again');
+
+    expect(Cache::store('qr_configured')->get(renderCacheKey('back-to-config')))->toBe('config-again');
+});
