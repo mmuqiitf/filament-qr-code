@@ -277,7 +277,11 @@ export function offlineQueueUiMixin() {
             }
 
             this.queueDone++;
-            result.passes ? this.queueApplied++ : this.queueFailedRun++;
+            if (result.passes) {
+                this.queueApplied++;
+            } else if (result.keep !== true) {
+                this.queueFailedRun++;
+            }
         },
 
         queueIdle() {

@@ -127,4 +127,21 @@ describe('modal close guard', () => {
         expect(closed).toHaveBeenCalledTimes(1);
         expect(state.blocked).toEqual([]);
     });
+
+    it('asks only once in warn mode when Done confirms qr-collect-close before close-modal', () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const { closed, closeModal, pressDone } = mountModal({ mode: 'warn' });
+
+        // First press cancels: Done aborts and close-modal does not run.
+        expect(pressDone()).toBe(false);
+        expect(confirm).toHaveBeenCalledTimes(1);
+
+        // Second press confirms: qr-collect-close allows close(), which dispatches close-modal immediately.
+        expect(pressDone()).toBe(true);
+        closeModal('m2', document.getElementById('other'));
+        closeModal('m1');
+
+        expect(confirm).toHaveBeenCalledTimes(2);
+        expect(closed).toHaveBeenCalledTimes(2);
+    });
 });

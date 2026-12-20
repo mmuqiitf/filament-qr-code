@@ -752,3 +752,61 @@ it('dedupes completeQueuedSequence by scan id', function (): void {
         ->assertSet('submissions', 1)
         ->assertReturned(fn (array $res): bool => ($res['duplicate'] ?? false) === true && $res['submitted'] === true);
 });
+
+class ScanReplayCollectorHookHost extends Component
+{
+    /** @var list<string> */
+    public array $handled = [];
+
+    public int $sideEffects = 0;
+
+    public bool $throwInFlight = false;
+
+    public function handleCollectorScan(string $code, ?string $scanId = null): void
+    {
+        if ($this->throwInFlight) {
+            throw new ScanReplayInFlightException((string) $scanId);
+        }
+
+        $this->handled[] = $code;
+        ScanReplay::once($scanId, function (): void {
+            $this->sideEffects++;
+        }, scope: 'collector-test');
+    }
+
+    public function render(): string
+    {
+        return '<div></div>';
+    }
+}
+
+it('dedupes collector handleCollectorScan calls in ScanLedger across ScanReplay::once and stale retries', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    Event::fake([ScanReplayDeduplicated::class]);
+
+    $host = Livewire::test(ScanReplayCollectorHookHost::class);
+    $scanId = '66666666-6666-4666-8666-666666666666';
+    $staleId = '77777777-7777-4777-8777-777777777777';
+
+    // Unseen stale scan rejects before reaching hook and releases claim.
+    $host->call('handleCollectorScan', 'OLD-1', $staleId, now()->subDays(3)->toIso8601String())
+        ->assertSet('handled', [])
+        ->assertSet('sideEffects', 0)
+        ->assertReturned(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
+
+    // First real call invokes hook and ScanReplay::once() once.
+    $host->call('handleCollectorScan', 'COL-1', $scanId, now()->toIso8601String())
+        ->assertSet('handled', ['COL-1'])
+        ->assertSet('sideEffects', 1)
+        ->assertReturned(['passes' => true]);
+
+    // Late retry past max_age_minutes hits ScanLedger and skips hook + sideEffects.
+    $host->call('handleCollectorScan', 'COL-1', $scanId, now()->subDays(3)->toIso8601String())
+        ->assertSet('handled', ['COL-1'])
+        ->assertSet('sideEffects', 1)
+        ->assertReturned(['passes' => true, 'duplicate' => true]);
+
+    Event::assertDispatched(ScanReplayDeduplicated::class, fn (ScanReplayDeduplicated $event): bool => $event->scanId === $scanId
+        && $event->field === 'collector-hook'
+        && $event->outcome === ['passes' => true]);
+});

@@ -17,7 +17,6 @@ use Filament\Widgets\WidgetsServiceProvider;
 use Illuminate\Support\ViewErrorBag;
 use Livewire\Features\SupportDisablingBackButtonCache\SupportDisablingBackButtonCache;
 use Livewire\LivewireServiceProvider;
-use Livewire\Mechanisms\DataStore;
 use Mmuqiitf\FilamentQrCode\FilamentQrCodeServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
 use RyanChandler\BladeCaptureDirective\BladeCaptureDirectiveServiceProvider;
@@ -62,6 +61,5 @@ class TestCase extends Orchestra
         // skeleton .env with CACHE_STORE=database, which has no table under Pest.
         config()->set('cache.default', 'array');
         config()->set('app.key', 'base64:6Cu/ozkhw+hgSU47S7oDg2BgSbFixMIWoFsRf5DQOkI=');
-        $app->singleton(DataStore::class);
     }
 }

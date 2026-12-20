@@ -263,13 +263,13 @@ it('warns when the browser keeps queued scans as long as the server accepts or r
     ],
 ]);
 
-it('explains the replay-window warning: a hook that already ran could be rejected as expired on retry', function () {
+it('explains the replay-window warning: an unseen queued scan past max_age_minutes is rejected as expired', function () {
     publishDoctorAssets();
     config()->set(['qr-code.scan.offline' => 'queue', 'qr-code.scan.queue.ttl_minutes' => 2880]);
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('a collector hook that already ran could be rejected as expired when the scan is sent again');
+        ->expectsOutputToContain('an unseen queued scan could be rejected as expired when sent');
 });
 
 it('only notes a long client queue ttl when queue mode is not the default, and passes on the defaults', function () {

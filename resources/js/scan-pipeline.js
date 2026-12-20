@@ -116,17 +116,18 @@ export function normalizeScanResult(result, { code, source, scanFailedMessage, f
     if (result.in_flight === true) normalized.inFlight = true;
     if (result.duplicate === true) normalized.duplicate = true;
     if (result.ledger_unavailable === true) normalized.ledgerUnavailable = true;
+    if (result.keep === true) normalized.keep = true;
 
     return normalized;
 }
 
-async function callQueuedSchemaMethod(wire, { componentKey, method, args, scanId, errorLabel, normalize, fallback }) {
+async function callQueuedWireCall(wire, { method, quietWhen, invoke, scanId, errorLabel, normalize, fallback }) {
     const stopIntercepting = scanId
-        ? quietTransientErrors(wire, 'callSchemaComponentMethod', (params) => params?.[2]?.scanId === scanId)
+        ? quietTransientErrors(wire, method, quietWhen)
         : () => {};
 
     try {
-        const result = await wire.callSchemaComponentMethod(componentKey, method, args);
+        const result = await invoke();
 
         return normalize(result);
     } catch (error) {
@@ -140,6 +141,41 @@ async function callQueuedSchemaMethod(wire, { componentKey, method, args, scanId
     } finally {
         stopIntercepting();
     }
+}
+
+function callQueuedSchemaMethod(wire, { componentKey, method, args, scanId, errorLabel, normalize, fallback }) {
+    return callQueuedWireCall(wire, {
+        method: 'callSchemaComponentMethod',
+        quietWhen: (params) => params?.[2]?.scanId === scanId,
+        invoke: () => wire.callSchemaComponentMethod(componentKey, method, args),
+        scanId,
+        errorLabel,
+        normalize,
+        fallback,
+    });
+}
+
+/**
+ * Send one mounted collect-action item check through Livewire (`checkCollectActionItem`).
+ */
+export function requestActionItemCheck(
+    wire,
+    { actionName, code, source, scanFailedMessage, scanId = null, queuedAt = null },
+) {
+    const args = [actionName, code];
+
+    if (scanId) args.push(scanId);
+    if (scanId && queuedAt) args.push(queuedAt);
+
+    return callQueuedWireCall(wire, {
+        method: 'checkCollectActionItem',
+        quietWhen: (params) => scanId ? params?.[2] === scanId : false,
+        invoke: () => wire.checkCollectActionItem(...args),
+        scanId,
+        errorLabel: 'QR action item check failed:',
+        normalize: (result) => normalizeScanResult(result, { code, source, scanFailedMessage }),
+        fallback: (failure) => normalizeScanResult(null, { code, source, scanFailedMessage, failure }),
+    });
 }
 
 /**
@@ -230,10 +266,26 @@ export async function requestCollectorNotify(wire, { code, scanId, queuedAt = nu
             : await wire.handleCollectorScan(code, scanId);
 
         if (answer && typeof answer === 'object' && answer.passes === false) {
-            return { passes: false, code, message: typeof answer.message === 'string' ? answer.message : null, checked: true, failure: null };
+            return {
+                passes: false,
+                code,
+                message: typeof answer.message === 'string' ? answer.message : null,
+                checked: true,
+                failure: null,
+                duplicate: answer.duplicate === true,
+                inFlight: answer.in_flight === true,
+                ledgerUnavailable: answer.ledger_unavailable === true,
+            };
         }
 
-        return { passes: true, code, message: null, checked: true, failure: null };
+        return {
+            passes: true,
+            code,
+            message: null,
+            checked: true,
+            failure: null,
+            duplicate: answer?.duplicate === true,
+        };
     } catch (error) {
         return { passes: false, code, message: null, checked: false, failure: classifyError(error) };
     } finally {

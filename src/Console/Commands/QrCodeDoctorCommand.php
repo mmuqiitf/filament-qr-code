@@ -310,9 +310,9 @@ class QrCodeDoctorCommand extends Command
 
     /**
      * The browser drops held scans after scan.queue.ttl_minutes. Past
-     * ledger.max_age_minutes the server rejects a stale scan, even one whose
-     * collector hook already ran before its answer was lost; past
-     * ledger.ttl_minutes the ledger forgets the id, so a retry applies it again.
+     * ledger.max_age_minutes the server rejects a scan whose id has not been
+     * processed yet; past ledger.ttl_minutes the ledger forgets the id, so a
+     * retry could apply it again.
      */
     private function checkClientQueueTtl(int $ledgerTtl, int $maxAge, bool $queueByDefault): void
     {
@@ -324,7 +324,7 @@ class QrCodeDoctorCommand extends Command
         };
 
         if ($maxAge >= 1 && $clientTtl >= $maxAge) {
-            $report("qr-code.scan.queue.ttl_minutes ({$clientTtl}) is not below qr-code.scan.queue.ledger.max_age_minutes ({$maxAge}): the browser can still hold a scan after the replay window, so a collector hook that already ran could be rejected as expired when the scan is sent again. Keep the browser TTL below max_age_minutes.");
+            $report("qr-code.scan.queue.ttl_minutes ({$clientTtl}) is not below qr-code.scan.queue.ledger.max_age_minutes ({$maxAge}): the browser can still hold a scan after the replay window, so an unseen queued scan could be rejected as expired when sent. Keep the browser TTL below max_age_minutes.");
         }
 
         if ($ledgerTtl >= 1 && $clientTtl >= $ledgerTtl) {

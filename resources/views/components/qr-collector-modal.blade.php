@@ -98,8 +98,20 @@
                 @include('filament-qr-code::components.collector.pending')
             @endif
             <template x-for="(item, index) in items" :key="index">
-                <div class="fi-qr-collector-item flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700">
-                    <span class="fi-qr-collector-item-code font-bold text-gray-900 dark:text-white truncate" x-text="item.code"></span>
+                <div
+                    class="fi-qr-collector-item flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs font-mono border border-gray-100 dark:border-gray-700"
+                    :class="{ 'is-invalid border-danger-300 dark:border-danger-700 bg-danger-50 dark:bg-danger-950/30': item.invalid }"
+                    x-bind:data-qr-invalid="item.invalid ? 'true' : null"
+                >
+                    <div class="fi-qr-collector-item-main truncate mr-2">
+                        <span class="fi-qr-collector-item-code font-bold text-gray-900 dark:text-white truncate" x-text="item.code"></span>
+                        <span
+                            x-show="item.invalid && item.error"
+                            data-qr-part="collector.item-invalid"
+                            class="fi-qr-collector-item-error text-[10px] text-danger-600 dark:text-danger-400 block"
+                            x-text="item.error"
+                        ></span>
+                    </div>
                     <button type="button" @click="removeItem(index)" class="fi-qr-collector-remove text-gray-400 hover:text-danger-600 dark:text-gray-300 dark:hover:text-danger-400 ml-2" aria-label="{{ __('filament-qr-code::ui.remove_code') }}">
                         &times;
                     </button>

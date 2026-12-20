@@ -383,6 +383,8 @@ export function createReplayer({
     onIdle = () => {},
     haltOnFailure = false,
     lockSeconds = 120,
+    /** True while an entry is already in flight outside the replayer (direct send). */
+    isEntryBusy = () => false,
     /** True while replay must wait (a hidden modal): scans stay stored and the backoff timer does nothing. */
     suspended = () => false,
     locks = typeof navigator !== 'undefined' ? navigator.locks : undefined,
@@ -393,6 +395,7 @@ export function createReplayer({
     let timer = null;
     let running = null;
     let stopped = false;
+    let queuedKick = false;
 
     const retryLater = (attempts) => {
         cancel(timer);
@@ -410,6 +413,8 @@ export function createReplayer({
                 const entry = queue.pending()[0];
 
                 if (!entry) return;
+
+                if (isEntryBusy(entry)) return;
 
                 if (haltOnFailure && isHalted(entry)) return;
 
@@ -437,10 +442,10 @@ export function createReplayer({
                     return;
                 }
 
-                // Decided. An accepted scan is done; in haltOnFailure mode a failed
-                // scan halts the queue at the front until resolved; otherwise it moves
+                // Decided. An accepted scan (or keepInvalid scan) is settled; in haltOnFailure
+                // mode a rejected scan halts the queue at the front until resolved; otherwise it moves
                 // to the failed list.
-                if (result?.passes === true) {
+                if (result?.passes === true || result?.keep === true) {
                     queue.remove(entry.id);
                     onSettled(entry, result);
                 } else if (haltOnFailure) {
@@ -471,7 +476,12 @@ export function createReplayer({
 
         /** Replay now. While a retry waits out its backoff, only `force` (back online, page shown) cuts it short. */
         kick({ force = false } = {}) {
-            if (stopped || suspended() || running) return running ?? Promise.resolve();
+            if (stopped || suspended()) return Promise.resolve();
+            if (running) {
+                if (force) queuedKick = true;
+
+                return running;
+            }
             if (timer !== null && !force) return Promise.resolve();
 
             cancel(timer);
@@ -483,6 +493,11 @@ export function createReplayer({
 
             running = Promise.resolve(run).finally(() => {
                 running = null;
+
+                if (queuedKick && !stopped && !suspended()) {
+                    queuedKick = false;
+                    replayer.kick({ force: true });
+                }
             });
 
             return running;
@@ -495,6 +510,7 @@ export function createReplayer({
 
         stop() {
             stopped = true;
+            queuedKick = false;
             cancel(timer);
             timer = null;
         },

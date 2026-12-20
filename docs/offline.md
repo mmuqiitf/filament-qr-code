@@ -25,8 +25,8 @@ QrHardwareScannerListener::make()
 | --- | --- | --- |
 | `QrScanner` | it has a server check (`lookup()`, `validateUsing()`, `rejectWhen()`, `gs1()`, `onScanned()`...). A scanner without one has no server round trip to wait for | `handleScan()` with `scanId` and `queuedAt`, deduplicated by the ledger |
 | GS1 station listener (`QrHardwareScannerListener::make()->gs1()`) | `queueWhenOffline()` is set. Without `gs1()` it does not queue | `handleGs1Scan()` with `scanId` and `queuedAt`, deduplicated by the ledger |
-| `QrCollector` | it has `itemRules()` / `gs1()`, or the host Livewire component defines `handleCollectorScan()`. Otherwise it accepts in the browser and queue mode shows the banner | `checkCollectorItem()` (no side effects), then the host hook `handleCollectorScan($code, $scanId, $queuedAt)`; the hook dedupes its own work with `ScanReplay::once()` |
-| `QrCollectAction` | the host Livewire component defines `handleCollectorScan()`. Otherwise queue mode shows the banner | the host hook, as for the collector |
+| `QrCollector` | it has `itemRules()`, `gs1()`, or `validateItemUsing()`, or the host Livewire component defines `handleCollectorScan()`. Otherwise it accepts in the browser and queue mode shows the banner | `checkCollectorItem()` (no side effects), then `handleCollectorScan($code, $scanId, $queuedAt)` deduplicated in the scan ledger |
+| `QrCollectAction` | it has `itemRules()`, `gs1()`, or `validateItemUsing()`, or the host Livewire component defines `handleCollectorScan()`. Otherwise queue mode shows the banner | `checkCollectActionItem` on the mounted action (when checked), then `handleCollectorScan($code, $scanId, $queuedAt)` deduplicated in the scan ledger |
 | `QrScanSequence` | statically linear, server-checked sequences (no `when()`, `optional()`, `repeat()`, or `continuous()`); non-linear server sequences become `block`, client-only fall back to `banner` | full replay via the scan ledger (`ScanReplay::once()`, step hooks, `onCompleted()` and events run once) |
 
 Details per surface: [Scanning](scanning.md) (the `queueWhenOffline()` entry) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline). A worked example is in the [offline queue recipe](recipes/offline-queue.md).
@@ -52,9 +52,9 @@ The browser gives every queued scan a UUID. The server records the outcome of ea
 - the recorded outcome is returned with `duplicate: true`, and the field state and GS1 fill are restored so the browser converges;
 - `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log do not run again, and a `ScanReplayDeduplicated` event is fired.
 
-For side effects the funnels do not cover, such as the collector's host hook, wrap them in `ScanReplay::once($scanId, ...)`. See [Scan ids and exactly-once side effects](customizing.md#scan-ids-and-exactly-once-side-effects).
+For extra custom side effects outside standard funnels or host scopes, wrap them in `ScanReplay::once($scanId, ...)`. `handleCollectorScan($code, $scanId, $queuedAt)` is already deduplicated in the ledger automatically. See [Scan ids and exactly-once side effects](customizing.md#scan-ids-and-exactly-once-side-effects).
 
-A scan carries `queuedAt`, the time it was scanned, as the browser claims. A scan queued longer ago than `ledger.max_age_minutes` (the replay window) is rejected with `scan_replay_expired`, unless that id was already processed on a scanner.
+A scan carries `queuedAt`, the time it was scanned, as the browser claims. A scan queued longer ago than `ledger.max_age_minutes` (the replay window) is rejected with `scan_replay_expired`, unless that id was already processed in the ledger.
 
 ## Config and doctor
 
@@ -78,10 +78,8 @@ Full table: [Reference](reference.md#configuration).
 ## Known caveats
 
 - **Non-linear scan sequences do not queue.** A `QrScanSequence` with `when()`, `optional()`, `repeat()`, or `continuous()` degrades to `block` in queue mode; client-only sequences fall back to `banner`. Offline queueing supports statically linear, server-checked sequences only.
-- **The collector hook path has no ledger record of its own.** If the host hook already ran and its answer was lost, a retry that arrives after the replay window is rejected as expired even though the work was done. Keep `queue.ttl_minutes` below `ledger.max_age_minutes`.
 - **Retry on the Failed list is a new scan.** It sends the code with a new id, so a host hook runs again for it.
 - **The `qr-collector-item-added` window event is browser-only.** Nothing is queued for it; a host that forwards it to the server should use the hook instead.
-- **A collector's `qr-scan-replayed` always reports `duplicate: false`**, because it has no ledger outcome to read.
 - **The submit guard covers native form submits**, not a Livewire action fired from a script.
 - **Held scans live in the browser.** They are tied to the signed-in user, the field and the record, and are lost if the browser storage is cleared. `memory` storage loses them on reload.
 - **The ledger is only as good as its cache store.** An `array` or `null` driver forgets ids between requests, so a retry could apply a scan twice.

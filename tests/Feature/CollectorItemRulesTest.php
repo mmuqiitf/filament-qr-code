@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Filament\Forms\Contracts\HasForms;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -74,4 +75,107 @@ it('takes a scan id and rejects a queued item scanned too long ago', function ()
         ->and($collector->checkCollectorItem('NOPE', $scanId)['passes'])->toBeFalse()
         ->and($collector->checkCollectorItem('PRD-1', $scanId, now()->subDays(3)->toIso8601String()))
         ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
+});
+
+it('supports validateItemUsing closures across live checks, CSV import, and submit validation', function () {
+    $collector = QrCollector::make('codes')
+        ->normalizeWith(uppercase: true)
+        ->validateItemUsing(function (string $code): bool|string {
+            if ($code === 'DENY') {
+                return false;
+            }
+
+            return str_starts_with($code, 'OK-') ? true : 'Must start with OK-.';
+        });
+
+    expect($collector->hasValidateItemUsing())->toBeTrue()
+        ->and($collector->checkCollectorItem(' ok-1 '))->toBe(['passes' => true, 'message' => null])
+        ->and($collector->checkCollectorItem('bad'))->toBe(['passes' => false, 'message' => 'Must start with OK-.'])
+        ->and($collector->checkCollectorItem('deny'))->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_rejected')]);
+
+    $imported = $collector->csvImport()->importCollectorCsv("ok-2\nbad-2\n");
+    expect($imported['items'])->toBe(['OK-2'])
+        ->and($imported['rejected'])->toHaveCount(1)
+        ->and($imported['rejected'][0]['reason'])->toBe('Must start with OK-.');
+});
+
+class ValidateAndKeepInvalidFormComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    public bool $keepInvalid = true;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                QrCollector::make('codes')
+                    ->validateItemUsing(fn (string $code): bool|string => str_starts_with($code, 'SKU-') ? true : 'Unknown SKU.')
+                    ->keepInvalid(fn (): bool => $this->keepInvalid),
+            ])
+            ->statePath('data');
+    }
+}
+
+it('keeps invalid live scans flagged when keepInvalid() is enabled while still rejecting on submit', function () {
+    $test = Livewire::test(ValidateAndKeepInvalidFormComponent::class);
+    $collector = $test->instance()->form->getComponent('codes');
+    $key = $collector->getKey();
+
+    expect($collector->getScanPayload()['keepInvalid'])->toBeTrue();
+
+    $test->call('callSchemaComponentMethod', $key, 'checkCollectorItem', ['code' => 'NOPE']);
+
+    expect($test->effects['returns'][0])->toBe([
+        'passes' => false,
+        'message' => 'Unknown SKU.',
+        'keep' => true,
+        'code' => 'NOPE',
+    ]);
+
+    $test->set('data.codes', ['SKU-1', 'NOPE'])
+        ->call('submit')
+        ->assertHasErrors(['data.codes']);
+});
+
+it('catches ValidationException from validateItemUsing and still rejects invalid rows in CSV import when keepInvalid is enabled', function () {
+    $called = false;
+
+    $disabled = QrCollector::make('codes')
+        ->disabled()
+        ->validateItemUsing(function () use (&$called): true {
+            $called = true;
+
+            return true;
+        });
+
+    expect($disabled->checkCollectorItem('SKU-1'))->toBe([
+        'passes' => false,
+        'message' => __('filament-qr-code::ui.scan_rejected'),
+    ])->and($called)->toBeFalse();
+
+    $collector = QrCollector::make('codes')
+        ->keepInvalid()
+        ->csvImport()
+        ->validateItemUsing(function (string $code): true {
+            if (! str_starts_with($code, 'OK-')) {
+                throw ValidationException::withMessages([
+                    'code' => 'Custom bag rejection.',
+                ]);
+            }
+
+            return true;
+        });
+
+    expect($collector->checkCollectorItem('BAD'))->toBe([
+        'passes' => false,
+        'message' => 'Custom bag rejection.',
+        'keep' => true,
+        'code' => 'BAD',
+    ]);
+
+    $imported = $collector->importCollectorCsv("OK-1\nBAD\n");
+    expect($imported['items'])->toBe(['OK-1'])
+        ->and($imported['rejected'])->toHaveCount(1)
+        ->and($imported['rejected'][0]['reason'])->toBe('Custom bag rejection.');
 });
