@@ -2,12 +2,22 @@
 
 declare(strict_types=1);
 
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Schemas\Concerns\InteractsWithSchemas;
+use Filament\Schemas\Contracts\HasSchemas;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
+use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\QrCollectAction;
+use Mmuqiitf\FilamentQrCode\Tests\Fixtures\NoLockTestStore;
 
 it('configures QrCollectAction camera and format options', function () {
     $action = QrCollectAction::make()
@@ -132,4 +142,130 @@ it('does not run the collect action host hook for a scan queued longer ago than 
     expect($test->effects['returns'][0] ?? null)
         ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')])
         ->and($test->get('handled'))->toBe([]);
+});
+
+class MountedCollectActionHost extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    /** @var list<string> */
+    public array $handled = [];
+
+    public bool $throwInFlight = false;
+
+    public function collectAction(): QrCollectAction
+    {
+        return QrCollectAction::make('collect')
+            ->normalizeWith(uppercase: true, stripPrefix: ['PRE:'])
+            ->gs1(require: ['01'])
+            ->itemRules(['regex:/^\(01\)09506000134352/'])
+            ->validateItemUsing(fn (string $code): bool|string => str_contains($code, 'BLOCK') ? 'Blocked lot.' : true)
+            ->queueWhenOffline();
+    }
+
+    public function handleCollectorScan(string $code, ?string $scanId = null): void
+    {
+        if ($this->throwInFlight) {
+            throw new ScanReplayInFlightException((string) $scanId);
+        }
+
+        $this->handled[] = $code;
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->collectAction }}</div>';
+    }
+}
+
+it('supports normalizeWith, gs1, itemRules, and validateItemUsing on QrCollectAction', function () {
+    $action = QrCollectAction::make('collect')
+        ->livewire(new class extends Component {})
+        ->normalizeWith(uppercase: true, stripPrefix: ['PRE:'])
+        ->itemRules(['regex:/^SKU-\d+$/'])
+        ->validateItemUsing(fn (string $code): bool|string => $code === 'SKU-999' ? 'Reserved SKU.' : true)
+        ->queueWhenOffline();
+
+    $payload = $action->getScanPayload();
+
+    expect($payload['hasItemRules'])->toBeTrue()
+        ->and($payload['actionName'])->toBe('collect')
+        ->and($payload['offline'])->toBe('queue')
+        ->and($payload['normalize'])->toBe(['trim' => true, 'uppercase' => true, 'stripPrefixes' => ['PRE:']])
+        ->and($action->checkCollectorItem('PRE:sku-12'))->toBe(['passes' => true, 'message' => null])
+        ->and($action->checkCollectorItem('PRE:sku-999'))->toBe(['passes' => false, 'message' => 'Reserved SKU.'])
+        ->and($action->checkCollectorItem('BAD'))->toMatchArray(['passes' => false]);
+});
+
+it('checks mounted QrCollectAction items through Livewire without closing the action', function () {
+    $test = Livewire::test(MountedCollectActionHost::class)
+        ->mountAction('collect');
+
+    $test->call('checkCollectActionItem', 'collect', 'PRE:(01)09506000134352(10)lot-1');
+
+    expect($test->effects['returns'][0])->toBe([
+        'passes' => true,
+        'message' => null,
+        'code' => '(01)09506000134352(10)LOT-1',
+    ]);
+
+    $test->call('checkCollectActionItem', 'collect', '(01)09506000134352(10)BLOCK');
+
+    expect($test->effects['returns'][0])->toBe([
+        'passes' => false,
+        'message' => 'Blocked lot.',
+    ]);
+});
+
+it('deduplicates retried collector host hook calls in ScanLedger even past max_age_minutes', function () {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    Event::fake([ScanReplayDeduplicated::class]);
+
+    $scanId = (string) Str::uuid();
+    $freshQueuedAt = now()->toIso8601String();
+    $expiredQueuedAt = now()->subDays(3)->toIso8601String();
+
+    $test = Livewire::test(MountedCollectActionHost::class);
+
+    $test->call('handleCollectorScan', 'ACT-1', $scanId, $freshQueuedAt);
+    expect($test->effects['returns'][0] ?? null)->toBe(['passes' => true])
+        ->and($test->get('handled'))->toBe(['ACT-1']);
+
+    // Simulate lost response followed by late retry past max_age_minutes.
+    $test->call('handleCollectorScan', 'ACT-1', $scanId, $expiredQueuedAt);
+    expect($test->effects['returns'][0] ?? null)->toBe(['passes' => true, 'duplicate' => true])
+        ->and($test->get('handled'))->toBe(['ACT-1']);
+
+    Event::assertDispatched(ScanReplayDeduplicated::class, fn (ScanReplayDeduplicated $event): bool => $event->scanId === $scanId
+        && $event->field === 'collector-hook'
+        && $event->outcome === ['passes' => true]);
+});
+
+it('reports in_flight and ledger_unavailable cleanly for collector host hook calls', function () {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $scanId = (string) Str::uuid();
+
+    $inFlightHost = Livewire::test(MountedCollectActionHost::class)
+        ->set('throwInFlight', true);
+    $inFlightHost->call('handleCollectorScan', 'ACT-1', $scanId);
+    expect($inFlightHost->effects['returns'][0] ?? null)->toBe(['passes' => false, 'in_flight' => true]);
+
+    // After releasing the failed claim, the next attempt runs for real.
+    $inFlightHost->set('throwInFlight', false);
+    $inFlightHost->call('handleCollectorScan', 'ACT-1', $scanId);
+    expect($inFlightHost->effects['returns'][0] ?? null)->toBe(['passes' => true])
+        ->and($inFlightHost->get('handled'))->toBe(['ACT-1']);
+
+    config()->set('cache.stores.nolock', ['driver' => 'nolock']);
+    Cache::extend('nolock', fn () => Cache::repository(new NoLockTestStore));
+    config()->set('qr-code.scan.queue.ledger.store', 'nolock');
+
+    $noLockHost = Livewire::test(MountedCollectActionHost::class);
+    $noLockHost->call('handleCollectorScan', 'ACT-2', (string) Str::uuid());
+    expect($noLockHost->effects['returns'][0] ?? null)->toBe([
+        'passes' => false,
+        'ledger_unavailable' => true,
+        'message' => __('filament-qr-code::ui.scan_ledger_unavailable'),
+    ]);
 });

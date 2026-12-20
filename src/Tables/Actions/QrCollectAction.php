@@ -8,7 +8,10 @@ use Closure;
 use Filament\Actions\Action;
 use Illuminate\Contracts\View\View;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCameraScanning;
+use Mmuqiitf\FilamentQrCode\Concerns\HasCodeNormalization;
+use Mmuqiitf\FilamentQrCode\Concerns\HasCollectorChecks;
 use Mmuqiitf\FilamentQrCode\Concerns\HasFeedback;
+use Mmuqiitf\FilamentQrCode\Concerns\HasGs1Scan;
 use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
@@ -18,7 +21,10 @@ use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 class QrCollectAction extends Action
 {
     use HasCameraScanning;
+    use HasCodeNormalization;
+    use HasCollectorChecks;
     use HasFeedback;
+    use HasGs1Scan;
     use HasHardwareScanner;
     use HasScanPayload;
 
@@ -26,11 +32,15 @@ class QrCollectAction extends Action
 
     protected ?Closure $onItemScanned = null;
 
+    public static function getDefaultName(): ?string
+    {
+        return 'qr_collect';
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->name('qr_collect');
         $this->label(__('filament-qr-code::ui.batch_scan_qrcodes'));
         $this->icon('heroicon-o-qr-code');
         $this->color('primary');
@@ -114,12 +124,12 @@ class QrCollectAction extends Action
         ]);
     }
 
-    /** Queued scans replay through the host's handleCollectorScan($code, $scanId); without it there is nothing to queue. */
+    /** Queued scans replay through the host's handleCollectorScan($code, $scanId) or live item check; without either there is nothing to queue. */
     protected function supportsOfflineQueue(): bool
     {
         $livewire = $this->getLivewire();
 
-        return $livewire !== null && method_exists($livewire, 'handleCollectorScan');
+        return $livewire !== null && ($this->collectorNeedsItemCheck() || method_exists($livewire, 'handleCollectorScan'));
     }
 
     /** Without the host hook the modal only collects in the browser, so queue mode shows the banner instead. */
@@ -151,6 +161,14 @@ class QrCollectAction extends Action
             // $wire proxies every name, so the browser cannot probe for the hook itself.
             'wireScanHandler' => $livewire !== null && method_exists($livewire, 'handleCollectorScan'),
             ...ScanMessages::forAnnouncements(),
+            ...($this->collectorNeedsItemCheck() ? [
+                'hasItemRules' => true,
+                'actionName' => $this->getName(),
+                'scanFailedMessage' => ScanMessages::scanFailed(),
+            ] : []),
+            ...($this->isKeepInvalid() ? [
+                'keepInvalid' => true,
+            ] : []),
         ];
     }
 }

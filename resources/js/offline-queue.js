@@ -383,6 +383,8 @@ export function createReplayer({
     onIdle = () => {},
     haltOnFailure = false,
     lockSeconds = 120,
+    /** True while an entry is already in flight outside the replayer (direct send). */
+    isEntryBusy = () => false,
     /** True while replay must wait (a hidden modal): scans stay stored and the backoff timer does nothing. */
     suspended = () => false,
     locks = typeof navigator !== 'undefined' ? navigator.locks : undefined,
@@ -411,6 +413,8 @@ export function createReplayer({
 
                 if (!entry) return;
 
+                if (isEntryBusy(entry)) return;
+
                 if (haltOnFailure && isHalted(entry)) return;
 
                 let result;
@@ -437,10 +441,10 @@ export function createReplayer({
                     return;
                 }
 
-                // Decided. An accepted scan is done; in haltOnFailure mode a failed
-                // scan halts the queue at the front until resolved; otherwise it moves
+                // Decided. An accepted scan (or keepInvalid scan) is settled; in haltOnFailure
+                // mode a rejected scan halts the queue at the front until resolved; otherwise it moves
                 // to the failed list.
-                if (result?.passes === true) {
+                if (result?.passes === true || result?.keep === true) {
                     queue.remove(entry.id);
                     onSettled(entry, result);
                 } else if (haltOnFailure) {

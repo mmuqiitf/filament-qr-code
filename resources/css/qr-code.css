@@ -603,6 +603,26 @@
     background: var(--gray-800, #1f2937);
 }
 
+.fi-qr-collector-item.is-invalid {
+    border-color: var(--danger-300, #fca5a5);
+    background: var(--danger-50, #fef2f2);
+}
+
+.dark .fi-qr-collector-item.is-invalid {
+    border-color: var(--danger-700, #b91c1c);
+    background: rgba(69, 10, 10, 0.35);
+}
+
+.fi-qr-collector-item-error {
+    display: block;
+    color: var(--danger-600, #dc2626);
+    font-size: 0.625rem;
+}
+
+.dark .fi-qr-collector-item-error {
+    color: var(--danger-400, #f87171);
+}
+
 .fi-qr-collector-item-main {
     min-width: 0;
     overflow: hidden;

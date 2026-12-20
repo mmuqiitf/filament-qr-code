@@ -696,3 +696,193 @@ describe('collector queue replay window', () => {
         expect(collector.rejectionReasons).toEqual(['Duplicate codes are not allowed.', 'Queue full.']);
     });
 });
+
+describe('collector parity and replay race fixes', () => {
+    beforeEach(() => {
+        vi.useRealTimers();
+        setOnline(true);
+    });
+
+    afterEach(() => {
+        queueMounts.splice(0).forEach((collector) => collector.destroy());
+        const memory = resolveStorage('memory');
+        for (let index = memory.length - 1; index >= 0; index--) memory.removeItem(memory.key(index));
+        setOnline(true);
+        vi.useRealTimers();
+    });
+
+    it('does not double-send an in-flight direct scan when kick runs mid-request, and drains queued followers after', async () => {
+        let resolveFirst;
+        let checkCount = 0;
+        const wire = collectorWire({
+            check: ({ code }) => {
+                checkCount += 1;
+                if (code === 'RACE-1' && checkCount === 1) {
+                    return new Promise((resolve) => {
+                        resolveFirst = resolve;
+                    });
+                }
+
+                return { passes: true, message: null, code };
+            },
+        });
+        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true });
+        await settle();
+
+        const firstPromise = collector.handleDetectedCode('RACE-1');
+        await settle(1);
+
+        // Held while request is in flight so closing modal sees pending count = 1.
+        expect(collector.queuedCount).toBe(1);
+
+        // Enqueue a second scan and trigger online kick while first request is still open.
+        await collector.dispatchQueuedScan('RACE-2', 'hardware');
+        expect(collector.queuedCount).toBe(2);
+        const kickPromise = collector.offlineQueue.kick({ force: true });
+        await settle(2);
+
+        // First scan must NOT have been sent a second time by the replayer.
+        expect(wire.checks.map((c) => c.code)).toEqual(['RACE-1']);
+
+        resolveFirst({ passes: true, message: null, code: 'RACE-1' });
+        await firstPromise;
+        await kickPromise;
+        await settle(5);
+
+        expect(collector.queuedCount).toBe(0);
+        expect(collector.items.map((i) => i.code)).toEqual(['RACE-2', 'RACE-1']);
+        expect(wire.checks.map((c) => c.code)).toEqual(['RACE-1', 'RACE-2']);
+        expect(wire.hooks.map((h) => h[0])).toEqual(['RACE-1', 'RACE-2']);
+    });
+
+    it('propagates duplicate: true on qr-scan-replayed when the host hook deduplicates a replay', async () => {
+        const wire = collectorWire({
+            hook: () => ({ passes: true, duplicate: true }),
+        });
+        const replayed = [];
+        const onReplay = (event) => replayed.push(event.detail);
+        window.addEventListener('qr-scan-replayed', onReplay);
+
+        try {
+            const { collector } = mountQueuedCollector({ wire, wireScanHandler: true });
+            await settle();
+
+            setOnline(false);
+            await collector.handleDetectedCode('DUP-1');
+            expect(collector.queuedCount).toBe(1);
+
+            setOnline(true);
+            await settle(6);
+
+            expect(replayed).toHaveLength(1);
+            expect(replayed[0]).toMatchObject({
+                value: 'DUP-1',
+                passes: true,
+                duplicate: true,
+            });
+        } finally {
+            window.removeEventListener('qr-scan-replayed', onReplay);
+        }
+    });
+
+    it('routes QrCollectAction item checks through checkCollectActionItem when actionName is configured', async () => {
+        const actionChecks = [];
+        const wire = {
+            ...collectorWire(),
+            checkCollectActionItem(actionName, code, scanId = null, queuedAt = null) {
+                actionChecks.push({ actionName, code, scanId, queuedAt });
+
+                if (code === 'RAW-1') {
+                    return Promise.resolve({ passes: true, message: null, code: 'NORM-1' });
+                }
+
+                return Promise.resolve({ passes: true, message: null, code });
+            },
+        };
+
+        const { collector } = mountQueuedCollector({
+            wire,
+            componentKey: null,
+            statePath: null,
+            actionName: 'collect',
+            wireScanHandler: true,
+        });
+        await settle();
+
+        // Direct online path uses checkCollectActionItem and normalizes code.
+        await collector.handleDetectedCode('RAW-1');
+        await settle(5);
+        expect(collector.items.map((i) => i.code)).toEqual(['NORM-1']);
+        expect(actionChecks[0]).toMatchObject({ actionName: 'collect', code: 'RAW-1' });
+        expect(actionChecks[0].scanId).toBeTruthy();
+
+        // Offline replay path also uses checkCollectActionItem with queuedAt.
+        setOnline(false);
+        await collector.handleDetectedCode('RAW-2');
+        setOnline(true);
+        await settle(6);
+
+        expect(collector.items.map((i) => i.code)).toEqual(['RAW-2', 'NORM-1']);
+        expect(actionChecks[1]).toMatchObject({ actionName: 'collect', code: 'RAW-2' });
+        expect(actionChecks[1].queuedAt).toBeTruthy();
+        expect(wire.checks).toEqual([]);
+    });
+
+    it('keeps flagged invalid scans when keepInvalid is true without calling host hooks or added events', async () => {
+        const wire = collectorWire({
+            check: ({ code }) => code.startsWith('OK')
+                ? { passes: true, message: null, code }
+                : { passes: false, keep: true, code, message: 'Bad item.' },
+        });
+        const addedEvents = [];
+        const onAdded = (event) => addedEvents.push(event.detail);
+        window.addEventListener('qr-collector-item-added', onAdded);
+
+        try {
+            // Non-queued mode + wireScanHandler false to also verify event suppression
+            const host = document.createElement('div');
+            document.body.appendChild(host);
+            const live = mountComponent(qrCollectorComponent({
+                state: [],
+                statePath: 'data.codes',
+                hardwareScanner: false,
+                sound: false,
+                vibrate: false,
+                delayBetweenScansMs: 0,
+                hasItemRules: true,
+                keepInvalid: true,
+                componentKey: 'form.codes',
+                duplicateMessage: 'Duplicate codes are not allowed.',
+                scanFailedMessage: 'Invalid.',
+            }), { element: host, wire });
+            queueMounts.push(live);
+
+            await live.handleDetectedCode('BAD-LIVE');
+            expect(live.items[0]).toMatchObject({ code: 'BAD-LIVE', invalid: true, error: 'Bad item.' });
+            expect(live.serializedState()).toEqual(['BAD-LIVE']);
+            expect(addedEvents).toEqual([]);
+
+            // Queued mode with handleCollectorScan: invalid scan is kept flagged, not queued as failed, and never hits handleCollectorScan.
+            const { collector } = mountQueuedCollector({ wire, wireScanHandler: true, keepInvalid: true });
+            await settle();
+
+            await collector.handleDetectedCode('BAD-ON');
+            setOnline(false);
+            await collector.handleDetectedCode('BAD-OFF');
+            await collector.handleDetectedCode('OK-1');
+            setOnline(true);
+            await settle(8);
+
+            expect(collector.queuedCount).toBe(0);
+            expect(collector.failedScans).toEqual([]);
+            expect(collector.items.map((i) => ({ code: i.code, invalid: Boolean(i.invalid), error: i.error ?? null }))).toEqual([
+                { code: 'OK-1', invalid: false, error: null },
+                { code: 'BAD-OFF', invalid: true, error: 'Bad item.' },
+                { code: 'BAD-ON', invalid: true, error: 'Bad item.' },
+            ]);
+            expect(wire.hooks.map((h) => h[0])).toEqual(['OK-1']);
+        } finally {
+            window.removeEventListener('qr-collector-item-added', onAdded);
+        }
+    });
+});

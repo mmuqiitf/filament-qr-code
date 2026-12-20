@@ -77,8 +77,15 @@ export function registerCloseGuard({ element, pending, mode = 'block', message, 
     if (!modal || mode === 'off') return () => {};
 
     const modalId = modal.getAttribute('data-fi-modal-id');
+    let confirmedCloseOnce = false;
 
     const onClose = (event) => {
+        if (event.type === 'close-modal' && confirmedCloseOnce) {
+            confirmedCloseOnce = false;
+
+            return;
+        }
+
         const ours = event.type === CLOSE_REQUEST_EVENT
             ? modal.contains(event.target)
             : event.detail?.id === modalId;
@@ -86,7 +93,16 @@ export function registerCloseGuard({ element, pending, mode = 'block', message, 
 
         if (count === 0) return;
 
-        if (mode === 'warn' && window.confirm(message(count))) return;
+        if (mode === 'warn' && window.confirm(message(count))) {
+            if (event.type === CLOSE_REQUEST_EVENT) {
+                confirmedCloseOnce = true;
+                queueMicrotask(() => {
+                    confirmedCloseOnce = false;
+                });
+            }
+
+            return;
+        }
 
         event.preventDefault();
         event.stopImmediatePropagation();

@@ -75,3 +75,64 @@ it('takes a scan id and rejects a queued item scanned too long ago', function ()
         ->and($collector->checkCollectorItem('PRD-1', $scanId, now()->subDays(3)->toIso8601String()))
         ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
 });
+
+it('supports validateItemUsing closures across live checks, CSV import, and submit validation', function () {
+    $collector = QrCollector::make('codes')
+        ->normalizeWith(uppercase: true)
+        ->validateItemUsing(function (string $code): bool|string {
+            if ($code === 'DENY') {
+                return false;
+            }
+
+            return str_starts_with($code, 'OK-') ? true : 'Must start with OK-.';
+        });
+
+    expect($collector->hasValidateItemUsing())->toBeTrue()
+        ->and($collector->checkCollectorItem(' ok-1 '))->toBe(['passes' => true, 'message' => null])
+        ->and($collector->checkCollectorItem('bad'))->toBe(['passes' => false, 'message' => 'Must start with OK-.'])
+        ->and($collector->checkCollectorItem('deny'))->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_rejected')]);
+
+    $imported = $collector->csvImport()->importCollectorCsv("ok-2\nbad-2\n");
+    expect($imported['items'])->toBe(['OK-2'])
+        ->and($imported['rejected'])->toHaveCount(1)
+        ->and($imported['rejected'][0]['reason'])->toBe('Must start with OK-.');
+});
+
+class ValidateAndKeepInvalidFormComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    public bool $keepInvalid = true;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                QrCollector::make('codes')
+                    ->validateItemUsing(fn (string $code): bool|string => str_starts_with($code, 'SKU-') ? true : 'Unknown SKU.')
+                    ->keepInvalid(fn (): bool => $this->keepInvalid),
+            ])
+            ->statePath('data');
+    }
+}
+
+it('keeps invalid live scans flagged when keepInvalid() is enabled while still rejecting on submit', function () {
+    $test = Livewire::test(ValidateAndKeepInvalidFormComponent::class);
+    $collector = $test->instance()->form->getComponent('codes');
+    $key = $collector->getKey();
+
+    expect($collector->getScanPayload()['keepInvalid'])->toBeTrue();
+
+    $test->call('callSchemaComponentMethod', $key, 'checkCollectorItem', ['code' => 'NOPE']);
+
+    expect($test->effects['returns'][0])->toBe([
+        'passes' => false,
+        'message' => 'Unknown SKU.',
+        'keep' => true,
+        'code' => 'NOPE',
+    ]);
+
+    $test->set('data.codes', ['SKU-1', 'NOPE'])
+        ->call('submit')
+        ->assertHasErrors(['data.codes']);
+});

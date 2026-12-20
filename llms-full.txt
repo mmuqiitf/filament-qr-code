@@ -1042,7 +1042,7 @@ Every `handleScan()` call also fires a `QrCodeScanned` event — see [Audit scan
 
 Custom terminators and minimum lengths are configurable via `->hardwareScanner(terminators: [...], minBarcodeLength: 3)` and feedback pitch/duration via `->beepFrequency(660)`, `->beepDuration(120)`, `->vibrateDuration(200)`. Server-side, `->distinctItems()` rejects duplicate codes on submit to match `->allowDuplicates(false)` in the browser.
 
-`->itemRules()` runs Laravel validation rules on each code before the browser adds it, and again when the field is submitted. The first failing code fails the field. An empty list accepts every code. The collect action modal does not run these rules: it is not a schema field, so keep that check on `QrCollector`.
+`->itemRules()` runs Laravel validation rules on each code before the browser adds it, and again on submit for `QrCollector`. Both `QrCollector` and `QrCollectAction` run live item checks (`checkCollectorItem` on the field, `checkCollectActionItem` on the mounted modal action). An empty list accepts every code.
 
 ```php
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -1051,7 +1051,17 @@ QrCollector::make('scanned_items')
     ->itemRules(['regex:/^PRD-\d+$/']);
 ```
 
-`->normalizeWith()` is the same as on a scanner or sequence: trim (on by default), optional uppercase, and optional prefix stripping run in the browser before duplicate detection and again on the server before GS1 checks and `itemRules()`.
+`->validateItemUsing(?Closure $callback)` runs custom validation logic after `normalizeWith()`, `gs1()`, and `itemRules()`. Return `true` to accept, `false` to reject with the default translated rejection message, or a custom error string. Add `->keepInvalid()` when live scans that fail item validation should stay in the UI list as flagged invalid entries instead of being discarded (submit validation and CSV import still reject invalid codes, and invalid entries do not fire `handleCollectorScan()` or `qr-collector-item-added`).
+
+```php
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
+
+QrCollector::make('scanned_items')
+    ->validateItemUsing(fn (string $code): bool|string => str_starts_with($code, 'PRD-') ? true : 'Unknown prefix.')
+    ->keepInvalid();
+```
+
+`->normalizeWith()` is the same as on a scanner or sequence: trim (on by default), optional uppercase, and optional prefix stripping run in the browser before duplicate detection and again on the server before GS1 checks, `itemRules()`, and `validateItemUsing()`.
 
 ```php
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -1061,11 +1071,11 @@ QrCollector::make('scanned_items')
     ->itemRules(['regex:/^SKU-/']);
 ```
 
-`->gs1(require: ['01', '17'])` treats every item as a GS1 label: the list stores the normalized bracketed string, and an invalid or incomplete label is rejected before it is added. There is no `fill` — use `QrScanner` or a [sequence step](gs1.md#scanning-gs1-labels) to write AIs into sibling fields. `itemRules` run after the GS1 check and see the bracketed string. The collect action modal does not run `gs1()`. See [Scanning GS1 labels](gs1.md#scanning-gs1-labels).
+`->gs1(require: ['01', '17'])` treats every item as a GS1 label on both `QrCollector` and `QrCollectAction`: the list stores the normalized bracketed string, and an invalid or incomplete label is rejected before it is added. There is no `fill` — use `QrScanner` or a [sequence step](gs1.md#scanning-gs1-labels) to write AIs into sibling fields. `itemRules()` and `validateItemUsing()` run after the GS1 check and see the bracketed string. See [Scanning GS1 labels](gs1.md#scanning-gs1-labels).
 
 ### Offline queue (`->queueWhenOffline()`)
 
-`queueWhenOffline()` (or `offline(OfflineMode::Queue)`) holds collector scans in the browser while the server cannot be reached, and sends them in order, one at a time, once it can. It applies when a scan waits for the server: `->itemRules()` / `->gs1()` on `QrCollector`, or a `handleCollectorScan()` hook on the host Livewire component (`QrCollector` and `QrCollectAction`). A collector with neither accepts every scan in the browser anyway, so queue mode shows the usual offline banner there instead.
+`queueWhenOffline()` (or `offline(OfflineMode::Queue)`) holds collector scans in the browser while the server cannot be reached, and sends them in order, one at a time, once it can. It applies when a scan waits for the server: `->itemRules()`, `->gs1()`, or `->validateItemUsing()`, or a `handleCollectorScan()` hook on the host Livewire component (`QrCollector` and `QrCollectAction`). A collector with neither accepts every scan in the browser anyway, so queue mode shows the usual offline banner there instead.
 
 ```php
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
@@ -1078,14 +1088,14 @@ QrCollector::make('scanned_items')
 // On the host Livewire component (page, resource page or custom component):
 public function handleCollectorScan(string $code, ?string $scanId = null): void
 {
-    // Runs once per scan id when a request is retried soon after its answer was lost (see the replay window below).
+    // Automatically deduplicated in ScanLedger per scanId; ScanReplay::once() adds custom-scoped idempotency if needed.
     ScanReplay::once($scanId, fn () => StockMovement::create(['code' => $code]));
 }
 ```
 
 - A held scan is pending, not on the list: it shows as a warning row above the list (one row per code with its count in quantity mode) and is not in the field state yet. The header count stays the saved list and adds a waiting count, so a full list of held scans does not read as empty. It joins the list when its item check passes and the host hook has answered. The browser queue is scoped to the record when the page or the action row has one, so scans held on record A are not replayed into record B. A create form or a header action with no record keeps the class-and-field key.
-- Each scan carries an id. `checkCollectorItem()` and the hook get it (`handleCollectorScan($code, $scanId)`); the item check has no side effects, and the hook dedupes its own work with [`ScanReplay::once()`](customizing.md#scan-ids-and-exactly-once-side-effects). When the check passed but the hook's answer was lost, only the hook is sent again, under the same id; `ScanReplay::once()` then skips the work it already did. That guarantee ends at the replay window (next point). **Retry** on the Failed list sends the code as a new scan with a new id, so the hook runs for it again. A hook declared as `handleCollectorScan(string $code)` keeps working; it just does not get the id.
-- A scan held back longer than `qr-code.scan.queue.ledger.max_age_minutes` is rejected with `scan_replay_expired` and lands on the Failed list. The item check does this itself; for the hook, the browser sends the queue time as a third argument (`handleCollectorScan($code, $scanId, $queuedAt)`) and the package checks it on the server before the hook runs, so the hook is not called for a stale scan. Unlike a scanner field, the hook path has no ledger record to look up first: if the hook already ran and its answer was lost, a retry that only arrives after the window is rejected as expired even though the work was done. Keep `queue.ttl_minutes` below `max_age_minutes` (`qr-code:doctor` warns) so that stays rare. This applies to `QrCollector` and `QrCollectAction`, with or without item rules.
+- Each scan carries a UUID id. The item check has no side effects, and `handleCollectorScan($code, $scanId, $queuedAt)` is wrapped in `ScanLedger` automatically: when an id already ran and its answer was lost, a retry returns `['passes' => true, 'duplicate' => true]` and fires `ScanReplayDeduplicated` without invoking `handleCollectorScan()` again (and `qr-scan-replayed` carries `duplicate: true`), even if the retry arrives after `qr-code.scan.queue.ledger.max_age_minutes`. **Retry** on the Failed list sends the code as a new scan with a new id, so the hook runs for it again. A hook declared as `handleCollectorScan(string $code)` keeps working; it just does not receive `$scanId`.
+- A queued scan with an unseen id held back longer than `qr-code.scan.queue.ledger.max_age_minutes` is rejected with `scan_replay_expired` and lands on the Failed list before running the item check or hook. Concurrent requests holding the same id answer `in_flight: true` for backoff retry, and non-locking ledger cache stores return `ledger_unavailable: true`. This applies to both `QrCollector` and `QrCollectAction`.
 - Duplicates and `maxItems()` hold twice. When scanned, a code that is already listed or already waiting is a duplicate, and waiting rows count toward `maxItems()`. When replayed, the code is checked against the list as it is then. A replayed scan that fails the item check, is now a duplicate (two raw GS1 labels that normalize to the same item) or no longer fits goes behind the **Failed** link with its reason, for **Retry** or **Discard**, instead of the recent rejections list. See [the queue UI](scanning.md#qr-scanner-field-qrscanner) (the `queueWhenOffline()` entry) for the status line, the failed list and the limits (`offlineQueue(maxItems: ..., ttlMinutes: ...)`).
 - The field state is written locally while scans wait or replay and reaches the server with the next request that gets through; it is committed once when the queue is empty.
 - The form-submit guard blocks a save while scans wait (`queueSubmitGuard()`). In the collect action modal, closing the modal (**Done**, the close button, `Escape` or a click outside) is guarded the same way: `Block` keeps it open and says why, `Warn` asks first. A closed modal stops sending until it opens again in that tab; the scans stay in browser storage.
@@ -3974,6 +3984,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `importCollectorCsv(string $csv, ?array $existing = null): array` | Parse and validate a CSV upload against the collector's normalizer, GS1, itemRules, duplicates, and maxItems settings. |
 | `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code, and submit fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
+| `keepInvalid(Closure\|bool $condition = true): static` | Keep live scans that fail item validation in the list as flagged invalid entries instead of discarding them. |
 | `maxItems(Closure\|int\|null $max): static` | Cap how many items the collector can hold, enforced in the browser and on submit. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
 | `multiCode(Closure\|bool\|null $condition = true): static` | Decode and handle multiple codes from a single camera frame (config `camera.multi_code`). Supported on native BarcodeDetector and custom multi-hit decoders; html5-qrcode falls back to one hit per frame. |
@@ -3991,10 +4002,11 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
 | `sound(Closure\|bool $condition = true): static` | Play the synthesized beep on a successful scan (config `feedback.sound`). |
 | `toCsv(iterable $items): string` | Format collected items as an RFC 4180 CSV string (includes a `qty` column in quantity mode). |
+| `validateItemUsing(?Closure $callback): static` | Custom per-item validator closure evaluated after normalization and GS1 parsing. |
 | `vibrate(Closure\|bool $condition = true, ?array $success = null, ?array $error = null): static` | Vibrate on a successful scan; success / error patterns apply to server-checked fields. |
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getCsvFileName()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `hasAnnouncements()`, `hasCameraControls()`, `hasItemRules()`, `hasQuantity()`, `hasSound()`, `hasVibration()`, `isCsvExportEnabled()`, `isCsvImportEnabled()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getCsvFileName()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `hasAnnouncements()`, `hasCameraControls()`, `hasItemRules()`, `hasQuantity()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isCsvExportEnabled()`, `isCsvImportEnabled()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
 
 ### `QrCollectAction`
 
@@ -4007,12 +4019,17 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `beepFrequency(Closure\|int $hertz): static` | Beep pitch in hertz (config `feedback.beep_frequency`). |
 | `blockWhenOffline(Closure\|bool $condition = true): static` | Reject new scans while the browser is offline, and show the offline banner. |
 | `cameraControls(Closure\|bool $condition = true): static` | Torch and zoom controls appear when the running camera supports them; pass false to keep the viewfinder free of them. |
+| `checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Live check used by the collector. Empty rules pass. |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
 | `handleScan(string $code, mixed $livewire = null): mixed` | Invoke the registered onScan callback for a collected code. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
+| `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code, and submit fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
+| `keepInvalid(Closure\|bool $condition = true): static` | Keep live scans that fail item validation in the list as flagged invalid entries instead of discarding them. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
 | `multiCode(Closure\|bool\|null $condition = true): static` | Decode and handle multiple codes from a single camera frame (config `camera.multi_code`). Supported on native BarcodeDetector and custom multi-hit decoders; html5-qrcode falls back to one hit per frame. |
+| `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
 | `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null, QueueSubmitGuard\|Closure\|null $submitGuard = null): static` | Queue while offline (queueWhenOffline()) with this surface's own limits: at most $maxItems waiting scans (a full queue rejects the new scan) and scans dropped after $ttlMinutes, and $submitGuard for a form submitted while scans are still held. Null uses `qr-code.scan.queue.*`. |
 | `onScan(?Closure $callback): static` | Callback run for each collected code. |
@@ -4025,10 +4042,11 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `scanRegion(Closure\|int\|float\|null $width = null, Closure\|int\|float\|null $height = null): static` | Explicit decode box and reticle dimensions (config `camera.scan_region`). Values <= 1.0 are viewfinder ratios (e.g. 0.85, 0.35); integers > 1 are pixel maxima. Pass `scanRegion()` or `scanRegion(null, null)` to clear a preset or config region. |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
 | `sound(Closure\|bool $condition = true): static` | Play the synthesized beep on a successful scan (config `feedback.sound`). |
+| `validateItemUsing(?Closure $callback): static` | Custom per-item validator closure evaluated after normalization and GS1 parsing. |
 | `vibrate(Closure\|bool $condition = true, ?array $success = null, ?array $error = null): static` | Vibrate on a successful scan; success / error patterns apply to server-checked fields. |
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getComponentScanPayload()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `hasCameraControls()`, `hasSound()`, `hasVibration()`, `isDuplicatesAllowed()`, `isHardwareScannerEnabled()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `hasCameraControls()`, `hasItemRules()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
 
 ## Generating components
 

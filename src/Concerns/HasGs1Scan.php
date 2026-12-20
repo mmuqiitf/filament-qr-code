@@ -71,6 +71,10 @@ trait HasGs1Scan
      */
     protected function fillGs1Fields(ElementString $elements, Gs1ScanCheck $check, ?bool $keepMissing = null): void
     {
+        if (! method_exists($this, 'makeSetUtility')) {
+            return;
+        }
+
         $set = $this->makeSetUtility();
         $values = $check->fillValues($elements);
         $keepMissing ??= $this->shouldKeepMissingGs1Fields();
