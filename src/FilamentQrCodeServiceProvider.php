@@ -7,6 +7,8 @@ namespace Mmuqiitf\FilamentQrCode;
 use Filament\Support\Assets\Css;
 use Filament\Support\Assets\Js;
 use Filament\Support\Facades\FilamentAsset;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -19,6 +21,7 @@ use Mmuqiitf\FilamentQrCode\Http\Controllers\QrImageController;
 use Mmuqiitf\FilamentQrCode\Http\Middleware\ThrottleQrImage;
 use Mmuqiitf\FilamentQrCode\Listeners\LogQrCodeScanListener;
 use Mmuqiitf\FilamentQrCode\Rendering\QrRenderCache;
+use Mmuqiitf\FilamentQrCode\Services\BarcodeService;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 use Mmuqiitf\FilamentQrCode\Support\CacheScanLedger;
 use Mmuqiitf\FilamentQrCode\Support\CollectorHookReplayWindow;
@@ -91,8 +94,19 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
         // Rebind ScanLedger to keep scan ids somewhere other than the cache.
         $this->app->bind(ScanLedger::class, CacheScanLedger::class);
 
-        $this->app->bind(QrCodeService::class, function () {
+        $this->app->singleton(QrRenderCache::class, function (): QrRenderCache {
+            return new QrRenderCache(
+                cache: $this->app->make(CacheFactory::class),
+                config: $this->app->make(ConfigRepository::class),
+            );
+        });
+
+        $this->app->bind(QrCodeService::class, static function (): QrCodeService {
             return new QrCodeService;
+        });
+
+        $this->app->bind(BarcodeService::class, static function (): BarcodeService {
+            return new BarcodeService;
         });
     }
 
@@ -112,16 +126,16 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
         // Offline queue: a stale queued scan must not reach the host hook.
         \Livewire\on('call', CollectorHookReplayWindow::beforeCall(...));
 
-        // Octane keeps the worker process, and L1 is static. Clear it at the
-        // start of each operation so a flush in another worker is visible and
-        // the map does not outlive the request. The classes need not be loaded.
+        // Octane keeps the worker process, and L1 lives on the container singleton.
+        // Clear it at the start of each operation so a flush in another worker is
+        // visible and the map does not outlive the request.
         foreach ([
             'Laravel\\Octane\\Events\\RequestReceived',
             'Laravel\\Octane\\Events\\TaskReceived',
             'Laravel\\Octane\\Events\\TickReceived',
         ] as $event) {
             Event::listen($event, static function (): void {
-                QrRenderCache::flushMemory();
+                QrRenderCache::resolve()->flushMemory();
             });
         }
 

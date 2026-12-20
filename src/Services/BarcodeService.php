@@ -152,7 +152,7 @@ class BarcodeService
         $options = $this->toRenderOptions($data);
 
         $this->text = BarcodeSymbol::encode($this->type, $data)->text;
-        $this->rawResult = QrRenderCache::remember(
+        $this->rawResult = QrRenderCache::resolve()->remember(
             $options->cacheKey(),
             static fn (): string => (new BarcodeRenderer)->render($options),
         );
@@ -223,7 +223,7 @@ class BarcodeService
     /** Clear the in-process render cache (shared with QR codes). */
     public static function flushRenderCache(): void
     {
-        QrRenderCache::flushMemory();
+        QrRenderCache::resolve()->flushMemory();
     }
 
     protected function toRenderOptions(string $data): BarcodeRenderOptions
