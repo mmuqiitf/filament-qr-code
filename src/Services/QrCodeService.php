@@ -58,7 +58,7 @@ class QrCodeService
      */
     public static function persistentCache(bool $enabled = true): void
     {
-        QrRenderCache::enablePersistent($enabled);
+        QrRenderCache::resolve()->enablePersistent($enabled);
     }
 
     /**
@@ -68,13 +68,13 @@ class QrCodeService
      */
     public static function cacheTtl(int|false|null $seconds): void
     {
-        QrRenderCache::setTtl($seconds);
+        QrRenderCache::resolve()->setTtl($seconds);
     }
 
     /** Laravel cache store for the persistent render cache; null uses the default store. */
     public static function cacheStore(?string $store): void
     {
-        QrRenderCache::setStore($store);
+        QrRenderCache::resolve()->setStore($store);
     }
 
     /**
@@ -84,7 +84,7 @@ class QrCodeService
      */
     public static function effectiveCacheTtl(): int|false|null
     {
-        return QrRenderCache::effectiveTtl();
+        return QrRenderCache::resolve()->effectiveTtl();
     }
 
     /** Create a renderer seeded with the `generator` config defaults. */
@@ -234,7 +234,7 @@ class QrCodeService
         // Render output is fully determined by the options, so identical
         // payloads (e.g. repeated table rows or thumbnail + modal previews)
         // share one cached render instead of re-encoding every time.
-        $this->rawResult = QrRenderCache::remember(
+        $this->rawResult = QrRenderCache::resolve()->remember(
             $options->cacheKey(),
             static fn (): string => (new QrRenderer)->render($options),
         );
@@ -283,7 +283,7 @@ class QrCodeService
     /** Clear the in-process render cache. */
     public static function flushRenderCache(): void
     {
-        QrRenderCache::flushMemory();
+        QrRenderCache::resolve()->flushMemory();
     }
 
     /**
@@ -293,7 +293,7 @@ class QrCodeService
      */
     public static function flushPersistentCache(): void
     {
-        QrRenderCache::flushPersistent();
+        QrRenderCache::resolve()->flushPersistent();
     }
 
     public function getRaw(): string
