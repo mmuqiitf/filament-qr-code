@@ -519,4 +519,71 @@ final class SequenceEngineTest extends TestCase
         $this->assertTrue($done->submitted);
         $this->assertSame([['po' => 'PO-1', 'sku' => 'SKU-1']], $completions);
     }
+
+    public function test_offline_queue_eligibility_allows_counted_repeat_and_blocks_dynamic_or_optional_steps(): void
+    {
+        $countedRepeat = new SequenceEngine(steps: [
+            ScanStep::make('po')->validateUsing(['min:2']),
+            ScanStep::make('serials')->repeat(3)->finishWith('DONE')->onRepeatComplete(RepeatComplete::Wait),
+        ]);
+
+        $this->assertTrue($countedRepeat->supportsOfflineQueue());
+        $this->assertFalse($countedRepeat->isStaticallyLinear());
+
+        $this->assertFalse((new SequenceEngine(steps: []))->supportsOfflineQueue());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat(2)], isContinuous: true))->supportsOfflineQueue());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat()]))->supportsOfflineQueue());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat(fn (array $values): int => 2)]))->supportsOfflineQueue());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional(), ScanStep::make('serials')->repeat(2)]))->supportsOfflineQueue());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('cond')->when(fn (): bool => true), ScanStep::make('serials')->repeat(2)]))->supportsOfflineQueue());
+    }
+
+    public function test_deferred_completion_applies_to_counted_repeat_and_finish_step(): void
+    {
+        $completions = [];
+
+        $advanceEngine = new SequenceEngine(
+            steps: [
+                ScanStep::make('serials')->repeat(2),
+                ScanStep::make('po'),
+            ],
+            onSequenceCompleted: function (array $values) use (&$completions): bool {
+                $completions[] = $values;
+
+                return true;
+            },
+        );
+
+        $deferred = $advanceEngine->handleScan('serials', 'SN-2', ScanInput::Hardware, ['po' => 'PO-1', 'serials' => ['SN-1']], deferCompletion: true);
+        $this->assertTrue($deferred->scan->passes);
+        $this->assertFalse($deferred->completed);
+        $this->assertTrue($deferred->deferredCompletion);
+        $this->assertSame([], $completions);
+
+        $waitEngine = new SequenceEngine(
+            steps: [
+                ScanStep::make('serials')->repeat(2)->onRepeatComplete(RepeatComplete::Wait)->finishWith('DONE'),
+                ScanStep::make('po'),
+            ],
+            onSequenceCompleted: function (array $values) use (&$completions): bool {
+                $completions[] = $values;
+
+                return true;
+            },
+        );
+
+        $deferredFinishCode = $waitEngine->handleScan('serials', 'DONE', ScanInput::Hardware, ['po' => 'PO-1', 'serials' => ['SN-1', 'SN-2']], deferCompletion: true);
+        $this->assertTrue($deferredFinishCode->scan->passes);
+        $this->assertTrue($deferredFinishCode->finished);
+        $this->assertFalse($deferredFinishCode->completed);
+        $this->assertTrue($deferredFinishCode->deferredCompletion);
+        $this->assertSame([], $completions);
+
+        $deferredFinishButton = $waitEngine->finishStep('serials', ['po' => 'PO-1', 'serials' => ['SN-1', 'SN-2']], deferCompletion: true);
+        $this->assertTrue($deferredFinishButton->scan->passes);
+        $this->assertTrue($deferredFinishButton->finished);
+        $this->assertFalse($deferredFinishButton->completed);
+        $this->assertTrue($deferredFinishButton->deferredCompletion);
+        $this->assertSame([], $completions);
+    }
 }

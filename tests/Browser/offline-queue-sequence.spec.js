@@ -187,5 +187,88 @@ for (const theme of ['light', 'dark']) {
             await expect(linear).not.toHaveAttribute('data-qr-queue-pending', 'true');
             await expect.poll(async () => JSON.parse(await page.getByTestId('receipt').textContent())).toEqual({ po: 'PO-1' });
         });
+
+        test('queues counted repeat(n) with finishWith offline, removes pending items, and halts/skips cleanly', async ({ page, context }) => {
+            await open(page);
+            const repeat = sequence(page, 2);
+            const serialsStep = part(repeat, 'sequence.step').nth(1);
+
+            await page.evaluate(() => {
+                window.__repeatCompleted = [];
+                window.addEventListener('qr-sequence-completed', (event) => window.__repeatCompleted.push(event.detail));
+            });
+
+            await context.setOffline(true);
+            await repeat.evaluate((el) => el.qrScanSequence.feed('PO-5', 'hardware'));
+            await repeat.evaluate((el) => el.qrScanSequence.feed('SN-1', 'hardware'));
+            await expect(serialsStep).toContainText('1 / 2');
+
+            await repeat.evaluate((el) => el.qrScanSequence.feed('SN-DROP', 'hardware'));
+            await expect(serialsStep).toContainText('2 / 2');
+            await expect(part(repeat, 'sequence.step-pending')).toHaveCount(3);
+
+            // Remove pending SN-DROP before going online and scan replacement SN-2 + DONE + BOX-5.
+            await repeat.getByRole('button', { name: 'Remove SN-DROP' }).click();
+            await expect(serialsStep).toContainText('1 / 2');
+            await repeat.evaluate((el) => el.qrScanSequence.feed('SN-2', 'hardware'));
+            await expect(serialsStep).toContainText('2 / 2');
+            await repeat.evaluate((el) => el.qrScanSequence.feed('DONE', 'hardware'));
+            await repeat.evaluate((el) => el.qrScanSequence.feed('BOX-5', 'hardware'));
+
+            await expect(part(repeat, 'queue.badge')).toHaveText('5');
+            await expect(part(repeat, 'sequence.step-pending')).toHaveCount(5);
+            await waitForFade(part(repeat, 'queue.status'), part(repeat, 'sequence.step-pending'));
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            await context.setOffline(false);
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+            await expect(page.getByTestId('repeat-submissions')).toHaveText('1', { timeout: 15_000 });
+            await expect(part(repeat, 'queue.headline')).toHaveText('All sent');
+            await expect(part(repeat, 'queue.badge')).toHaveText('5');
+            await expect(repeat).not.toHaveAttribute('data-qr-queue-pending', 'true');
+            await expect(part(repeat, 'sequence.step-pending')).toHaveCount(0);
+            await expect.poll(async () => JSON.parse(await page.getByTestId('repeat-completed').textContent())).toEqual([
+                { po: 'PO-5', serials: ['SN-1', 'SN-2'], box: 'BOX-5' },
+            ]);
+            expect(await page.evaluate(() => window.__repeatCompleted)).toHaveLength(1);
+
+            // Reload and test halt + skip inside repeat(n) followed by Done button completion.
+            await open(page);
+            const repeatHalt = sequence(page, 2);
+            const haltSerialsStep = part(repeatHalt, 'sequence.step').nth(1);
+
+            await context.setOffline(true);
+            await repeatHalt.evaluate((el) => el.qrScanSequence.feed('PO-6', 'hardware'));
+            await repeatHalt.evaluate((el) => el.qrScanSequence.feed('SN-10', 'hardware'));
+            await repeatHalt.evaluate((el) => el.qrScanSequence.feed('BAD-SN', 'hardware'));
+
+            await context.setOffline(false);
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+            await expect(part(repeatHalt, 'sequence.step-halted')).toBeVisible({ timeout: 15_000 });
+            await expect(part(repeatHalt, 'sequence.step-halted')).toContainText('BAD-SN');
+            await expect(haltSerialsStep).toContainText('1 / 2');
+            await waitForFade(part(repeatHalt, 'queue.status'), part(repeatHalt, 'sequence.step-halted'));
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            await repeatHalt.getByRole('button', { name: 'Skip scan BAD-SN' }).click();
+            await expect(part(repeatHalt, 'sequence.step-halted')).toBeHidden({ timeout: 15_000 });
+            await expect(haltSerialsStep).toContainText('1 / 2');
+
+            // Complete remaining serial, click Done, and scan box online.
+            await repeatHalt.evaluate((el) => el.qrScanSequence.feed('SN-11', 'hardware'));
+            await expect(haltSerialsStep).toContainText('2 / 2');
+            await haltSerialsStep.getByRole('button', { name: 'Done', exact: true }).click();
+            await expect(haltSerialsStep.getByRole('button', { name: 'Done', exact: true })).toBeHidden();
+            await repeatHalt.evaluate((el) => el.qrScanSequence.feed('BOX-6', 'hardware'));
+
+            await expect(page.getByTestId('repeat-submissions')).toHaveText('1', { timeout: 15_000 });
+            await expect.poll(async () => JSON.parse(await page.getByTestId('repeat-receipt').textContent())).toEqual({
+                po: 'PO-6',
+                serials: ['SN-10', 'SN-11'],
+                box: 'BOX-6',
+            });
+        });
     });
 }

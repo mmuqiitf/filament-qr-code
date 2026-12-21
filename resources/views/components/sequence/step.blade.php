@@ -5,7 +5,7 @@
     class="fi-qr-sequence-step p-3 rounded-xl border transition cursor-pointer flex flex-col gap-2 text-sm"
     :class="haltedForStep(f.key)
         ? 'fi-qr-sequence-step-halted'
-        : (pendingForStep(f.key)
+        : (pendingForStep(f.key) && (!isRepeating(f.key) || !isStepCurrent(idx))
             ? 'fi-qr-sequence-step-pending'
             : (isStepCurrent(idx)
                 ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 text-primary-900 dark:text-primary-100 ring-1 ring-primary-500 dark:border-primary-400 dark:ring-primary-400'

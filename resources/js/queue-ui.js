@@ -178,6 +178,8 @@ export function offlineQueueUiMixin() {
                 source: entry.source,
                 attempts: entry.attempts ?? 0,
                 ...(entry.step ? { step: entry.step } : {}),
+                ...(entry.action ? { action: entry.action } : {}),
+                ...(entry.isFinish ? { isFinish: true } : {}),
                 ...(entry.status ? { status: entry.status } : {}),
                 ...(entry.failure ? { failure: entry.failure } : {}),
             }));

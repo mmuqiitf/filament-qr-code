@@ -271,7 +271,7 @@ it('describes sticky and repeat steps in the payload', function (): void {
     $sequence = QrScanSequence::make()->statePath('receipt')->steps([
         ScanStep::make('po')->sticky(),
         ScanStep::make('parts')->repeat(3),
-        ScanStep::make('extras')->repeat(),
+        ScanStep::make('extras')->repeat()->finishWith('DONE'),
         ScanStep::make('note')->optional(),
     ]);
     $sequence->container(Livewire::test(SequenceWedgeTestComponent::class)->instance()->form);
@@ -279,7 +279,7 @@ it('describes sticky and repeat steps in the payload', function (): void {
     expect($sequence->getComponentScanPayload()['steps'])->toBe([
         ['key' => 'po', 'optional' => false, 'sticky' => true, 'repeating' => false, 'repeat' => null, 'advance' => false, 'active' => true],
         ['key' => 'parts', 'optional' => false, 'sticky' => false, 'repeating' => true, 'repeat' => 3, 'advance' => true, 'active' => true],
-        ['key' => 'extras', 'optional' => false, 'sticky' => false, 'repeating' => true, 'repeat' => null, 'advance' => false, 'active' => true],
+        ['key' => 'extras', 'optional' => false, 'sticky' => false, 'repeating' => true, 'repeat' => null, 'advance' => false, 'active' => true, 'finishCode' => 'DONE'],
         ['key' => 'note', 'optional' => true, 'sticky' => false, 'repeating' => false, 'repeat' => null, 'advance' => false, 'active' => true],
     ]);
 });
