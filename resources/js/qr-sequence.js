@@ -123,6 +123,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         sendingScanId: null,
         pendingCompletion: null,
         deferredCompletionPending: false,
+        finishedRepeatSteps: {},
         options: { ...DEFAULT_OPTIONS, ...definedOnly(options) },
         pendingOptions: null,
         deferredFields: null,
@@ -139,6 +140,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             if (this.options.serverCheck && values !== undefined) {
                 this.results = normalizeValues(values);
                 this.confirmedResults = normalizeValues(values);
+                this.syncFinishedRepeatStepsFromSeeded();
                 this.currentFieldIndex = this.firstEmptyActiveIndex();
             }
 
@@ -255,7 +257,9 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             this.pendingCompletion = null;
             this.deferredCompletionPending = false;
             this.manualStepSelection = false;
+            this.finishedRepeatSteps = {};
             this.applyDeferredFields();
+            this.syncFinishedRepeatStepsFromSeeded();
             if (this.offlineQueue && this.queuedCount > 0) {
                 this.syncQueueCursor();
             } else {
@@ -280,6 +284,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 ...this.options,
                 steps: this.options.steps.map((step) => (step.key === key ? { ...step, repeat: count ?? null } : step)),
             };
+
+            if (this.offlineQueue) {
+                this.syncQueueCursor();
+            }
         },
 
         refreshOptions() {
@@ -423,8 +431,27 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return this.stepOptions(key)?.active !== false;
         },
 
+        isStepCompleteLocally(key) {
+            if (!this.isFilled(key)) return false;
+
+            const options = this.stepOptions(key);
+            if (!options?.repeating || options.advance) return true;
+
+            return Boolean(this.finishedRepeatSteps[key]);
+        },
+
+        syncFinishedRepeatStepsFromSeeded() {
+            const next = {};
+            this.fields.forEach(({ key }) => {
+                if (this.isRepeating(key) && this.isFilled(key)) {
+                    next[key] = true;
+                }
+            });
+            this.finishedRepeatSteps = next;
+        },
+
         firstEmptyActiveIndex() {
-            const index = this.fields.findIndex(({ key }) => this.isActive(key) && !this.isFilled(key));
+            const index = this.fields.findIndex(({ key }) => this.isActive(key) && !this.isStepCompleteLocally(key));
 
             return index >= 0 ? index : 0;
         },
@@ -1005,15 +1032,30 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             if (!options?.repeating) return null;
 
-            const count = Array.isArray(this.results[key]) ? this.results[key].length : 0;
+            const count = this.repeatLocalCount(key);
 
             return options.repeat ? `${count} / ${options.repeat}` : `${count}`;
+        },
+
+        repeatLocalCount(key) {
+            const confirmed = Array.isArray(this.results[key]) ? this.results[key].length : 0;
+            const queued = this.offlineQueue ? this.pendingItemScansForStep(key).length : 0;
+
+            return confirmed + queued;
         },
 
         async finishStep(key) {
             const field = this.fields[this.indexOfStep(key)];
 
             if (!field || !this.canReachServer()) return;
+
+            if (this.offlineQueue) {
+                if (this.haltedScan) return { passes: false, ignored: true };
+
+                if (this.isOnline === false || this.offlineQueue.size() > 0) {
+                    return this.queueFinishStep(field);
+                }
+            }
 
             return this.processServerScan(field, '', 'manual', { method: 'finishStep', args: { step: key } })
                 .finally(() => this.replayQueuedScan());
@@ -1058,14 +1100,14 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 return blocked;
             }
 
-            if (this.offlineQueue && method !== 'handleStepScan' && (this.isOnline === false || this.offlineQueue.size() > 0)) {
+            if (this.offlineQueue && method !== 'handleStepScan' && method !== 'finishStep' && (this.isOnline === false || this.offlineQueue.size() > 0)) {
                 this.rejectOffline(currentField, code, this.options.offlineBlockedMessage);
 
                 return { passes: false, code, source, message: this.options.offlineBlockedMessage, checked: false };
             }
 
             const { componentKey, scanFailedMessage } = this.options;
-            const useReplay = Boolean(this.offlineQueue && method === 'handleStepScan');
+            const useReplay = Boolean(this.offlineQueue && (method === 'handleStepScan' || method === 'finishStep'));
             const scanId = useReplay ? this.offlineQueue.newScanId() : null;
             const scannedAt = new Date().toISOString();
             this.isChecking = true;
@@ -1099,13 +1141,14 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                     scanId,
                     queuedAt: scannedAt,
                     failure: result.failure,
+                    action: method === 'finishStep' ? 'finish' : null,
                 });
             }
 
-            return this.settleServerResult(currentField, code, source, result, { keepStep, quiet });
+            return this.settleServerResult(currentField, code, source, result, { keepStep, quiet, method });
         },
 
-        settleServerResult(currentField, code, source, result, { keepStep = false, quiet = false, rejectedCodes = [], replayed = false } = {}) {
+        settleServerResult(currentField, code, source, result, { keepStep = false, quiet = false, rejectedCodes = [], replayed = false, method = 'handleStepScan' } = {}) {
             const { scanFailedMessage } = this.options;
 
             if (result === null || typeof result !== 'object' || typeof result.passes !== 'boolean') {
@@ -1147,6 +1190,20 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             this.results = normalizeValues(result.values);
             this.confirmedResults = normalizeValues(result.values);
+
+            if (result.passes) {
+                if (result.reset) {
+                    this.finishedRepeatSteps = {};
+                } else {
+                    const targetStep = result.step ?? currentField.key;
+
+                    if (method === 'removeStepCode' || method === 'clearStep') {
+                        delete this.finishedRepeatSteps[targetStep];
+                    } else if (result.finished || (this.isRepeating(targetStep) && result.next_step !== targetStep && this.isFilled(targetStep))) {
+                        this.finishedRepeatSteps[targetStep] = true;
+                    }
+                }
+            }
 
             if (result.completed || result.reset) {
                 this.applyDeferredFields();
@@ -1320,6 +1377,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             this.pendingCompletion = null;
             this.deferredCompletionPending = false;
             this.manualStepSelection = false;
+            this.finishedRepeatSteps = {};
             this.stepError = null;
             this.applyDeferredFields();
         },
@@ -1414,6 +1472,47 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return this.heldScans.find((scan) => scan.step === key && scan.status !== 'halted') ?? null;
         },
 
+        pendingItemScansForStep(key) {
+            return this.heldScans.filter((scan) => scan.step === key && scan.status !== 'halted' && scan.action !== 'finish' && !scan.isFinish);
+        },
+
+        pendingFinishForStep(key) {
+            return this.heldScans.find((scan) => scan.step === key && scan.status !== 'halted' && (scan.action === 'finish' || scan.isFinish)) ?? null;
+        },
+
+        removePendingScan(key, scanId) {
+            if (!this.offlineQueue || scanId === this.sendingScanId) return;
+
+            const entry = this.heldScans.find((scan) => scan.id === scanId && scan.step === key && scan.status !== 'halted');
+            if (!entry) return;
+
+            capturedInView.clear();
+            this.offlineQueue.queue.remove(scanId);
+
+            const field = this.queueFieldName();
+            window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                detail: { value: entry.code, field, source: entry.source, scanId: entry.id, reason: 'removed' },
+            }));
+
+            const options = this.stepOptions(key);
+            if (options?.repeating && !options.advance) {
+                this.refreshQueueView();
+                const limit = options.repeat ?? null;
+                const orphanFinish = limit !== null && this.repeatLocalCount(key) < limit ? this.pendingFinishForStep(key) : null;
+
+                if (orphanFinish && orphanFinish.id !== this.sendingScanId) {
+                    this.offlineQueue.queue.remove(orphanFinish.id);
+                    window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
+                        detail: { value: orphanFinish.code, field, source: orphanFinish.source, scanId: orphanFinish.id, reason: 'superseded' },
+                    }));
+                }
+            }
+
+            this.stepError = null;
+            this.refreshQueueView();
+            this.syncQueueCursor();
+        },
+
         haltedForStep(key) {
             return this.haltedScan && this.haltedScan.step === key ? this.haltedScan : null;
         },
@@ -1506,6 +1605,16 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         hasQueuedOrConfirmed(key) {
+            const options = this.stepOptions(key);
+
+            if (options?.repeating) {
+                const limit = options.repeat ?? 1;
+                if (this.repeatLocalCount(key) < limit) return false;
+                if (options.advance) return true;
+
+                return Boolean(this.pendingFinishForStep(key)) || Boolean(this.finishedRepeatSteps[key]);
+            }
+
             return this.isFilled(key) || this.heldScans.some((scan) => scan.step === key);
         },
 
@@ -1552,6 +1661,20 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             const pending = this.offlineQueue?.queue.pending() ?? [];
             const hasMorePending = pending.filter((candidate) => candidate.id !== entry.id).length > 0;
 
+            if (entry.action === 'finish') {
+                return requestSequenceCheck(this.$wire, {
+                    componentKey,
+                    method: 'finishStep',
+                    args: {
+                        step: entry.step,
+                        ...(hasMorePending ? { deferCompletion: true } : {}),
+                    },
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt ?? null,
+                    scanFailedMessage,
+                });
+            }
+
             return requestSequenceCheck(this.$wire, {
                 componentKey,
                 method: 'handleStepScan',
@@ -1567,7 +1690,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             });
         },
 
-        holdLiveFailure(currentField, code, source, { scanId, queuedAt, failure, codes = null }) {
+        holdLiveFailure(currentField, code, source, { scanId, queuedAt, failure, codes = null, action = null }) {
             this.results = { ...this.confirmedResults };
             const paused = failure === 'session_expired' || failure === 'unauthorized';
 
@@ -1578,6 +1701,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 scanId,
                 queuedAt,
                 codes,
+                action,
             });
 
             if (paused) {
@@ -1587,11 +1711,97 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return queued;
         },
 
-        queueStepScan(currentField, trimmed, source, { failed = false, kick = true, silent = false, scanId = null, queuedAt = null, codes = null } = {}) {
+        evaluateRepeatQueueInput(field, trimmed, { failed = false } = {}) {
+            if (failed || !this.isRepeating(field.key)) {
+                return { ok: true, isFinish: false };
+            }
+
+            const options = this.stepOptions(field.key);
+            const limit = options?.repeat ?? null;
+            const finishCode = options?.finishCode ?? null;
+            const count = this.repeatLocalCount(field.key);
+
+            if (finishCode && trimmed === finishCode) {
+                if (limit !== null && count < limit) {
+                    return {
+                        ok: false,
+                        message: formatMessage(this.options.repeatNeedsCodesMessage, { count: limit }),
+                    };
+                }
+
+                return { ok: true, isFinish: true };
+            }
+
+            if (limit !== null && count >= limit) {
+                return {
+                    ok: false,
+                    message: formatMessage(this.options.repeatFullMessage, { count: limit }),
+                };
+            }
+
+            return { ok: true, isFinish: false };
+        },
+
+        queueFinishStep(field) {
             return this.preserveStepFocus(() => {
                 this.results = { ...this.confirmedResults };
+                const options = this.stepOptions(field.key);
+                const limit = options?.repeat ?? null;
+                const count = this.repeatLocalCount(field.key);
 
-                if (!failed && this.manualStepSelection) {
+                if (limit !== null && count < limit) {
+                    const message = formatMessage(this.options.repeatNeedsCodesMessage, { count: limit });
+                    this.rejectOffline(field, '', message);
+
+                    return { passes: false, code: '', source: 'manual', step: field.key, message };
+                }
+
+                if (this.pendingFinishForStep(field.key)) {
+                    this.syncQueueCursor();
+
+                    return { passes: false, queued: true, code: '', source: 'manual' };
+                }
+
+                const held = this.holdForQueue({
+                    id: newScanId(),
+                    step: field.key,
+                    code: '',
+                    source: 'manual',
+                    action: 'finish',
+                }, { silent: true });
+
+                if (!held.ok) {
+                    this.rejectOffline(field, '', this.offlineQueue.fullMessage);
+
+                    return { passes: false, code: '', source: 'manual', step: field.key, message: this.offlineQueue.fullMessage };
+                }
+
+                this.queueHeldFeedback();
+                this.manualStepSelection = false;
+                this.stepError = null;
+                this.syncQueueCursor();
+
+                if (this.allStepsCovered() && this.isScanning) {
+                    this.stopScanner();
+                }
+
+                return { passes: false, queued: true, code: '', source: 'manual', scanId: held.entry.id };
+            });
+        },
+
+        queueStepScan(currentField, trimmed, source, { failed = false, kick = true, silent = false, scanId = null, queuedAt = null, codes = null, action = null } = {}) {
+            return this.preserveStepFocus(() => {
+                this.results = { ...this.confirmedResults };
+                const repeating = this.isRepeating(currentField.key);
+                const repeatDecision = this.evaluateRepeatQueueInput(currentField, trimmed, { failed });
+
+                if (!repeatDecision.ok) {
+                    this.rejectOffline(currentField, trimmed, repeatDecision.message);
+
+                    return { passes: false, code: trimmed, source, step: currentField.key, message: repeatDecision.message };
+                }
+
+                if (!failed && this.manualStepSelection && !repeating) {
                     const replaced = this.offlineQueue.queue.replacePendingStep(
                         currentField.key,
                         { id: scanId ?? newScanId(), code: trimmed, source, queuedAt },
@@ -1620,7 +1830,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                     }
                 }
 
-                if (!failed && !this.manualStepSelection && this.allStepsCovered()) {
+                if (!failed && (!this.manualStepSelection || repeating) && this.allStepsCovered()) {
                     return { passes: false, ignored: true };
                 }
 
@@ -1632,6 +1842,8 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                     source,
                     queuedAt,
                     ...(Array.isArray(codes) ? { codes } : {}),
+                    ...(action ? { action } : {}),
+                    ...(repeatDecision.isFinish ? { isFinish: true } : {}),
                 }, { failed, kick, silent });
 
                 if (!held.ok) {
@@ -1663,11 +1875,17 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                 if (index < 0) break;
 
                 const field = this.fields[index];
+                const repeatDecision = this.evaluateRepeatQueueInput(field, code);
+                if (!repeatDecision.ok) {
+                    continue;
+                }
+
                 const held = this.holdForQueue({
                     id: newScanId(),
                     step: field.key,
                     code,
                     source,
+                    ...(repeatDecision.isFinish ? { isFinish: true } : {}),
                 }, { kick: false, silent: true });
 
                 if (!held.ok) {
@@ -1708,12 +1926,15 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
                 const newId = newScanId();
                 const queuedAt = new Date().toISOString();
+                const finishCode = this.stepOptions(entry.step)?.finishCode ?? null;
                 const updated = this.offlineQueue.queue.resumeHalted(entry.id, {
                     id: newId,
                     code,
                     source,
                     queuedAt,
                     enqueuedAt: Date.now(),
+                    action: null,
+                    isFinish: Boolean(finishCode && code === finishCode),
                 });
 
                 if (!updated) return null;

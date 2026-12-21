@@ -133,7 +133,7 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
         size: () => entries().filter((entry) => !isFailed(entry)).length,
 
         /** Add a scan. A full queue rejects the new scan; `single` keeps only the newest. */
-        enqueue({ id, code, source = 'camera', queuedAt = null, step = null, codes = null }, { single = false } = {}) {
+        enqueue({ id, code, source = 'camera', queuedAt = null, step = null, codes = null, action = null, isFinish = false }, { single = false } = {}) {
             const current = entries();
             const superseded = single ? current.filter((entry) => !isFailed(entry)) : [];
             const kept = single ? current.filter(isFailed) : current;
@@ -151,6 +151,8 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
                 attempts: 0,
                 ...(step ? { step } : {}),
                 ...(Array.isArray(codes) ? { codes } : {}),
+                ...(action ? { action } : {}),
+                ...(isFinish ? { isFinish: true } : {}),
             };
 
             try {
@@ -191,13 +193,17 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
             const next = entries().map((entry) => {
                 if (entry.id !== id) return entry;
                 found = true;
-                const { status: _status, failure: _failure, codes: _codes, ...rest } = entry;
+                const { status: _status, failure: _failure, codes: _codes, action: _action, isFinish: _isFinish, ...rest } = entry;
+                const nextAction = patch.action !== undefined ? patch.action : (patch.code !== undefined ? null : _action);
+                const nextIsFinish = patch.isFinish !== undefined ? patch.isFinish : (patch.code !== undefined ? false : Boolean(_isFinish));
 
                 return {
                     ...rest,
                     ...(Array.isArray(patch.codes) ? { codes: patch.codes } : (patch.code === undefined && Array.isArray(_codes) ? { codes: _codes } : {})),
+                    ...(nextAction ? { action: nextAction } : {}),
+                    ...(nextIsFinish ? { isFinish: true } : {}),
                     attempts: 0,
-                    ...patch,
+                    ...Object.fromEntries(Object.entries(patch).filter(([patchKey, patchValue]) => !['action', 'isFinish'].includes(patchKey) && patchValue !== undefined)),
                 };
             });
 

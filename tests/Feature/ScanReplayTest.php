@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Event;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Contracts\ScanLedger;
+use Mmuqiitf\FilamentQrCode\Enums\RepeatComplete;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
@@ -809,4 +810,105 @@ it('dedupes collector handleCollectorScan calls in ScanLedger across ScanReplay:
     Event::assertDispatched(ScanReplayDeduplicated::class, fn (ScanReplayDeduplicated $event): bool => $event->scanId === $scanId
         && $event->field === 'collector-hook'
         && $event->outcome === ['passes' => true]);
+});
+
+class ScanReplayRepeatSequenceComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    /** @var array<string, mixed>|null */
+    public ?array $data = [];
+
+    public int $submissions = 0;
+
+    public function mount(): void
+    {
+        $this->form->fill();
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                QrScanSequence::make()
+                    ->statePath('receipt')
+                    ->steps([
+                        ScanStep::make('labels')
+                            ->repeat(2)
+                            ->onRepeatComplete(RepeatComplete::Wait)
+                            ->finishWith('DONE')
+                            ->gs1(fill: ['10' => 'batch'], require: ['10']),
+                    ])
+                    ->queueWhenOffline()
+                    ->autoSubmit(),
+                TextInput::make('batch'),
+            ])
+            ->statePath('data');
+    }
+
+    public function submit(): void
+    {
+        $this->submissions++;
+    }
+}
+
+it('dedupes finishStep and finishWith replays on a GS1 repeat step without parsing the finish code as GS1', function (): void {
+    Event::fake([ScanReplayDeduplicated::class, ScanSequenceCompleted::class]);
+
+    $test = Livewire::test(ScanReplayRepeatSequenceComponent::class);
+
+    foreach (['(10)LOT-1', '(10)LOT-2'] as $code) {
+        $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+            'step' => 'labels',
+            'code' => $code,
+            'source' => 'hardware',
+        ])->assertReturned(fn (array $res): bool => $res['passes'] === true && $res['completed'] === false);
+    }
+
+    $finishScanId = '88888888-8888-4888-8888-888888888888';
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'labels',
+        'code' => 'DONE',
+        'source' => 'hardware',
+        'scanId' => $finishScanId,
+    ])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => $res['passes'] === true && $res['finished'] === true && $res['completed'] === true);
+
+    // Duplicate replay of finishWith('DONE') restores values without failing GS1 parsing or double-submitting.
+    $test->set('data.receipt', []);
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'labels',
+        'code' => 'DONE',
+        'source' => 'hardware',
+        'scanId' => $finishScanId,
+    ])
+        ->assertSet('data.receipt', ['labels' => ['(10)LOT-1', '(10)LOT-2']])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => ($res['duplicate'] ?? false) === true && $res['finished'] === true);
+
+    // Direct finishStep also dedupes by scanId.
+    $buttonTest = Livewire::test(ScanReplayRepeatSequenceComponent::class);
+    foreach (['(10)LOT-3', '(10)LOT-4'] as $code) {
+        $buttonTest->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+            'step' => 'labels',
+            'code' => $code,
+            'source' => 'hardware',
+        ]);
+    }
+
+    $buttonScanId = '99999999-9999-4999-8999-999999999999';
+    $buttonTest->call('callSchemaComponentMethod', 'form.receipt', 'finishStep', [
+        'step' => 'labels',
+        'scanId' => $buttonScanId,
+    ])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => $res['passes'] === true && $res['finished'] === true && $res['completed'] === true);
+
+    $buttonTest->call('callSchemaComponentMethod', 'form.receipt', 'finishStep', [
+        'step' => 'labels',
+        'scanId' => $buttonScanId,
+    ])
+        ->assertSet('submissions', 1)
+        ->assertReturned(fn (array $res): bool => ($res['duplicate'] ?? false) === true && $res['finished'] === true);
 });

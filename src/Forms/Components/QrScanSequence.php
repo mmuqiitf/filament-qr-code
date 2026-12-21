@@ -441,11 +441,11 @@ class QrScanSequence extends Component implements HasValidationRules
         ];
     }
 
-    /** Statically linear server-checked sequences queue offline; non-linear ones block. */
+    /** Linear and bounded repeat(n) server-checked sequences queue offline; dynamic or optional ones block. */
     protected function supportsOfflineQueue(): bool
     {
         return $this->hasServerSequenceWork()
-            && $this->sequenceEngine()->isStaticallyLinear()
+            && $this->sequenceEngine()->supportsOfflineQueue()
             && filled($this->safeComponentKey());
     }
 
@@ -474,20 +474,25 @@ class QrScanSequence extends Component implements HasValidationRules
         }
     }
 
-    /** @return list<array{key: string, optional: bool, sticky: bool, repeating: bool, repeat: ?int, advance: bool, active: bool}> */
+    /** @return list<array{key: string, optional: bool, sticky: bool, repeating: bool, repeat: ?int, advance: bool, active: bool, finishCode?: string}> */
     public function getStepsPayload(): array
     {
         $values = $this->withoutInactiveSteps($this->getSequenceState());
 
-        return array_values(array_map(fn (ScanStep $step): array => [
-            'key' => $step->getKey(),
-            'optional' => $step->isOptional(),
-            'sticky' => $step->isSticky(),
-            'repeating' => $step->isRepeating(),
-            'repeat' => $step->isRepeating() ? $this->getRepeatLimit($step, $values) : null,
-            // A full counted step moves on by itself, so the browser finishes it when a live count drops to its codes.
-            'advance' => $step->isRepeating() && $step->getRepeatTimesUsing() !== null && $this->getRepeatComplete($step) === RepeatComplete::Advance,
-            'active' => $this->isStepActive($step, $values),
-        ], $this->getScanSteps()));
+        return array_values(array_map(function (ScanStep $step) use ($values): array {
+            $finishCode = $step->isRepeating() ? $this->getFinishCode($step) : null;
+
+            return [
+                'key' => $step->getKey(),
+                'optional' => $step->isOptional(),
+                'sticky' => $step->isSticky(),
+                'repeating' => $step->isRepeating(),
+                'repeat' => $step->isRepeating() ? $this->getRepeatLimit($step, $values) : null,
+                // A full counted step moves on by itself, so the browser finishes it when a live count drops to its codes.
+                'advance' => $step->isRepeating() && $step->getRepeatTimesUsing() !== null && $this->getRepeatComplete($step) === RepeatComplete::Advance,
+                'active' => $this->isStepActive($step, $values),
+                ...($finishCode !== null ? ['finishCode' => $finishCode] : []),
+            ];
+        }, $this->getScanSteps()));
     }
 }

@@ -8,5 +8,8 @@
     <output data-testid="receipt" x-data x-text="JSON.stringify($wire.data.linear)"></output>
     <output data-testid="completed" x-data x-text="JSON.stringify($wire.completed)"></output>
     <output data-testid="submissions" x-data x-text="$wire.submissions"></output>
+    <output data-testid="repeat-receipt" x-data x-text="JSON.stringify($wire.data.repeat)"></output>
+    <output data-testid="repeat-completed" x-data x-text="JSON.stringify($wire.repeatCompleted)"></output>
+    <output data-testid="repeat-submissions" x-data x-text="$wire.repeatSubmissions"></output>
     <output data-testid="saves" x-data x-text="$wire.saves"></output>
 </x-filament-panels::page>

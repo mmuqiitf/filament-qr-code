@@ -70,13 +70,15 @@ it('queues collector scans and linear server sequences, falls back to the banner
         ->and(QrCollector::make('codes')->blockWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
         ->and(QrScanSequence::make(['po'])->getOfflineMode())->toBe(OfflineMode::Banner)
         ->and(QrScanSequence::make(['po'])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Banner)
-        // Linear server-checked sequences queue offline; non-linear ones degrade to block.
+        // Linear and bounded repeat(n) server-checked sequences queue offline; dynamic or optional ones degrade to block.
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('sku')])->getOfflineMode())->toBe(OfflineMode::Queue)
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')])->autoSubmit()->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Queue)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('serials')->repeat(2)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Queue)
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('opt')->optional()])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('opt')->optional(fn (): bool => false)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('cond')->when(fn (): bool => true)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
-        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('serials')->repeat(2)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('serials')->repeat()])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
+        ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2']), ScanStep::make('serials')->repeat(fn (array $values): int => 2)])->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2'])])->continuous()->queueWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block)
         ->and(QrScanSequence::make()->steps([ScanStep::make('po')->validateUsing(['min:2'])])->queueWhenOffline()->blockWhenOffline()->getOfflineMode())->toBe(OfflineMode::Block);
 });

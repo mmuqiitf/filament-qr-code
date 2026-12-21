@@ -66,6 +66,8 @@ final class ScanMessages
         'queueSubmitWarnMessage' => 'filament-qr-code::ui.queue_submit_warn',
         'queueCloseBlockedMessage' => 'filament-qr-code::ui.queue_close_blocked',
         'queueCloseWarnMessage' => 'filament-qr-code::ui.queue_close_warn',
+        'repeatFullMessage' => 'filament-qr-code::ui.repeat_full',
+        'repeatNeedsCodesMessage' => 'filament-qr-code::ui.repeat_needs_codes',
     ];
 
     private const Collector = [

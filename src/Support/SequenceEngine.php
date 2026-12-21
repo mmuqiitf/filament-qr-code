@@ -78,6 +78,30 @@ final class SequenceEngine
     }
 
     /**
+     * Statically linear sequences and bounded repeat(n) sequences can queue
+     * offline; conditional, optional, continuous, open-ended, or closure-counted
+     * sequences degrade to OfflineMode::Block.
+     */
+    public function supportsOfflineQueue(): bool
+    {
+        if ($this->steps === [] || $this->isContinuous) {
+            return false;
+        }
+
+        foreach ($this->steps as $step) {
+            if ($step->getWhenUsing() !== null || $step->canBeOptional()) {
+                return false;
+            }
+
+            if ($step->isRepeating() && ! is_int($step->getRepeatTimesUsing())) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * @param  array<string, mixed>  $currentState
      */
     public function handleScan(string $step, string $code, string|ScanInput $source, array $currentState, bool $deferCompletion = false): SequenceScanResult
@@ -110,7 +134,7 @@ final class SequenceEngine
         $code = $this->evaluator->normalizeStepCode($this->steps[$index], $code, $values, $this->normalizeComponentCode);
 
         if ($this->steps[$index]->isRepeating()) {
-            return $this->handleRepeatScan($index, $code, $input, $values);
+            return $this->handleRepeatScan($index, $code, $input, $values, $deferCompletion);
         }
 
         $result = $this->evaluator->checkStep(
@@ -429,7 +453,7 @@ final class SequenceEngine
     /**
      * @param  array<string, mixed>  $currentState
      */
-    public function finishStep(string $step, array $currentState): SequenceScanResult
+    public function finishStep(string $step, array $currentState, bool $deferCompletion = false): SequenceScanResult
     {
         $values = $this->withoutInactiveSteps($currentState);
         $index = $this->findStepIndex($step);
@@ -443,7 +467,7 @@ final class SequenceEngine
             );
         }
 
-        return $this->finishRepeatStep($index, '', ScanInput::Manual, $values);
+        return $this->finishRepeatStep($index, '', ScanInput::Manual, $values, $deferCompletion);
     }
 
     /**
@@ -676,13 +700,13 @@ final class SequenceEngine
     }
 
     /** @param  array<string, mixed>  $values */
-    private function handleRepeatScan(int $index, string $code, ScanInput $input, array $values): SequenceScanResult
+    private function handleRepeatScan(int $index, string $code, ScanInput $input, array $values, bool $deferCompletion = false): SequenceScanResult
     {
         $step = $this->steps[$index];
         $key = $step->getKey();
 
         if ($code !== '' && $code === $this->evaluator->getFinishCode($step, $this->defaultFinishCode)) {
-            return $this->finishRepeatStep($index, $code, $input, $values);
+            return $this->finishRepeatStep($index, $code, $input, $values, $deferCompletion);
         }
 
         $result = $this->evaluator->checkRepeatScan(
@@ -701,14 +725,14 @@ final class SequenceEngine
             return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values);
         }
 
-        return $this->acceptRepeatScan($index, $result, $values);
+        return $this->acceptRepeatScan($index, $result, $values, deferCompletion: $deferCompletion);
     }
 
     /**
      * @param  array<string, mixed>  $values
      * @param  list<string>  $skipped
      */
-    private function acceptRepeatScan(int $index, ScanResult $result, array $values, array $skipped = []): SequenceScanResult
+    private function acceptRepeatScan(int $index, ScanResult $result, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
     {
         $step = $this->steps[$index];
         $key = $step->getKey();
@@ -725,11 +749,11 @@ final class SequenceEngine
             return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values, skipped: $skipped);
         }
 
-        return $this->advanceFrom($index, $result, $key, $values, $skipped);
+        return $this->advanceFrom($index, $result, $key, $values, $skipped, $deferCompletion);
     }
 
     /** @param  array<string, mixed>  $values */
-    private function finishRepeatStep(int $index, string $code, ScanInput $input, array $values): SequenceScanResult
+    private function finishRepeatStep(int $index, string $code, ScanInput $input, array $values, bool $deferCompletion = false): SequenceScanResult
     {
         $step = $this->steps[$index];
         $key = $step->getKey();
@@ -755,7 +779,7 @@ final class SequenceEngine
             return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values);
         }
 
-        $sequenceResult = $this->advanceFrom($index, ScanResult::accept($code, $input), $key, $values);
+        $sequenceResult = $this->advanceFrom($index, ScanResult::accept($code, $input), $key, $values, deferCompletion: $deferCompletion);
 
         return new SequenceScanResult(
             scan: $sequenceResult->scan,
@@ -768,6 +792,7 @@ final class SequenceEngine
             submitted: $sequenceResult->submitted,
             reset: $sequenceResult->reset,
             finished: true,
+            deferredCompletion: $sequenceResult->deferredCompletion,
         );
     }
 
@@ -775,12 +800,23 @@ final class SequenceEngine
      * @param  array<string, mixed>  $values
      * @param  list<string>  $skipped
      */
-    private function advanceFrom(int $index, ScanResult $result, string $key, array $values, array $skipped = []): SequenceScanResult
+    private function advanceFrom(int $index, ScanResult $result, string $key, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
     {
         $nextStep = $this->findNextStep($index, $values);
 
         if ($nextStep !== null) {
             return new SequenceScanResult(scan: $result, step: $key, nextStep: $nextStep, values: $values, skipped: $skipped);
+        }
+
+        if ($deferCompletion) {
+            return new SequenceScanResult(
+                scan: $result,
+                step: $key,
+                nextStep: null,
+                values: $values,
+                skipped: $skipped,
+                deferredCompletion: true,
+            );
         }
 
         return $this->completeSequence($result, $key, $values, $skipped);

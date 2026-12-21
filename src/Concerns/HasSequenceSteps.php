@@ -395,37 +395,15 @@ trait HasSequenceSteps
         $input = ScanInput::fromClient($source);
         $trimmed = trim($code);
 
-        return $this->runWithScanReplay(
+        return $this->runStepReplay(
             $scanId,
             $queuedAt,
             $step,
+            $trimmed,
+            $input,
             fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
                 ->handleScan($step, $code, $source, $this->getSequenceState(), $deferCompletion)
                 ->toClient(),
-            fn (array $previousState): array => (new SequenceScanResult(
-                scan: ScanResult::reject($trimmed, $input, (string) __('filament-qr-code::ui.scan_replay_expired')),
-                step: $step,
-                nextStep: $step,
-                values: $previousState,
-            ))->toClient(),
-            fn (array $previousState): array => [
-                ...(new SequenceScanResult(
-                    scan: new ScanResult(passes: false, code: $trimmed, source: $input),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'in_flight' => true,
-            ],
-            fn (array $previousState, string $message): array => [
-                ...(new SequenceScanResult(
-                    scan: ScanResult::reject($trimmed, $input, $message),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'ledger_unavailable' => true,
-            ],
         );
     }
 
@@ -449,41 +427,15 @@ trait HasSequenceSteps
         $input = ScanInput::fromClient($source);
         $first = isset($codes[0]) ? trim($codes[0]) : '';
 
-        return $this->runWithScanReplay(
+        return $this->runStepReplay(
             $scanId,
             $queuedAt,
             $step,
+            $first,
+            $input,
             fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
                 ->handleFrameScans($step, $codes, $source, $this->getSequenceState()),
-            fn (array $previousState): array => [
-                ...(new SequenceScanResult(
-                    scan: ScanResult::reject($first, $input, (string) __('filament-qr-code::ui.scan_replay_expired')),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'accepted_steps' => [],
-            ],
-            fn (array $previousState): array => [
-                ...(new SequenceScanResult(
-                    scan: new ScanResult(passes: false, code: $first, source: $input),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'accepted_steps' => [],
-                'in_flight' => true,
-            ],
-            fn (array $previousState, string $message): array => [
-                ...(new SequenceScanResult(
-                    scan: ScanResult::reject($first, $input, $message),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'accepted_steps' => [],
-                'ledger_unavailable' => true,
-            ],
+            ['accepted_steps' => []],
         );
     }
 
@@ -502,37 +454,15 @@ trait HasSequenceSteps
         $lastStep = $this->getLastStepKey();
         $step = $lastStep !== '' ? $lastStep : 'sequence';
 
-        return $this->runWithScanReplay(
+        return $this->runStepReplay(
             $scanId,
             $queuedAt,
             $step,
+            '',
+            ScanInput::Manual,
             fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
                 ->completeDeferred($this->getSequenceState())
                 ->toClient(),
-            fn (array $previousState): array => (new SequenceScanResult(
-                scan: ScanResult::reject('', ScanInput::Manual, (string) __('filament-qr-code::ui.scan_replay_expired')),
-                step: $step,
-                nextStep: $step,
-                values: $previousState,
-            ))->toClient(),
-            fn (array $previousState): array => [
-                ...(new SequenceScanResult(
-                    scan: new ScanResult(passes: false, code: '', source: ScanInput::Manual),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'in_flight' => true,
-            ],
-            fn (array $previousState, string $message): array => [
-                ...(new SequenceScanResult(
-                    scan: ScanResult::reject('', ScanInput::Manual, $message),
-                    step: $step,
-                    nextStep: $step,
-                    values: $previousState,
-                ))->toClient(),
-                'ledger_unavailable' => true,
-            ],
         );
     }
 
@@ -545,11 +475,73 @@ trait HasSequenceSteps
      * #[ExposedLivewireMethod]; not covered by semver.
      */
     #[ExposedLivewireMethod]
-    public function finishStep(string $step): array
-    {
-        return $this->sequenceEngine()
-            ->finishStep($step, $this->getSequenceState())
-            ->toClient();
+    public function finishStep(
+        string $step,
+        ?string $scanId = null,
+        ?string $queuedAt = null,
+        bool $deferCompletion = false,
+    ): array {
+        return $this->runStepReplay(
+            $scanId,
+            $queuedAt,
+            $step,
+            '',
+            ScanInput::Manual,
+            fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
+                ->finishStep($step, $this->getSequenceState(), $deferCompletion)
+                ->toClient(),
+        );
+    }
+
+    /**
+     * @param  Closure(?ScanReplayAttempt): array<string, mixed>  $run
+     * @param  array<string, mixed>  $extra
+     * @return array<string, mixed>
+     */
+    private function runStepReplay(
+        ?string $scanId,
+        ?string $queuedAt,
+        string $step,
+        string $code,
+        ScanInput $input,
+        Closure $run,
+        array $extra = [],
+    ): array {
+        return $this->runWithScanReplay(
+            $scanId,
+            $queuedAt,
+            $step,
+            $run,
+            fn (array $previousState): array => [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject($code, $input, (string) __('filament-qr-code::ui.scan_replay_expired')),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                ...$extra,
+            ],
+            fn (array $previousState): array => [
+                ...(new SequenceScanResult(
+                    scan: new ScanResult(passes: false, code: $code, source: $input),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                ...$extra,
+                'in_flight' => true,
+            ],
+            fn (array $previousState, string $message): array => [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject($code, $input, $message),
+                    step: $step,
+                    nextStep: $step,
+                    values: $previousState,
+                ))->toClient(),
+                ...$extra,
+                'ledger_unavailable' => true,
+            ],
+        );
     }
 
     /**
@@ -1044,7 +1036,9 @@ trait HasSequenceSteps
 
         $accepted = is_array($outcome['accepted_steps'] ?? null)
             ? $outcome['accepted_steps']
-            : (is_string($outcome['step'] ?? null) && is_string($outcome['code'] ?? null)
+            : (is_string($outcome['step'] ?? null)
+                && is_string($outcome['code'] ?? null)
+                && ($outcome['finished'] ?? false) !== true
                 ? [['step' => $outcome['step'], 'code' => $outcome['code']]]
                 : []);
 
