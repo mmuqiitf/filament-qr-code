@@ -38,7 +38,7 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | --- | --- | --- |
 | Per-element API | `el.qrScanner` on a `[data-qr-scanner]` root, `el.qrScanSequence` on a `[data-qr-sequence]` root: `feed()`, `pause()`, `resume()`, `setOptions()`, `getState()`, … | [scanning.md](scanning.md#per-element-api) |
 | Window events | `qr-scanner-*`, `qr-sequence-*` control events; every `qr-*` event the package fires | [events.md](events.md) |
-| Camera decoder | `FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => module)`, `setDecoder(null)` | [scanning.md](scanning.md#camera-decoder-torch-and-zoom), [recipes/zxing-decoder.md](recipes/zxing-decoder.md) |
+| Camera decoder | `FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => module)`, `setDecoder(null)` | [scanning.md](scanning.md#camera-decoder-torch-and-zoom), [recipes/zxing-decoder.md](recipes/zxing-decoder.md), [recipes/zxing-wasm-decoder.md](recipes/zxing-wasm-decoder.md) |
 | Wedge router | `FilamentQrCode.router.register({ id, element, kind, scope, detection, accept, deliver, hold, ownsFocus })` returns `unregister()` | [scanning.md](scanning.md#your-own-inputs-in-the-hardware-router), [recipes/custom-input.md](recipes/custom-input.md) |
 | Burst detection | `FilamentQrCode.createHardwareScannerHandler({ burstThresholdMs, minFastKeys, terminators, ... })`, `sanitizeScannedValue()` | [reference.md](reference.md#hardware_scanner) |
 | Feedback | `FilamentQrCode.qrFeedback` (beep, vibrate, flash) | [scanning.md](scanning.md#feedback) |

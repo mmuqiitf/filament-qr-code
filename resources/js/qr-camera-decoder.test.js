@@ -289,3 +289,188 @@ describe('refreshCameraControls', () => {
         expect(component.cameraCaps.torch).toBe(true);
     });
 });
+
+describe('zxing-wasm decoder adapter contract', () => {
+    it('maps PHP BarcodeFormat names, configures self-hosted wasmUrl once, and preserves Plain textMode for GS1', async () => {
+        const { createZxingWasmDecoderModule, ZXING_WASM_FORMATS } = await import('./zxing-wasm-decoder.js');
+        const prepareZXingModule = vi.fn(async () => undefined);
+        const readBarcodes = vi.fn(async () => [
+            {
+                isValid: true,
+                format: 'DataMatrix',
+                text: '010950110153000310LOT1\x1d21SER9',
+                position: {
+                    topLeft: { x: 10, y: 10 },
+                    topRight: { x: 90, y: 10 },
+                    bottomRight: { x: 90, y: 90 },
+                    bottomLeft: { x: 10, y: 90 },
+                },
+            },
+        ]);
+
+        const mod = createZxingWasmDecoderModule({
+            readBarcodes,
+            prepareZXingModule,
+            wasmUrl: '/assets/zxing_reader.wasm',
+        });
+
+        setDecoder(() => mod);
+        const resolved = await resolveDecoderModule(['DATA_MATRIX']);
+        expect(resolved.zxingWasm).toBe(true);
+        expect(resolved.Html5QrcodeSupportedFormats).toEqual(ZXING_WASM_FORMATS);
+
+        const scanner = new resolved.Html5Qrcode('reader', {
+            formatsToSupport: [resolved.Html5QrcodeSupportedFormats.DATA_MATRIX],
+        });
+
+        expect(await scanner.scanFile(new Blob(['img']))).toBe('010950110153000310LOT1\x1d21SER9');
+        expect(prepareZXingModule).toHaveBeenCalledTimes(1);
+        const locate = prepareZXingModule.mock.calls[0][0].overrides.locateFile;
+        expect(locate('zxing_reader.wasm', 'https://cdn.jsdelivr.net/')).toBe('/assets/zxing_reader.wasm');
+        expect(locate('other.js', '/base/')).toBe('/base/other.js');
+        expect(readBarcodes).toHaveBeenCalledWith(
+            expect.any(Blob),
+            expect.objectContaining({
+                formats: ['DataMatrix'],
+                textMode: 'Plain',
+                tryHarder: true,
+                tryRotate: true,
+            }),
+        );
+    });
+
+    it('normalizes 13-digit leading-zero UPCA or UPC_A-only EAN13 results back to 12-digit UPC-A', async () => {
+        const { createZxingWasmDecoderModule } = await import('./zxing-wasm-decoder.js');
+        const readBarcodes = vi.fn(async () => [
+            { isValid: true, format: 'EAN13', text: '0012345678905' },
+        ]);
+
+        const modUpcOnly = createZxingWasmDecoderModule({ readBarcodes });
+        const upcScanner = new modUpcOnly.Html5Qrcode('reader', {
+            formatsToSupport: [modUpcOnly.Html5QrcodeSupportedFormats.UPC_A],
+        });
+        expect(await upcScanner.scanFile(new Blob(['upc']))).toBe('012345678905');
+
+        const bothScanner = new modUpcOnly.Html5Qrcode('reader', {
+            formatsToSupport: [
+                modUpcOnly.Html5QrcodeSupportedFormats.UPC_A,
+                modUpcOnly.Html5QrcodeSupportedFormats.EAN_13,
+            ],
+        });
+        expect(await bothScanner.scanFile(new Blob(['ean']))).toBe('0012345678905');
+
+        readBarcodes.mockResolvedValueOnce([{ isValid: true, format: 'UPCA', text: '0012345678905' }]);
+        expect(await bothScanner.scanFile(new Blob(['upca-explicit']))).toBe('012345678905');
+    });
+
+    it('crops video frames to qrbox, emits sorted unique multiCode hits via onResults, and supports torch/zoom', async () => {
+        const { createZxingWasmDecoderModule } = await import('./zxing-wasm-decoder.js');
+        const hits = [
+            {
+                isValid: true,
+                format: 'QRCode',
+                text: 'BOTTOM',
+                position: { topLeft: { x: 20, y: 200 }, topRight: { x: 60, y: 200 }, bottomRight: { x: 60, y: 240 }, bottomLeft: { x: 20, y: 240 } },
+            },
+            {
+                isValid: true,
+                format: 'DataMatrix',
+                text: 'TOP-RIGHT',
+                position: { topLeft: { x: 180, y: 20 }, topRight: { x: 260, y: 20 }, bottomRight: { x: 260, y: 100 }, bottomLeft: { x: 180, y: 100 } },
+            },
+            {
+                isValid: true,
+                format: 'Code128',
+                text: 'TOP-LEFT',
+                position: { topLeft: { x: 15, y: 18 }, topRight: { x: 55, y: 18 }, bottomRight: { x: 55, y: 48 }, bottomLeft: { x: 15, y: 48 } },
+            },
+            {
+                isValid: true,
+                format: 'Code128',
+                text: 'TOP-LEFT',
+                position: { topLeft: { x: 16, y: 19 }, topRight: { x: 56, y: 19 }, bottomRight: { x: 56, y: 49 }, bottomLeft: { x: 16, y: 49 } },
+            },
+            { isValid: false, format: 'QRCode', text: 'INVALID' },
+        ];
+        const readBarcodes = vi.fn(async () => hits);
+        const mod = createZxingWasmDecoderModule({ readBarcodes });
+
+        const drawImage = vi.fn();
+        const getImageData = vi.fn((_x, _y, width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }));
+        const stopTrack = vi.fn();
+        const applyConstraints = vi.fn(async () => undefined);
+
+        vi.stubGlobal('document', {
+            getElementById: () => ({ appendChild: vi.fn() }),
+            createElement: (tag) => {
+                if (tag === 'canvas') {
+                    return {
+                        width: 0,
+                        height: 0,
+                        getContext: () => ({ drawImage, getImageData }),
+                    };
+                }
+
+                return {
+                    setAttribute: vi.fn(),
+                    style: {},
+                    play: vi.fn(async () => {}),
+                    remove: vi.fn(),
+                    readyState: 4,
+                    videoWidth: 640,
+                    videoHeight: 480,
+                    clientWidth: 320,
+                    clientHeight: 240,
+                };
+            },
+        });
+        vi.stubGlobal('navigator', {
+            mediaDevices: {
+                getUserMedia: vi.fn(async () => {
+                    const track = {
+                        stop: stopTrack,
+                        getCapabilities: () => ({ torch: true, zoom: { min: 1, max: 4, step: 0.5 } }),
+                        applyConstraints,
+                    };
+
+                    return {
+                        getTracks: () => [track],
+                        getVideoTracks: () => [track],
+                    };
+                }),
+            },
+        });
+        let rafCallback = null;
+        vi.stubGlobal('requestAnimationFrame', (fn) => {
+            rafCallback = fn;
+            return 1;
+        });
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        // Multi-code mode crops qrbox (160x120 -> 320x240 intrinsic centered at 160,120) and sorts hits.
+        const onResults = vi.fn();
+        const scanner = new mod.Html5Qrcode('reader', {});
+        await scanner.start('cam-1', { fps: 10, qrbox: { width: 160, height: 120 }, multiCode: true, onResults }, vi.fn(), vi.fn());
+        expect(cameraCapabilitiesFor(scanner)).toEqual({ torch: true, zoom: { min: 1, max: 4, step: 0.5 } });
+        expect(await applyTorch(scanner, true)).toBe(true);
+        expect(applyConstraints).toHaveBeenCalledWith({ advanced: [{ torch: true }] });
+
+        await rafCallback(100);
+        expect(drawImage).toHaveBeenCalledWith(expect.anything(), 160, 120, 320, 240, 0, 0, 320, 240);
+        expect(onResults).toHaveBeenCalledTimes(1);
+        expect(onResults.mock.calls[0][0].map((item) => item.decodedText)).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
+
+        // Single-code mode picks largest polygon hit (TOP-RIGHT) and scanFileAll returns sorted unique list.
+        const singleScanner = new mod.Html5Qrcode('reader', {});
+        const onSuccess = vi.fn();
+        await singleScanner.start('cam-1', { fps: 10 }, onSuccess, vi.fn());
+        await rafCallback(250);
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+        expect(onSuccess.mock.calls[0][0]).toBe('TOP-RIGHT');
+        expect(await singleScanner.scanFileAll(new Blob(['img']))).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
+
+        await scanner.stop();
+        await singleScanner.stop();
+        expect(stopTrack).toHaveBeenCalledTimes(2);
+    });
+});

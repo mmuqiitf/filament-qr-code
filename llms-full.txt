@@ -893,7 +893,7 @@ The camera picks its decoder on first use: the browser's native `BarcodeDetector
 window.FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => myDecoderModule);
 ```
 
-The loader returns an html5-qrcode-shaped module; see the [ZXing recipe](recipes/zxing-decoder.md) for a complete adapter. `setDecoder(null)` restores the default.
+The loader returns an html5-qrcode-shaped module; see the [ZXing recipe](recipes/zxing-decoder.md) or the [ZXing-WASM recipe](recipes/zxing-wasm-decoder.md) for complete adapters. `setDecoder(null)` restores the default.
 
 Torch and zoom controls appear in the viewfinder when the running camera reports `torch` or `zoom` (typically Chrome on Android). Hide them with `->cameraControls(false)` or `qr-code.camera.controls`. iOS Safari reports neither, so the controls stay hidden there.
 
@@ -2151,7 +2151,7 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | --- | --- | --- |
 | Per-element API | `el.qrScanner` on a `[data-qr-scanner]` root, `el.qrScanSequence` on a `[data-qr-sequence]` root: `feed()`, `pause()`, `resume()`, `setOptions()`, `getState()`, … | [scanning.md](scanning.md#per-element-api) |
 | Window events | `qr-scanner-*`, `qr-sequence-*` control events; every `qr-*` event the package fires | [events.md](events.md) |
-| Camera decoder | `FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => module)`, `setDecoder(null)` | [scanning.md](scanning.md#camera-decoder-torch-and-zoom), [recipes/zxing-decoder.md](recipes/zxing-decoder.md) |
+| Camera decoder | `FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => module)`, `setDecoder(null)` | [scanning.md](scanning.md#camera-decoder-torch-and-zoom), [recipes/zxing-decoder.md](recipes/zxing-decoder.md), [recipes/zxing-wasm-decoder.md](recipes/zxing-wasm-decoder.md) |
 | Wedge router | `FilamentQrCode.router.register({ id, element, kind, scope, detection, accept, deliver, hold, ownsFocus })` returns `unregister()` | [scanning.md](scanning.md#your-own-inputs-in-the-hardware-router), [recipes/custom-input.md](recipes/custom-input.md) |
 | Burst detection | `FilamentQrCode.createHardwareScannerHandler({ burstThresholdMs, minFastKeys, terminators, ... })`, `sanitizeScannedValue()` | [reference.md](reference.md#hardware_scanner) |
 | Feedback | `FilamentQrCode.qrFeedback` (beep, vibrate, flash) | [scanning.md](scanning.md#feedback) |
@@ -3748,6 +3748,123 @@ qrCameraCore.setDecoder(async ({ formats }) =>
 ```
 
 Call `setDecoder(null)` to go back to the default.
+
+
+---
+
+<!-- file: docs/recipes/zxing-wasm-decoder.md -->
+
+# Recipe: use `zxing-wasm` as an opt-in camera decoder
+
+By default, the package uses the browser's native `BarcodeDetector` when it covers every format a field requests, and falls back to the bundled `html5-qrcode` module (`resources/dist/filament-qr-code-decoder.js`, `495.3 KiB` raw / `115.5 KiB` gzip).
+
+If you want faster Data Matrix, PDF417, 1D barcode, or multi-code-per-frame decoding on browsers without `BarcodeDetector` (especially **iOS Safari**, Firefox, and Linux Chromium), you can plug [`zxing-wasm`](https://github.com/Sec-ant/zxing-wasm) behind `FilamentQrCode.qrCameraCore.setDecoder()` using the package's zero-dependency [`zxing-wasm-decoder.js`](../../resources/js/zxing-wasm-decoder.js) adapter. `zxing-wasm` is not bundled by default.
+
+## Install and self-host the `.wasm` binary
+
+```bash
+npm install zxing-wasm
+```
+
+By default, `zxing-wasm` fetches `zxing_reader.wasm` from `cdn.jsdelivr.net`. In Laravel + Vite apps, import the `.wasm` URL with Vite's `?url` suffix so Vite copies it into your app's `public/build/assets/` with no CDN dependency and full offline support:
+
+```js
+import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
+import wasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
+import { createZxingWasmDecoderModule } from '../../vendor/mmuqiitf/filament-qr-code/resources/js/zxing-wasm-decoder.js';
+
+window.FilamentQrCode.qrCameraCore.setDecoder(() =>
+    createZxingWasmDecoderModule({
+        readBarcodes,
+        prepareZXingModule,
+        wasmUrl,
+    }),
+);
+```
+
+### Opt in only when native `BarcodeDetector` is missing
+
+On Android Chrome and macOS, native `BarcodeDetector` adds zero extra download weight and is hardware/OS-accelerated. You can keep the native fast path and load `zxing-wasm` only as the fallback (for iOS Safari, Firefox, or `multiCode` frames):
+
+```js
+const { qrCameraCore } = window.FilamentQrCode;
+
+qrCameraCore.setDecoder(async ({ formats }) => {
+    const loader = await qrCameraCore.defaultDecoderLoader({ formats });
+    if (loader.native) {
+        return loader;
+    }
+
+    const [{ prepareZXingModule, readBarcodes }, { default: wasmUrl }, { createZxingWasmDecoderModule }] = await Promise.all([
+        import('zxing-wasm/reader'),
+        import('zxing-wasm/reader/zxing_reader.wasm?url'),
+        import('../../vendor/mmuqiitf/filament-qr-code/resources/js/zxing-wasm-decoder.js'),
+    ]);
+
+    return createZxingWasmDecoderModule({ readBarcodes, prepareZXingModule, wasmUrl });
+});
+```
+
+Call `setDecoder(null)` to restore the package default.
+
+## What the adapter handles for you
+
+- **GS1 group separators (`textMode: 'Plain'`):** `zxing-wasm` defaults to `textMode: 'HRI'`, which turns FNC1 into literal `"<GS>"`. The adapter forces `textMode: 'Plain'` so ASCII `\x1D` survives for `Gs1::parse()` on GS1 DataMatrix and GS1-128 labels.
+- **UPC-A normalization:** ZXing-C++ reports 12-digit UPC-A codes as 13-digit values with a leading `0` (for example `0012345678905`). When `UPC_A` is selected without `EAN_13` (or the hit reports format `UPCA`), the adapter strips the leading `0` back to 12 digits so `lookup()` matches stored UPC-A columns.
+- **`qrbox` cropping & `multiCode`:** Crops frames from `<video>` to the active reticle box, emits sorted unique hits via `config.onResults` (including `[]` on empty frames), and supports `scanFile()`, `scanFileAll()`, torch, and zoom.
+
+## Asset publishing & Content Security Policy (CSP)
+
+- **`php artisan filament:assets` limitation:** Filament's `AssetsCommand` publishes `Js`, `Css`, `AlpineComponent`, `Font`, and `Theme` assets, and `Filament\Support\Assets\Js` hardcodes a `.js` public extension. Because Filament cannot publish a `.wasm` file directly through `Js::make()`, self-hosting via Vite (`?url`) or a dedicated `public/vendor/` publish tag is required whenever `wasmUrl` is not loaded from a CDN.
+- **CSP requirement (`'wasm-unsafe-eval'`):** Verified in Chromium: a strict policy like `default-src 'self'; script-src 'self'` rejects `WebAssembly.instantiate()` with a `CompileError`. Apps using `zxing-wasm` must allow `'wasm-unsafe-eval'` in `script-src`:
+
+```http
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
+```
+
+(`connect-src 'self'` works when self-hosting `zxing_reader.wasm` via Vite; using the default jsDelivr fallback would additionally require `https://cdn.jsdelivr.net` in `connect-src`.)
+
+## Benchmark & evaluation (v1.5 spike)
+
+Measured with `zxing-wasm@3.1.9` vs bundled `html5-qrcode@2.3.9` in headless Chromium (`640×480` frames generated by `QrCodeService` and `BarcodeService`):
+
+### Asset weight
+
+| Artifact | Raw | Gzip |
+| --- | --- | --- |
+| Bundled `filament-qr-code-decoder.js` (`html5-qrcode`) | `495.3 KiB` (`507,173 B`) | `115.5 KiB` |
+| `zxing-wasm/reader` JS (`index.js` + `share.js`) | `61.8 KiB` (`63,282 B`) | `17.2 KiB` |
+| `zxing_reader.wasm` | `936.3 KiB` (`958,792 B`) | `403.1 KiB` |
+| **`zxing-wasm` total (`JS + .wasm`)** | **`998.1 KiB`** | **`420.3 KiB`** |
+
+- WASM initialization on localhost: `~12.3 ms`.
+
+### Decode latency & accuracy (`640×480` canvas fixtures)
+
+| Symbology | `zxing-wasm` median | `html5-qrcode` median | Notes |
+| --- | --- | --- | --- |
+| `QR_CODE` | `2.3 ms` | `9.6 ms` | Both pass clean & `12°` / `0.65` low-contrast frames |
+| `DATA_MATRIX` | `2.2 ms` | `9.0 ms` | Both pass clean & `12°` / `0.65` contrast; `zxing-wasm` preserves `]d1` GS1 `\x1D` via `textMode: 'Plain'` |
+| `PDF_417` | `3.4 ms` | `10.3 ms` | Both pass clean & Compact PDF417; both miss severely rotated/low-contrast `12°` / `0.65` PDF417 |
+| `CODE_128` | `3.2 ms` | `6.8 ms` | Both pass clean & `12°` / `0.65` contrast; GS1-128 preserved |
+| `CODE_39` | `3.1 ms` | `6.3 ms` | Both pass |
+| `EAN_13` | `3.2 ms` | `6.6 ms` | Both pass |
+| `UPC_A` | `3.3 ms` | `6.6 ms` | `zxing-wasm` emits 13-digit `0` + UPC-A unless normalized (handled by adapter) |
+| `ITF` (ITF-14) | `3.6 ms` | `7.0 ms` | Both pass cleanly (`barWidth: 2` fits inside `640×480` with quiet zone) |
+| **Multi-code** (`QR` + `DataMatrix` + `Code128` in one frame) | **`6.5 ms` (all 3 decoded)** | Not supported (1 hit/frame) | `BarcodeDetector` is `[]` on Linux Chromium & absent on iOS Safari |
+
+### Mobile notes (iOS Safari vs Android Chrome)
+
+- **Android Chrome:** Native `BarcodeDetector` handles QR, Data Matrix, Aztec, PDF417, and 1D barcodes with zero JS/WASM bundle download. Keeping `defaultDecoderLoader()` for Android Chrome remains ideal.
+- **iOS Safari:** `BarcodeDetector` is unavailable, so cameras fall back to JS decoding. On iOS Safari, `html5-qrcode` is single-symbol per frame and ~2–4× slower per frame on Data Matrix, PDF417, and 1D symbologies. The opt-in `zxing-wasm` adapter unlocks true `multiCode` frames and faster `ZXing-C++` decoding on iOS Safari (check iOS Safari `<video>` + `getUserMedia` on HTTPS and allow `'wasm-unsafe-eval'` if your app sends a CSP). Note: iOS Safari still does not expose `torch` or `zoom` track capabilities regardless of decoder.
+
+## 2.0 Go / No-Go recommendation
+
+- **1.x decision:** **Stay opt-in (do not replace the default `html5-qrcode` fallback in 1.x).** Shipping `zxing_reader.wasm` as the default fallback would triple the gzipped decoder payload (`420 KiB` vs `115.5 KiB`), require `'wasm-unsafe-eval'` CSP changes on existing apps, and run into `php artisan filament:assets` having no `.wasm` asset publisher.
+- **2.0 recommendation:** **Conditional Go as the non-native fallback (replacing `html5-qrcode`)**, keeping native `BarcodeDetector` as the primary zero-payload path and adopting `zxing-wasm` when:
+  1. The package ships a documented `.wasm` publish path (`vendor:publish` tag or inline/lazy asset helper) alongside `filament:assets`,
+  2. `2.0` release/upgrade notes explicitly document `script-src 'wasm-unsafe-eval'`, and
+  3. `zxing-wasm-decoder.js` (including `textMode: 'Plain'` and `UPC_A` normalization) serves as the built-in adapter.
 
 
 ---
