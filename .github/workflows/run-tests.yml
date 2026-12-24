@@ -38,6 +38,7 @@ jobs:
         run: |
           # composer.json pins platform php 8.2 for local installs; CI resolves for the real PHP.
           composer config --unset platform.php
+          bash .github/scripts/ci-ignore-advisory.sh
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
           # 8.5/8.6 may not yet appear in every dependency's platform constraint.
           if [ "${{ matrix.php }}" = "8.5" ] || [ "${{ matrix.php }}" = "8.6" ]; then
@@ -88,6 +89,7 @@ jobs:
       - name: Install dependencies
         run: |
           composer config --unset platform.php
+          bash .github/scripts/ci-ignore-advisory.sh
           composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-interaction --no-update
           composer update --prefer-stable --prefer-dist --no-interaction
 
@@ -120,6 +122,7 @@ jobs:
       - name: Install dependencies
         run: |
           composer config --unset platform.php
+          bash .github/scripts/ci-ignore-advisory.sh
           composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-interaction --no-update
           composer update --prefer-stable --prefer-dist --no-interaction
 
