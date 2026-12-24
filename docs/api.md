@@ -92,6 +92,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `autoFocusNext(Closure\|bool $condition = true): static` | Focus the next registered field after each routed scan. |
 | `beepDuration(Closure\|int $milliseconds): static` | Beep length in milliseconds (config `feedback.beep_duration_ms`). |
 | `beepFrequency(Closure\|int $hertz): static` | Beep pitch in hertz (config `feedback.beep_frequency`). |
+| `fallbackExcludeSearchAndPassword(Closure\|bool $condition = true): static` | Exclude `search` and `password` inputs from fallbackToAnyInput() matching (config `hardware_scanner.fallback_exclude_search_and_password`). |
 | `fallbackToAnyInput(Closure\|bool $condition = true): static` | Fill the first empty input in this listener's form when no registered field is free; false dispatches `qr-scan-unrouted` (config `hardware_scanner.fallback_to_any_input`). |
 | `fields(Closure\|array $fields): static` | Field names (dot paths allowed) the listener routes scans into. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
@@ -106,7 +107,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `vibrate(Closure\|bool $condition = true, ?array $success = null, ?array $error = null): static` | Vibrate on a successful scan; success / error patterns apply to server-checked fields. |
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getComponentScanPayload()`, `getFeedbackScanPayload()`, `getFields()`, `getGs1StorePath()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getScanPayload()`, `getScanTimeoutMs()`, `getTerminators()`, `getVibrateDurationMs()`, `hasSound()`, `hasVibration()`, `isAutoFocusNext()`, `isGs1()`, `isHardwareScannerEnabled()`, `shouldFallbackToAnyInput()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldQueueWhenOffline()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getComponentScanPayload()`, `getFeedbackScanPayload()`, `getFields()`, `getGs1StorePath()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getScanPayload()`, `getScanTimeoutMs()`, `getTerminators()`, `getVibrateDurationMs()`, `hasSound()`, `hasVibration()`, `isAutoFocusNext()`, `isGs1()`, `isHardwareScannerEnabled()`, `shouldFallbackExcludeSearchAndPassword()`, `shouldFallbackToAnyInput()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldQueueWhenOffline()`
 
 ### `QrScanSequence`
 
@@ -869,6 +870,7 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `hardware_scanner.min_barcode_length` | `2` |
 | `hardware_scanner.min_fast_keys` | `3` |
 | `hardware_scanner.fallback_to_any_input` | `true` |
+| `hardware_scanner.fallback_exclude_search_and_password` | `false` |
 | `hardware_scanner.scan_timeout_ms` | `150` |
 | `hardware_scanner.prevent_form_submit` | `true` |
 | `hardware_scanner.default_terminators` | `['Enter', 'Tab']` |
