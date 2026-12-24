@@ -149,13 +149,14 @@ export function createInputRouter({ win = window, doc = document } = {}) {
 
         const chosen = element ?? target.element;
         const burstId = burstCount + 1;
+        const delivered = target.deliver(code, { burstId, reason, element: chosen, origin: burstOrigin });
 
-        if (target.deliver(code, { burstId, reason, element: chosen }) === false) {
+        if (delivered === false) {
             return false;
         }
 
         burstCount = burstId;
-        restoreOrigin(target, chosen);
+        restoreOrigin(target, delivered instanceof Element ? delivered : chosen);
         win.dispatchEvent(new CustomEvent('qr-scan-routed', {
             detail: { value: code, target: target.name ?? null, kind: target.kind ?? 'field', reason, burstId },
         }));
