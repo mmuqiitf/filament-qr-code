@@ -487,7 +487,7 @@ The camera picks its decoder on first use: the browser's native `BarcodeDetector
 window.FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => myDecoderModule);
 ```
 
-The loader returns an html5-qrcode-shaped module; see the [ZXing recipe](recipes/zxing-decoder.md) for a complete adapter. `setDecoder(null)` restores the default.
+The loader returns an html5-qrcode-shaped module; see the [ZXing recipe](recipes/zxing-decoder.md) or the [ZXing-WASM recipe](recipes/zxing-wasm-decoder.md) for complete adapters. `setDecoder(null)` restores the default.
 
 Torch and zoom controls appear in the viewfinder when the running camera reports `torch` or `zoom` (typically Chrome on Android). Hide them with `->cameraControls(false)` or `qr-code.camera.controls`. iOS Safari reports neither, so the controls stay hidden there.
 
