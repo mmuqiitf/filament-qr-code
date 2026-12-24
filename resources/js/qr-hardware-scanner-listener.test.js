@@ -90,6 +90,92 @@ describe('qrHardwareScannerListener routing (P0.3)', () => {
 
         expect(unrouted).toEqual([{ value: 'PRD-1001' }]);
     });
+
+    it('skips data-qr-ignore inputs and containers during fallbackToAnyInput', () => {
+        document.body.innerHTML = `
+            <form id="station">
+                <input type="text" name="ignored" data-qr-ignore>
+                <div data-qr-ignore><input type="text" name="wrapped"></div>
+                <input type="text" name="note">
+            </form>`;
+        const listener = mountListener({ fields: ['sku'] }, document.getElementById('station'));
+
+        listener.handleGlobalScan('PRD-1001');
+
+        expect(document.querySelector('[name="ignored"]').value).toBe('');
+        expect(document.querySelector('[name="wrapped"]').value).toBe('');
+        expect(document.querySelector('[name="note"]').value).toBe('PRD-1001');
+    });
+
+    it('keeps search inputs in fallback by default and skips search and password when opted in', () => {
+        document.body.innerHTML = `
+            <form id="station">
+                <input type="search" name="search">
+                <input type="password" name="pin">
+                <input type="text" name="note">
+            </form>`;
+        const defaultListener = mountListener({ fields: ['sku'] }, document.getElementById('station'));
+
+        defaultListener.handleGlobalScan('SEARCH-OK');
+
+        expect(document.querySelector('[name="search"]').value).toBe('SEARCH-OK');
+        expect(document.querySelector('[name="pin"]').value).toBe('');
+        expect(document.querySelector('[name="note"]').value).toBe('');
+
+        document.querySelector('[name="search"]').value = '';
+        defaultListener.destroy();
+
+        const strictListener = mountListener(
+            { fields: ['sku'], fallbackExcludeSearchAndPassword: true },
+            document.getElementById('station'),
+        );
+
+        strictListener.handleGlobalScan('NOTE-ONLY');
+
+        expect(document.querySelector('[name="search"]').value).toBe('');
+        expect(document.querySelector('[name="pin"]').value).toBe('');
+        expect(document.querySelector('[name="note"]').value).toBe('NOTE-ONLY');
+
+        document.querySelector('[name="note"]').value = 'filled';
+        const unrouted = captureUnrouted();
+
+        strictListener.handleGlobalScan('NO-TARGET');
+
+        expect(document.querySelector('[name="search"]').value).toBe('');
+        expect(document.querySelector('[name="pin"]').value).toBe('');
+        expect(unrouted).toEqual([{ value: 'NO-TARGET' }]);
+    });
+
+    it('scopes advanceToNextEmpty to the active form and skips data-qr-ignore', () => {
+        document.body.innerHTML = `
+            <form id="station">
+                <input type="text" name="first">
+                <input type="text" name="ignored" data-qr-ignore>
+                <div data-qr-ignore><input type="text" name="wrapped"></div>
+                <input type="text" name="second">
+            </form>
+            <form id="other">
+                <input type="text" name="sibling">
+            </form>`;
+        const listener = mountListener({ fields: ['first'] }, document.getElementById('station'));
+        const first = document.querySelector('[name="first"]');
+        const second = document.querySelector('[name="second"]');
+        const sibling = document.querySelector('[name="sibling"]');
+
+        listener.advanceToNextEmpty(first);
+        expect(document.activeElement).toBe(second);
+
+        listener.advanceToNextEmpty(second);
+        expect(document.activeElement).toBe(second);
+        expect(document.activeElement).not.toBe(sibling);
+
+        const orphan = document.createElement('input');
+        orphan.type = 'text';
+        document.body.appendChild(orphan);
+        second.focus();
+        listener.advanceToNextEmpty(orphan);
+        expect(document.activeElement).toBe(second);
+    });
 });
 
 describe('qrHardwareScannerListener server-checked fields (P1a stopgap)', () => {

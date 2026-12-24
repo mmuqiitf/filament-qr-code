@@ -43,6 +43,8 @@ class QrHardwareScannerListener extends Component
 
     protected bool|Closure|null $fallbackToAnyInput = null;
 
+    protected bool|Closure|null $fallbackExcludeSearchAndPassword = null;
+
     protected string|Closure|null $gs1Store = null;
 
     protected bool|Closure $queueWhenOffline = false;
@@ -270,6 +272,23 @@ class QrHardwareScannerListener extends Component
         return (bool) $this->evaluate($this->fallbackToAnyInput);
     }
 
+    /** Exclude `search` and `password` inputs from fallbackToAnyInput() matching (config `hardware_scanner.fallback_exclude_search_and_password`). */
+    public function fallbackExcludeSearchAndPassword(bool|Closure $condition = true): static
+    {
+        $this->fallbackExcludeSearchAndPassword = $condition;
+
+        return $this;
+    }
+
+    public function shouldFallbackExcludeSearchAndPassword(): bool
+    {
+        if ($this->fallbackExcludeSearchAndPassword === null) {
+            return (bool) config('qr-code.hardware_scanner.fallback_exclude_search_and_password', false);
+        }
+
+        return (bool) $this->evaluate($this->fallbackExcludeSearchAndPassword);
+    }
+
     public function isAutoFocusNext(): bool
     {
         return (bool) $this->evaluate($this->autoFocusNext);
@@ -284,6 +303,10 @@ class QrHardwareScannerListener extends Component
             'autoFocusNext' => $this->isAutoFocusNext(),
             'gs1' => $this->isGs1(),
         ];
+
+        if ($this->shouldFallbackExcludeSearchAndPassword()) {
+            $payload['fallbackExcludeSearchAndPassword'] = true;
+        }
 
         if (! $this->isGs1()) {
             return $payload;

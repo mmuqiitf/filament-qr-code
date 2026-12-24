@@ -205,6 +205,12 @@ function isWritable(element) {
     return Boolean(element) && !element.disabled && !element.readOnly;
 }
 
+function isSearchOrPassword(element) {
+    const type = String(element?.type ?? element?.getAttribute?.('type') ?? '').toLowerCase();
+
+    return type === 'search' || type === 'password';
+}
+
 function fieldNameOf(element) {
     return element.getAttribute('name') || element.closest('[data-field-name]')?.getAttribute('data-field-name');
 }
@@ -227,6 +233,7 @@ export function qrHardwareScannerListenerComponent({
     scanTimeoutMs = 150,
     autoFocusNext = true,
     fallbackToAnyInput = true,
+    fallbackExcludeSearchAndPassword = false,
     gs1 = false,
     componentKey = null,
     scanFailedMessage = null,
@@ -285,9 +292,11 @@ export function qrHardwareScannerListenerComponent({
                     .filter((element) => isWritable(element) && !element.value)),
                 ownsFocus: (element) => isTextEntry(element)
                     && (this.registeredFields.length === 0 || this.isRegisteredField(element)),
-                deliver: (scannedValue, { element }) => {
-                    this.handleGlobalScan(scannedValue, isTextEntry(element) ? element : null);
-                },
+                deliver: (scannedValue, { element, origin }) => this.handleGlobalScan(
+                    scannedValue,
+                    isTextEntry(element) ? element : null,
+                    origin ?? null,
+                ),
             });
         },
 
@@ -397,7 +406,7 @@ export function qrHardwareScannerListenerComponent({
             return result;
         },
 
-        handleGlobalScan(scannedValue, preferredInput = null) {
+        handleGlobalScan(scannedValue, preferredInput = null, origin = null) {
             if (checksGs1 && this.$wire) {
                 return this.handleGs1Scan(scannedValue);
             }
@@ -438,11 +447,19 @@ export function qrHardwareScannerListenerComponent({
                     : [];
 
                 for (const input of inputs) {
-                    if (!input.value) {
-                        targetInput = input;
-                        targetFieldName = input.getAttribute('name') || input.closest('[data-field-name]')?.getAttribute('data-field-name');
-                        break;
+                    const currentValue = origin?.element === input ? origin.value : input.value;
+
+                    if (currentValue || input.closest('[data-qr-ignore]')) {
+                        continue;
                     }
+
+                    if (fallbackExcludeSearchAndPassword && isSearchOrPassword(input)) {
+                        continue;
+                    }
+
+                    targetInput = input;
+                    targetFieldName = input.getAttribute('name') || input.closest('[data-field-name]')?.getAttribute('data-field-name');
+                    break;
                 }
             }
 
@@ -467,7 +484,7 @@ export function qrHardwareScannerListenerComponent({
                         detail: { value: scannedValue, field: targetFieldName },
                     }));
 
-                    return;
+                    return targetInput;
                 }
 
                 targetInput.value = scannedValue;
@@ -507,13 +524,21 @@ export function qrHardwareScannerListenerComponent({
                         this.advanceToNextEmpty(targetInput);
                     });
                 }
+
+                return targetInput;
             }
         },
 
         advanceToNextEmpty(currentInput) {
-            const allInputs = Array.from(document.querySelectorAll(
-                `form ${SCANNABLE_SELECTOR}:not([disabled]):not([readonly])`
-            ));
+            const form = currentInput?.closest?.('form');
+
+            if (!form) {
+                return;
+            }
+
+            const allInputs = Array.from(form.querySelectorAll(
+                `${SCANNABLE_SELECTOR}:not([disabled]):not([readonly])`
+            )).filter((input) => !input.closest('[data-qr-ignore]'));
             const currentIndex = allInputs.indexOf(currentInput);
 
             if (currentIndex !== -1 && currentIndex < allInputs.length - 1) {

@@ -122,6 +122,51 @@ describe('router migration', () => {
         expect(add.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
         add.mockRestore();
     });
+
+    it('listener fallback and auto-advance stay inside the listener form and skip data-qr-ignore', async () => {
+        document.body.innerHTML = `
+            <form id="station">
+                <input type="search" name="search">
+                <input type="text" name="ignored" data-qr-ignore>
+                <input type="text" name="note">
+                <div id="listener"></div>
+            </form>
+            <form id="other">
+                <input type="text" name="sibling">
+            </form>`;
+        mountInto('listener', qrHardwareScannerListenerComponent({
+            fields: ['missing'],
+            fallbackExcludeSearchAndPassword: true,
+            autoFocusNext: true,
+            sound: false,
+            vibrate: false,
+        }));
+
+        typeBurst('PRD-777');
+        await Promise.resolve();
+
+        expect(document.querySelector('[name="search"]').value).toBe('');
+        expect(document.querySelector('[name="ignored"]').value).toBe('');
+        expect(document.querySelector('[name="sibling"]').value).toBe('');
+        expect(document.querySelector('[name="note"]').value).toBe('PRD-777');
+        expect(document.activeElement).not.toBe(document.querySelector('[name="sibling"]'));
+
+        // Scanning again after a burst gap while that same non-registered empty field is focused
+        // must still recognize its pre-burst empty state and not wipe the fallback write.
+        vi.advanceTimersByTime(200);
+        const note = document.querySelector('[name="note"]');
+        note.value = '';
+        note.focus();
+        for (const key of ['F', 'B', '-', '2']) {
+            note.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            note.value += key;
+            vi.advanceTimersByTime(10);
+        }
+        note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+
+        expect(note.value).toBe('FB-2');
+    });
 });
 
 function mountScanner(id, options = {}, wire = createWireSpy()) {

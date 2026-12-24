@@ -20,6 +20,9 @@ return [
     |   or registered empty field, write into the first empty input in the
     |   form that contains the listener. Inputs in other forms are left
     |   alone. Set false to dispatch `qr-scan-unrouted` instead.
+    | - fallback_exclude_search_and_password: When fallback_to_any_input is
+    |   on, skip `search` and `password` inputs during fallback matching.
+    |   False preserves the 1.x default; set true to opt in.
     | - default_scope: Where a QrScanner field catches wedge scans. 'focus'
     |   (only while focused) or 'page' (also when no scan field has focus).
     |   Override per field with hardwareInput(scope:).
@@ -31,6 +34,7 @@ return [
         'min_barcode_length' => 2,
         'min_fast_keys' => 3,
         'fallback_to_any_input' => true,
+        'fallback_exclude_search_and_password' => false,
         'scan_timeout_ms' => 150,
         'prevent_form_submit' => true,
         'default_terminators' => ['Enter', 'Tab'],

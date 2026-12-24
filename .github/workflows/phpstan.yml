@@ -22,6 +22,7 @@ jobs:
 
       - name: Install dependencies
         run: |
+          bash .github/scripts/ci-ignore-advisory.sh
           composer update --prefer-stable --prefer-dist --no-interaction
 
       - name: Run PHPStan
