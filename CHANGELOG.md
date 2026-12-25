@@ -30,6 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Station Listener `fallbackToAnyInput()` now skips `[data-qr-ignore]` inputs and containers and preserves pre-burst `origin.value` so focused fallback writes are not wiped by `restoreOrigin()`.
 - Station Listener `advanceToNextEmpty()` now scopes lookups to `currentInput.closest('form')` and skips `[data-qr-ignore]` inputs instead of jumping across sibling forms.
 - Hardened `QrCollectAction` authorization checks, offline queue head-skip/follow-up drain, and modal close-guard deduplication.
+- `QrScanSequence::normalizeStepValue()` now maps element-wise over `repeat()` step arrays instead of passing the array directly to `normalizeStepUsing()` closures.
+- `SequenceStepRule` now skips inactive `when()` steps and applies step normalization instead of only `trim()`.
+- `DigitalLink::parse()` now rejects duplicate AIs inside the URL path itself with `InvalidGs1Exception::DUPLICATE_AI`.
+- Stopped emitting a duplicate `qr-hardware-scanned` event when a Station Listener hands a burst off to a server-checked `QrScanner`.
+- Prevented `QrScanner::normalizeUsing()` from invoking the normalizer twice on accepted live and typed GS1 scans.
+- `QrScanSequence::focusCurrentStepInput()` now matches `[data-qr-step]` via `getAttribute()` instead of unescaped CSS selector interpolation.
+- Hardened `qr-sequence.js` `applyPendingOptions()` against options arriving mid-apply and guarded `loadCameras()`, `retryCamera()`, and `startScanner()` with `cameraRun` across async decoder/device loads.
+- `QrColumn::getModalExtension()` now returns `'png'` when a logo forces PNG rasterization.
+- `QrCodeService::withText()` now preserves a prior `font()` path when `$fontPath` is omitted (`null`).
+- `QrCaptionCompositor::withImagick()` now normalizes bare/short hex colors via `HexColor::normalize()` instead of silently degrading to GD bitmap fonts.
+- `QrCodeService::download()` and `stream()` (covering `DownloadQrAction`) now sanitize slashes and control characters in filenames, falling back to `qrcode` when empty.
+- `QrImageController` now accepts lowercase `ec` levels (`l`/`m`/`q`/`h`) and returns `422` instead of `500` on `BaconQrCode\Exception\WriterException`.
+- `zxing-wasm-decoder.js` now clears a rejected `ensurePrepared()` promise so transient `.wasm` fetch failures can be retried.
 
 ## [1.4.3] - 2026-12-17
 
