@@ -128,7 +128,7 @@ describe('collector maxItems limit', () => {
         collector.handleDetectedCode('A-3');
         vi.advanceTimersByTime(600);
 
-        expect(collector.items.map(i => i.code)).toEqual(['A-2', 'A-1']);
+        expect(collector.items.map((i) => i.code)).toEqual(['A-2', 'A-1']);
         expect(collector.announcement).toContain('Maximum of 2 items reached.');
     });
 
@@ -151,7 +151,7 @@ describe('collector maxItems limit', () => {
         vi.advanceTimersByTime(600);
 
         expect(collector.items).toHaveLength(2);
-        expect(collector.items.find(i => i.code === 'A-1').qty).toBe(2);
+        expect(collector.items.find((i) => i.code === 'A-1').qty).toBe(2);
         expect(collector.announcement).toContain('Maximum of 2 items reached.');
     });
 });
@@ -162,7 +162,10 @@ describe('collector CSV import and export', () => {
         expect(plain.buildCsv()).toBe('code\nPRD-1\n"PRD, ""2"""\n');
 
         const qty = makeCollector({
-            state: [{ code: 'PRD-1', qty: 4 }, { code: 'PRD,2', qty: 2 }],
+            state: [
+                { code: 'PRD-1', qty: 4 },
+                { code: 'PRD,2', qty: 2 },
+            ],
             quantity: true,
             csvExport: true,
         });
@@ -188,11 +191,10 @@ describe('collector CSV import and export', () => {
 
         await collector.importCsvText('code,qty\nPRD-1,3\nBAD,1\n');
 
-        expect(collector.$wire.callSchemaComponentMethod).toHaveBeenCalledWith(
-            'form.codes',
-            'importCollectorCsv',
-            { csv: 'code,qty\nPRD-1,3\nBAD,1\n', existing: [] },
-        );
+        expect(collector.$wire.callSchemaComponentMethod).toHaveBeenCalledWith('form.codes', 'importCollectorCsv', {
+            csv: 'code,qty\nPRD-1,3\nBAD,1\n',
+            existing: [],
+        });
         expect(collector.items).toHaveLength(1);
         expect(collector.items[0]).toMatchObject({ code: 'PRD-1', qty: 3 });
         expect(collector.importReport).toEqual({
@@ -214,9 +216,12 @@ describe('collector CSV import and export', () => {
         });
         collector.$wire = {
             set: vi.fn(),
-            callSchemaComponentMethod: vi.fn(() => new Promise((resolve) => {
-                resolveImport = resolve;
-            })),
+            callSchemaComponentMethod: vi.fn(
+                () =>
+                    new Promise((resolve) => {
+                        resolveImport = resolve;
+                    }),
+            ),
         };
 
         const importPromise = collector.importCsvText('code,qty\nPRD-1,2\nPRD-2,3\n');
@@ -252,9 +257,12 @@ describe('collector CSV import and export', () => {
         });
         plain.$wire = {
             set: vi.fn(),
-            callSchemaComponentMethod: vi.fn(() => new Promise((resolve) => {
-                resolvePlainImport = resolve;
-            })),
+            callSchemaComponentMethod: vi.fn(
+                () =>
+                    new Promise((resolve) => {
+                        resolvePlainImport = resolve;
+                    }),
+            ),
         };
 
         const plainPromise = plain.importCsvText('code\nLIVE-1\nIMP-2\n');

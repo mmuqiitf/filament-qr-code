@@ -41,7 +41,9 @@ vi.mock('html5-qrcode', () => {
         stop() {
             this.calls.push('stop');
             if (FakeHtml5Qrcode.failStop) {
-                return Promise.reject(new TypeError("Failed to execute 'removeChild' on 'Node': parameter 1 is not of type 'Node'."));
+                return Promise.reject(
+                    new TypeError("Failed to execute 'removeChild' on 'Node': parameter 1 is not of type 'Node'."),
+                );
             }
             this.cameraRunning = false;
 
@@ -69,7 +71,8 @@ const { createWireSpy, mountComponent } = await import('./alpine-test-harness.js
 const { Html5Qrcode } = await import('html5-qrcode');
 
 async function openScannerWithCamera(options = {}) {
-    document.body.innerHTML = '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
+    document.body.innerHTML =
+        '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
     const element = document.querySelector('[data-field-name="sku"]');
     const wire = createWireSpy();
     const scanner = mountComponent(
@@ -88,7 +91,13 @@ function pick(fileInput, name) {
     const file = new File(['png'], name, { type: 'image/png' });
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
     let value = `C:\\fakepath\\${name}`;
-    Object.defineProperty(fileInput, 'value', { get: () => value, set: (next) => { value = next; }, configurable: true });
+    Object.defineProperty(fileInput, 'value', {
+        get: () => value,
+        set: (next) => {
+            value = next;
+        },
+        configurable: true,
+    });
 
     return { target: fileInput };
 }
@@ -144,7 +153,8 @@ describe('qrScanner scan from image file', () => {
         decodeResults.set('prd-2002.png', 'PRD-2002');
         Html5Qrcode.deferStart = true;
 
-        document.body.innerHTML = '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
+        document.body.innerHTML =
+            '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
         const element = document.querySelector('[data-field-name="sku"]');
         const wire = createWireSpy();
         const scanner = mountComponent(
@@ -173,7 +183,8 @@ describe('qrScanner scan from image file', () => {
         decodeResults.set('prd-3003.png', 'PRD-3003');
         Html5Qrcode.deferGetCameras = true;
 
-        document.body.innerHTML = '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
+        document.body.innerHTML =
+            '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
         const element = document.querySelector('[data-field-name="sku"]');
         const wire = createWireSpy();
         const scanner = mountComponent(

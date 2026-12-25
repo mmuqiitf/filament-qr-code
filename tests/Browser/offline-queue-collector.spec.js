@@ -5,7 +5,8 @@ import { axeViolations } from './helpers.js';
 
 // FQC_SCREENSHOTS=/some/dir saves a picture of every state, light and dark.
 const shotsDir = process.env.FQC_SCREENSHOTS;
-const blankCamera = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>';
+const blankCamera =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>';
 
 const collector = (page, index) => page.locator('.fi-qr-collector').nth(index);
 const part = (scope, key) => scope.locator(`[data-qr-part="${key}"]`);
@@ -15,8 +16,15 @@ const livewireUpdate = (url) => /\/livewire[^/]*\/update/.test(url.pathname);
 // Wait out the collector's pause between scans (delayBetweenScans) first, as an operator would.
 const scan = async (page, selector, index, code) => {
     const args = [selector, index, code];
-    await page.waitForFunction(([sel, i]) => window.Alpine.$data(document.querySelectorAll(sel)[i]).isProcessing === false, args);
-    await page.evaluate(([sel, i, value]) => window.Alpine.$data(document.querySelectorAll(sel)[i]).handleDetectedCode(value, 'hardware'), args);
+    await page.waitForFunction(
+        ([sel, i]) => window.Alpine.$data(document.querySelectorAll(sel)[i]).isProcessing === false,
+        args,
+    );
+    await page.evaluate(
+        ([sel, i, value]) =>
+            window.Alpine.$data(document.querySelectorAll(sel)[i]).handleDetectedCode(value, 'hardware'),
+        args,
+    );
 };
 const scanField = (page, index, code) => scan(page, '.fi-qr-collector', index, code);
 const scanModal = (page, code) => scan(page, '[data-qr-part="collector.modal"]', 0, code);
@@ -36,7 +44,10 @@ const shot = async (locator, theme, name) => {
 
     mkdirSync(shotsDir, { recursive: true });
     // The workbench has no Tailwind build, so the idle viewfinder fills the page; keep it out of the picture.
-    await locator.page().addStyleTag({ content: '.fi-qr-collector [data-qr-part="collector.camera"], [data-qr-part="collector.modal"] .filament-qr-viewfinder { display: none !important; }' });
+    await locator.page().addStyleTag({
+        content:
+            '.fi-qr-collector [data-qr-part="collector.camera"], [data-qr-part="collector.modal"] .filament-qr-viewfinder { display: none !important; }',
+    });
     await locator.page().waitForTimeout(300);
     await locator.screenshot({ path: `${shotsDir}/${theme}-${name}.png` });
 };
@@ -45,7 +56,9 @@ const open = async (page) => {
     await page.goto('/workbench/offline-collector-smoke');
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => {
-        Object.keys(localStorage).filter((key) => key.startsWith('fqc:queue:')).forEach((key) => localStorage.removeItem(key));
+        Object.keys(localStorage)
+            .filter((key) => key.startsWith('fqc:queue:'))
+            .forEach((key) => localStorage.removeItem(key));
     });
     await page.reload();
     await page.waitForLoadState('networkidle');
@@ -53,7 +66,8 @@ const open = async (page) => {
 
 const json = async (page, id) => JSON.parse(await page.getByTestId(id).textContent());
 // Asked from the server: with the action modal open, Filament re-renders only the modal.
-const notified = (page) => page.evaluate(() => window.Alpine.$data(document.querySelector('.fi-qr-collector')).$wire.notifiedCodes());
+const notified = (page) =>
+    page.evaluate(() => window.Alpine.$data(document.querySelector('.fi-qr-collector')).$wire.notifiedCodes());
 
 for (const theme of ['light', 'dark']) {
     test.describe(`collector queue (${theme})`, () => {
@@ -62,7 +76,10 @@ for (const theme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme: theme });
         });
 
-        test('held rows with quantities, submit guard, sending, then the list, the hook and the failed list', async ({ page, context }) => {
+        test('held rows with quantities, submit guard, sending, then the list, the hook and the failed list', async ({
+            page,
+            context,
+        }) => {
             await open(page);
             const codes = collector(page, 0);
             const stock = collector(page, 1);
@@ -105,7 +122,12 @@ for (const theme of ['light', 'dark']) {
             slow = false;
 
             await expect.poll(() => json(page, 'codes'), { timeout: 20000 }).toEqual(['A-3', 'A-1']);
-            await expect.poll(() => json(page, 'stock'), { timeout: 20000 }).toEqual([{ code: 'S-2', qty: 1 }, { code: 'S-1', qty: 3 }]);
+            await expect
+                .poll(() => json(page, 'stock'), { timeout: 20000 })
+                .toEqual([
+                    { code: 'S-2', qty: 1 },
+                    { code: 'S-1', qty: 3 },
+                ]);
             expect((await notified(page)).sort()).toEqual(['A-1', 'A-3', 'S-1', 'S-1', 'S-1', 'S-2']);
             await expect(part(codes, 'collector.pending-item')).toHaveCount(0);
             await expect(part(codes, 'queue.headline')).toHaveText('Sent');
@@ -125,12 +147,17 @@ for (const theme of ['light', 'dark']) {
             await expect(page.getByTestId('saves')).toHaveText('1');
         });
 
-        test('collect action: held rows in the modal, Done waits for them, then they replay', async ({ page, context }) => {
+        test('collect action: held rows in the modal, Done waits for them, then they replay', async ({
+            page,
+            context,
+        }) => {
             await page.addInitScript(installFakeCamera, { svg: blankCamera });
             await page.setViewportSize({ width: 1100, height: 1400 });
             await open(page);
             await page.getByRole('button', { name: /batch scan/i }).click();
-            const modal = page.locator('.fi-modal-window').filter({ has: page.locator('[data-qr-part="collector.modal"]') });
+            const modal = page
+                .locator('.fi-modal-window')
+                .filter({ has: page.locator('[data-qr-part="collector.modal"]') });
             await expect(modal).toBeVisible();
 
             await context.setOffline(true);

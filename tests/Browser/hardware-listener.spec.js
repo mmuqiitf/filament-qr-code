@@ -18,12 +18,16 @@ test('station listener fills a form field from a keyboard-wedge burst', async ({
     const input = page.getByLabel('SKU');
     await expect(input).toHaveValue('SKU-WEDGE-1');
     await expect(page.getByTestId('state')).toContainText('"sku":"SKU-WEDGE-1"');
-    await expect.poll(() => page.evaluate(() => window.__hardwareScanned.map((detail) => detail.value))).toEqual(['SKU-WEDGE-1']);
+    await expect
+        .poll(() => page.evaluate(() => window.__hardwareScanned.map((detail) => detail.value)))
+        .toEqual(['SKU-WEDGE-1']);
 
     expect(await axeViolations(page)).toEqual([]);
 });
 
-test('multi-form fallback and auto-advance skip search and data-qr-ignore and stay inside the listener form', async ({ page }) => {
+test('multi-form fallback and auto-advance skip search and data-qr-ignore and stay inside the listener form', async ({
+    page,
+}) => {
     await page.addInitScript(() => {
         window.__unrouted = [];
         window.addEventListener('qr-scan-unrouted', (event) => {

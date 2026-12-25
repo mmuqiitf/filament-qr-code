@@ -9,13 +9,17 @@ function mountForm(guards) {
     const form = document.getElementById('f');
     const submitted = vi.fn((event) => event.preventDefault());
     form.addEventListener('submit', submitted);
-    guards.forEach((guard) => unregister.push(registerSubmitGuard({
-        element: document.getElementById(guard.at ?? 'a'),
-        pending: () => guard.pending,
-        mode: guard.mode,
-        message: (count) => `${count} waiting`,
-        onBlocked: guard.onBlocked ?? (() => {}),
-    })));
+    guards.forEach((guard) =>
+        unregister.push(
+            registerSubmitGuard({
+                element: document.getElementById(guard.at ?? 'a'),
+                pending: () => guard.pending,
+                mode: guard.mode,
+                message: (count) => `${count} waiting`,
+                onBlocked: guard.onBlocked ?? (() => {}),
+            }),
+        ),
+    );
 
     const submit = () => {
         const event = new Event('submit', { bubbles: true, cancelable: true });
@@ -46,7 +50,10 @@ describe('submit guard', () => {
     });
 
     it('lets the submit through when nothing is pending or the guard is off', () => {
-        const { submit, submitted } = mountForm([{ mode: 'block', pending: 0 }, { at: 'b', mode: 'off', pending: 4 }]);
+        const { submit, submitted } = mountForm([
+            { mode: 'block', pending: 0 },
+            { at: 'b', mode: 'off', pending: 4 },
+        ]);
 
         submit();
 
@@ -56,7 +63,10 @@ describe('submit guard', () => {
     it('asks once for several fields in warn mode, and submits only when confirmed', () => {
         const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
         window.confirm = confirm;
-        const { submit, submitted } = mountForm([{ mode: 'warn', pending: 2 }, { at: 'b', mode: 'warn', pending: 1 }]);
+        const { submit, submitted } = mountForm([
+            { mode: 'warn', pending: 2 },
+            { at: 'b', mode: 'warn', pending: 1 },
+        ]);
 
         expect(submit().defaultPrevented).toBe(true);
         expect(confirm).toHaveBeenCalledWith('3 waiting');
@@ -80,21 +90,28 @@ describe('submit guard', () => {
 
 describe('modal close guard', () => {
     function mountModal({ mode = 'block', pending = 2 } = {}) {
-        document.body.innerHTML = '<div data-fi-modal-id="m1"><div id="field"></div><button id="done"></button></div><div data-fi-modal-id="m2"><button id="other"></button></div>';
+        document.body.innerHTML =
+            '<div data-fi-modal-id="m1"><div id="field"></div><button id="done"></button></div><div data-fi-modal-id="m2"><button id="other"></button></div>';
         const state = { pending, blocked: [] };
         const closed = vi.fn();
         window.addEventListener('close-modal', closed);
         unregister.push(() => window.removeEventListener('close-modal', closed));
-        unregister.push(registerCloseGuard({
-            element: document.getElementById('field'),
-            pending: () => state.pending,
-            mode,
-            message: (count) => `${count} waiting`,
-            onBlocked: (message) => state.blocked.push(message),
-        }));
+        unregister.push(
+            registerCloseGuard({
+                element: document.getElementById('field'),
+                pending: () => state.pending,
+                mode,
+                message: (count) => `${count} waiting`,
+                onBlocked: (message) => state.blocked.push(message),
+            }),
+        );
 
-        const closeModal = (id, from = document.getElementById('done')) => from.dispatchEvent(new CustomEvent('close-modal', { bubbles: true, cancelable: true, detail: { id } }));
-        const pressDone = () => document.getElementById('done').dispatchEvent(new CustomEvent(CLOSE_REQUEST_EVENT, { bubbles: true, cancelable: true }));
+        const closeModal = (id, from = document.getElementById('done')) =>
+            from.dispatchEvent(new CustomEvent('close-modal', { bubbles: true, cancelable: true, detail: { id } }));
+        const pressDone = () =>
+            document
+                .getElementById('done')
+                .dispatchEvent(new CustomEvent(CLOSE_REQUEST_EVENT, { bubbles: true, cancelable: true }));
 
         return { state, closed, closeModal, pressDone };
     }

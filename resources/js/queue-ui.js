@@ -86,7 +86,11 @@ export function offlineQueueUiMixin() {
                 element: this.$root ?? this.$el,
                 pending: () => queue.size(),
                 mode: queue.submitGuard,
-                message: (count) => this.queueText(queue.submitGuard === 'warn' ? 'queueSubmitWarnMessage' : 'queueSubmitBlockedMessage', { count }),
+                message: (count) =>
+                    this.queueText(
+                        queue.submitGuard === 'warn' ? 'queueSubmitWarnMessage' : 'queueSubmitBlockedMessage',
+                        { count },
+                    ),
                 onBlocked: (message) => {
                     // The notice is role=alert, so it speaks for itself. A second
                     // live-region announcement would say the same sentence twice.
@@ -96,14 +100,18 @@ export function offlineQueueUiMixin() {
 
             const stopCloseGuard = guardModalClose
                 ? registerCloseGuard({
-                    element: this.$root ?? this.$el,
-                    pending: () => queue.size(),
-                    mode: queue.submitGuard,
-                    message: (count) => this.queueText(queue.submitGuard === 'warn' ? 'queueCloseWarnMessage' : 'queueCloseBlockedMessage', { count }),
-                    onBlocked: (message) => {
-                        this.submitNotice = message;
-                    },
-                })
+                      element: this.$root ?? this.$el,
+                      pending: () => queue.size(),
+                      mode: queue.submitGuard,
+                      message: (count) =>
+                          this.queueText(
+                              queue.submitGuard === 'warn' ? 'queueCloseWarnMessage' : 'queueCloseBlockedMessage',
+                              { count },
+                          ),
+                      onBlocked: (message) => {
+                          this.submitNotice = message;
+                      },
+                  })
                 : () => {};
 
             const modal = (this.$root ?? this.$el)?.closest?.('[data-fi-modal-id]');
@@ -222,13 +230,32 @@ export function offlineQueueUiMixin() {
 
             const field = this.queueFieldName();
 
-            added.superseded.forEach((entry) => window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                detail: { value: entry.code, field, source: entry.source, scanId: entry.id, reason: 'superseded' },
-            })));
+            added.superseded.forEach((entry) =>
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-queue-dropped', {
+                        detail: {
+                            value: entry.code,
+                            field,
+                            source: entry.source,
+                            scanId: entry.id,
+                            reason: 'superseded',
+                        },
+                    }),
+                ),
+            );
 
-            window.dispatchEvent(new CustomEvent('qr-scan-queued', {
-                detail: { value: scan.code, field, source: scan.source, scanId: added.entry.id, queued: this.queuedCount, mode: this.options?.mode },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-scan-queued', {
+                    detail: {
+                        value: scan.code,
+                        field,
+                        source: scan.source,
+                        scanId: added.entry.id,
+                        queued: this.queuedCount,
+                        mode: this.options?.mode,
+                    },
+                }),
+            );
 
             if (!silent) {
                 this.queueHeldFeedback();
@@ -250,7 +277,12 @@ export function offlineQueueUiMixin() {
 
         /** A softer, lower tone than success and error: the scan is held, not applied. */
         queueHeldFeedback() {
-            const { sound = true, vibrate = true, beepFrequency = 880, beepDurationMs = 80 } = this.queueFeedbackSettings();
+            const {
+                sound = true,
+                vibrate = true,
+                beepFrequency = 880,
+                beepDurationMs = 80,
+            } = this.queueFeedbackSettings();
 
             emitScanFeedback(qrFeedback, {
                 sound,
@@ -267,9 +299,17 @@ export function offlineQueueUiMixin() {
 
             if (result.expired) {
                 this.queueFailedRun++;
-                window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                    detail: { value: entry.code, field: this.queueFieldName(), source: entry.source, scanId: entry.id, reason: 'expired' },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-queue-dropped', {
+                        detail: {
+                            value: entry.code,
+                            field: this.queueFieldName(),
+                            source: entry.source,
+                            scanId: entry.id,
+                            reason: 'expired',
+                        },
+                    }),
+                );
 
                 return;
             }
@@ -290,7 +330,13 @@ export function offlineQueueUiMixin() {
             this.queueSyncing = false;
             this.refreshQueueView();
 
-            if (this.queuedCount > 0 || this.queuePaused || this.haltedScan || this.queueDone + this.queueFailedRun === 0) return;
+            if (
+                this.queuedCount > 0 ||
+                this.queuePaused ||
+                this.haltedScan ||
+                this.queueDone + this.queueFailedRun === 0
+            )
+                return;
 
             const applied = this.queueApplied;
             const failed = this.queueFailedRun;
@@ -298,9 +344,9 @@ export function offlineQueueUiMixin() {
             this.queueAnnounce(
                 failed === 0
                     ? this.queueText('queueSentAnnouncement', { count: applied })
-                    : (applied === 0
-                        ? this.queueText('queueFailedTitle', { count: failed })
-                        : this.queueText('queueSentFailedAnnouncement', { count: applied, failed })),
+                    : applied === 0
+                      ? this.queueText('queueFailedTitle', { count: failed })
+                      : this.queueText('queueSentFailedAnnouncement', { count: applied, failed }),
             );
 
             this.queueDone = 0;
@@ -319,10 +365,16 @@ export function offlineQueueUiMixin() {
         queuePausedBy(reason) {
             this.queuePaused = reason;
             this.queueSyncing = false;
-            this.queueAnnounce(this.queueText(reason === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage'));
-            window.dispatchEvent(new CustomEvent('qr-scan-queue-paused', {
-                detail: { field: this.queueFieldName(), reason, queued: this.queuedCount },
-            }));
+            this.queueAnnounce(
+                this.queueText(
+                    reason === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage',
+                ),
+            );
+            window.dispatchEvent(
+                new CustomEvent('qr-scan-queue-paused', {
+                    detail: { field: this.queueFieldName(), reason, queued: this.queuedCount },
+                }),
+            );
         },
 
         /** Try again now: the Retry button of the paused prompt, `online` and page show. */
@@ -366,9 +418,17 @@ export function offlineQueueUiMixin() {
             if (!entry) return;
 
             this.offlineQueue.queue.remove(id);
-            window.dispatchEvent(new CustomEvent('qr-scan-queue-dropped', {
-                detail: { value: entry.code, field: this.queueFieldName(), source: entry.source, scanId: entry.id, reason: 'discarded' },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-scan-queue-dropped', {
+                    detail: {
+                        value: entry.code,
+                        field: this.queueFieldName(),
+                        source: entry.source,
+                        scanId: entry.id,
+                        reason: 'discarded',
+                    },
+                }),
+            );
             this.refreshQueueView();
             if (this.failedScans.length === 0) this.failedOpen = false;
             this.focusAfterQueueAction();
@@ -384,12 +444,16 @@ export function offlineQueueUiMixin() {
             // $root resolves from the clicked button, so read it before that button leaves the DOM.
             const root = this.$root ?? this.$el;
 
-            this.$nextTick(() => setTimeout(() => {
-                const visible = (element) => element.getClientRects().length > 0;
-                const buttons = [...(root?.querySelectorAll('[data-qr-part="queue.failed-item"] button') ?? [])].filter(visible);
+            this.$nextTick(() =>
+                setTimeout(() => {
+                    const visible = (element) => element.getClientRects().length > 0;
+                    const buttons = [
+                        ...(root?.querySelectorAll('[data-qr-part="queue.failed-item"] button') ?? []),
+                    ].filter(visible);
 
-                (buttons[0] ?? root?.querySelector('input, textarea'))?.focus();
-            }, 0));
+                    (buttons[0] ?? root?.querySelector('input, textarea'))?.focus();
+                }, 0),
+            );
         },
 
         // What the status line shows.
@@ -410,7 +474,11 @@ export function offlineQueueUiMixin() {
 
         /** A single field holds one scan: say so quietly, without a count. */
         queueIsHint() {
-            return this.queueSingle() && this.queuedCount === 1 && ['offline', 'retrying', 'waiting'].includes(this.queueView());
+            return (
+                this.queueSingle() &&
+                this.queuedCount === 1 &&
+                ['offline', 'retrying', 'waiting'].includes(this.queueView())
+            );
         },
 
         queueTone() {
@@ -426,31 +494,51 @@ export function offlineQueueUiMixin() {
 
         queueHeadline() {
             switch (this.queueView()) {
-                case 'syncing': return this.queueText('queueSyncingMessage', { current: this.queueDone + 1, total: this.queueDone + this.queuedCount });
+                case 'syncing':
+                    return this.queueText('queueSyncingMessage', {
+                        current: this.queueDone + 1,
+                        total: this.queueDone + this.queuedCount,
+                    });
                 // "All sent" is a lie when the failed list still has scans.
-                case 'synced': return this.failedScans.length > 0
-                    ? this.queueText('queueSentMessage')
-                    : this.queueText('queueSyncedMessage');
-                case 'paused': return this.queueText(this.queuePaused === 'session_expired' ? 'queueSessionExpiredMessage' : 'queueUnauthorizedMessage');
-                case 'halted': return this.queueText('queueHaltedMessage', { step: this.haltedStepLabel?.() || this.haltedScan?.step || '' });
-                case 'idle': return '';
+                case 'synced':
+                    return this.failedScans.length > 0
+                        ? this.queueText('queueSentMessage')
+                        : this.queueText('queueSyncedMessage');
+                case 'paused':
+                    return this.queueText(
+                        this.queuePaused === 'session_expired'
+                            ? 'queueSessionExpiredMessage'
+                            : 'queueUnauthorizedMessage',
+                    );
+                case 'halted':
+                    return this.queueText('queueHaltedMessage', {
+                        step: this.haltedStepLabel?.() || this.haltedScan?.step || '',
+                    });
+                case 'idle':
+                    return '';
                 default:
                     if (this.queueIsHint()) return this.queueText('queueHeldSingleMessage');
 
-                    return this.queueText({ offline: 'queueOfflineMessage', retrying: 'queueRetryingMessage' }[this.queueView()] ?? 'queueHeldMessage');
+                    return this.queueText(
+                        { offline: 'queueOfflineMessage', retrying: 'queueRetryingMessage' }[this.queueView()] ??
+                            'queueHeldMessage',
+                    );
             }
         },
 
         /** The count beside the headline; empty when the headline already says it. */
         queueBadge() {
             switch (this.queueView()) {
-                case 'synced': return String(this.queueSynced);
+                case 'synced':
+                    return String(this.queueSynced);
                 case 'waiting':
                 case 'retrying':
                 case 'paused':
                 case 'halted':
-                case 'offline': return this.queueIsHint() || this.queuedCount === 0 ? '' : String(this.queuedCount);
-                default: return '';
+                case 'offline':
+                    return this.queueIsHint() || this.queuedCount === 0 ? '' : String(this.queuedCount);
+                default:
+                    return '';
             }
         },
     };

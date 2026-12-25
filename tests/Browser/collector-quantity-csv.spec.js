@@ -1,9 +1,14 @@
 import { expect, test } from '@playwright/test';
 
-test('collector supports quantity rescan increment, inline edit, maxItems cap, CSV import report, and CSV export', async ({ page }) => {
+test('collector supports quantity rescan increment, inline edit, maxItems cap, CSV import report, and CSV export', async ({
+    page,
+}) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`));
+    page.on(
+        'response',
+        (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`),
+    );
 
     await page.goto('/workbench/collector-qty-csv-smoke');
     await page.waitForLoadState('networkidle');
@@ -29,14 +34,7 @@ test('collector supports quantity rescan increment, inline edit, maxItems cap, C
     await expect(page.getByTestId('collector-state')).toContainText('"qty":4');
 
     // CSV import: merges PRD-100 (+1 => 5), adds PRD-200 (2) and PRD-300 (1), rejects BAD-1 (itemRules) and PRD-400 (maxItems=3).
-    const csvContent = [
-        'code,qty',
-        'PRD-100,1',
-        'PRD-200,2',
-        'BAD-1,1',
-        'PRD-300,1',
-        'PRD-400,1',
-    ].join('\n');
+    const csvContent = ['code,qty', 'PRD-100,1', 'PRD-200,2', 'BAD-1,1', 'PRD-300,1', 'PRD-400,1'].join('\n');
 
     await collector.locator('[data-qr-part="collector.csv-input"]').setInputFiles({
         name: 'import.csv',

@@ -4,7 +4,17 @@ import qrScannerComponent from './qr-scanner.js';
 import { clearDocument, createWireSpy, mountSkuField } from './alpine-test-harness.js';
 
 function mountScanner(options = {}, wire = createWireSpy()) {
-    return mountSkuField(qrScannerComponent({ statePath: 'data.sku', sound: false, vibrate: false, hardwareScanner: false, fieldLabel: 'SKU', ...options }), { wire }).scanner;
+    return mountSkuField(
+        qrScannerComponent({
+            statePath: 'data.sku',
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            fieldLabel: 'SKU',
+            ...options,
+        }),
+        { wire },
+    ).scanner;
 }
 
 afterEach(clearDocument);
@@ -53,7 +63,9 @@ describe('qrScanner announcements', () => {
 
     it('reads custom text from the server for accepted and rejected scans', async () => {
         vi.useFakeTimers();
-        const wire = createWireSpy({ respond: (key, method, args) => (args.accepted ? `In: ${args.code}` : `Out: ${args.reason}`) });
+        const wire = createWireSpy({
+            respond: (key, method, args) => (args.accepted ? `In: ${args.code}` : `Out: ${args.reason}`),
+        });
         const scanner = mountScanner({ customAnnouncements: true, componentKey: 'form.sku' }, wire);
 
         scanner.acceptLocally('PRD-1', 'camera', 'sku');
@@ -63,14 +75,20 @@ describe('qrScanner announcements', () => {
         scanner.applyRejected({ code: 'BAD', source: 'hardware', message: 'Unknown product.' }, 'sku');
         await vi.runAllTimersAsync();
         expect(scanner.announcement).toBe('Out: Unknown product.');
-        expect(wire.methodCalls.at(-1)).toEqual(['form.sku', 'announceScan', { code: 'BAD', accepted: false, reason: 'Unknown product.', field: null }]);
+        expect(wire.methodCalls.at(-1)).toEqual([
+            'form.sku',
+            'announceScan',
+            { code: 'BAD', accepted: false, reason: 'Unknown product.', field: null },
+        ]);
         vi.useRealTimers();
     });
 
     it('keeps only the newest custom text when replies arrive out of order', async () => {
         vi.useFakeTimers();
         const replies = [];
-        const wire = createWireSpy({ respond: (key, method, args) => new Promise((resolve) => replies.push(() => resolve(`In: ${args.code}`))) });
+        const wire = createWireSpy({
+            respond: (key, method, args) => new Promise((resolve) => replies.push(() => resolve(`In: ${args.code}`))),
+        });
         const scanner = mountScanner({ customAnnouncements: true, componentKey: 'form.sku' }, wire);
 
         scanner.acceptLocally('PRD-1', 'camera', 'sku');
@@ -89,9 +107,12 @@ describe('qrScanner announcements', () => {
 describe('qrScanner announcement order', () => {
     it('announces a server-checked scan only once rejected, never as added', async () => {
         let resolve;
-        const wire = createWireSpy({ respond: () => new Promise((done) => {
-            resolve = done;
-        }) });
+        const wire = createWireSpy({
+            respond: () =>
+                new Promise((done) => {
+                    resolve = done;
+                }),
+        });
         const scanner = mountScanner({ serverCheck: true, componentKey: 'form.sku' }, wire);
         const outcomes = [];
         const original = scanner.announceScan.bind(scanner);

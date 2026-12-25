@@ -8,10 +8,9 @@ function mountScanner(markup, options = {}) {
     document.body.innerHTML = markup;
     const element = document.querySelector('[data-scanner]');
 
-    return mountComponent(
-        qrScannerComponent({ sound: false, vibrate: false, hardwareScanner: false, ...options }),
-        { element },
-    );
+    return mountComponent(qrScannerComponent({ sound: false, vibrate: false, hardwareScanner: false, ...options }), {
+        element,
+    });
 }
 
 afterEach(() => {

@@ -46,8 +46,10 @@ export function findFieldInput(fieldName, root = document) {
 
     const candidates = Array.from(root.querySelectorAll(FIELD_ELEMENT_SELECTOR));
 
-    return candidates.find((element) => element.getAttribute('name') === fieldName)
-        || candidates.find((element) => element.id === fieldName)
-        || candidates.find((element) => matchesStatePath(readWireModelPath(element), fieldName))
-        || null;
+    return (
+        candidates.find((element) => element.getAttribute('name') === fieldName) ||
+        candidates.find((element) => element.id === fieldName) ||
+        candidates.find((element) => matchesStatePath(readWireModelPath(element), fieldName)) ||
+        null
+    );
 }

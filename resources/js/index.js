@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
         qrCollectorComponent,
         qrHardwareScannerListenerComponent,
         createHardwareScannerHandler,
-            sanitizeScannedValue,
+        sanitizeScannedValue,
         qrFeedback,
         qrCameraCore,
         createInputRouter,

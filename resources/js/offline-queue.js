@@ -34,7 +34,10 @@ export function memoryStorage() {
 const fallbackStorage = memoryStorage();
 
 /** localStorage when it works (it throws in some private modes), else an in-memory store for this page. */
-export function resolveStorage(kind = 'local', candidate = typeof window !== 'undefined' ? window.localStorage : undefined) {
+export function resolveStorage(
+    kind = 'local',
+    candidate = typeof window !== 'undefined' ? window.localStorage : undefined,
+) {
     if (kind !== 'local' || !candidate) {
         return fallbackStorage;
     }
@@ -120,7 +123,13 @@ const isHalted = (entry) => entry.status === 'halted';
  * the operator can retry or discard it; failed entries are not replayed and
  * do not count against `maxItems`.
  */
-export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 200, ttlMs = 12 * 60 * 60 * 1000, now = () => Date.now() }) {
+export function createOfflineQueue({
+    key,
+    storage = memoryStorage(),
+    maxItems = 200,
+    ttlMs = 12 * 60 * 60 * 1000,
+    now = () => Date.now(),
+}) {
     const entries = () => readEntries(storage, key);
 
     return {
@@ -133,7 +142,19 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
         size: () => entries().filter((entry) => !isFailed(entry)).length,
 
         /** Add a scan. A full queue rejects the new scan; `single` keeps only the newest. */
-        enqueue({ id, code, source = 'camera', queuedAt = null, step = null, codes = null, action = null, isFinish = false }, { single = false } = {}) {
+        enqueue(
+            {
+                id,
+                code,
+                source = 'camera',
+                queuedAt = null,
+                step = null,
+                codes = null,
+                action = null,
+                isFinish = false,
+            },
+            { single = false } = {},
+        ) {
             const current = entries();
             const superseded = single ? current.filter((entry) => !isFailed(entry)) : [];
             const kept = single ? current.filter(isFailed) : current;
@@ -165,12 +186,20 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
         },
 
         remove(id) {
-            writeEntries(storage, key, entries().filter((entry) => entry.id !== id));
+            writeEntries(
+                storage,
+                key,
+                entries().filter((entry) => entry.id !== id),
+            );
         },
 
         update(id, patch) {
             try {
-                writeEntries(storage, key, entries().map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
+                writeEntries(
+                    storage,
+                    key,
+                    entries().map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+                );
             } catch {
                 // Keeping the old attempt count is harmless.
             }
@@ -179,9 +208,11 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
         /** Pause a sequence queue on this entry until the operator retries, skips or discards it. */
         halt(id, failure) {
             try {
-                writeEntries(storage, key, entries().map((entry) => (entry.id === id
-                    ? { ...entry, status: 'halted', failure }
-                    : entry)));
+                writeEntries(
+                    storage,
+                    key,
+                    entries().map((entry) => (entry.id === id ? { ...entry, status: 'halted', failure } : entry)),
+                );
             } catch {
                 // Storage is best effort; the entry stays pending for the next attempt.
             }
@@ -193,17 +224,39 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
             const next = entries().map((entry) => {
                 if (entry.id !== id) return entry;
                 found = true;
-                const { status: _status, failure: _failure, codes: _codes, action: _action, isFinish: _isFinish, ...rest } = entry;
-                const nextAction = patch.action !== undefined ? patch.action : (patch.code !== undefined ? null : _action);
-                const nextIsFinish = patch.isFinish !== undefined ? patch.isFinish : (patch.code !== undefined ? false : Boolean(_isFinish));
+                const {
+                    status: _status,
+                    failure: _failure,
+                    codes: _codes,
+                    action: _action,
+                    isFinish: _isFinish,
+                    ...rest
+                } = entry;
+                const nextAction =
+                    patch.action !== undefined ? patch.action : patch.code !== undefined ? null : _action;
+                const nextIsFinish =
+                    patch.isFinish !== undefined
+                        ? patch.isFinish
+                        : patch.code !== undefined
+                          ? false
+                          : Boolean(_isFinish);
 
                 return {
                     ...rest,
-                    ...(Array.isArray(patch.codes) ? { codes: patch.codes } : (patch.code === undefined && Array.isArray(_codes) ? { codes: _codes } : {})),
+                    ...(Array.isArray(patch.codes)
+                        ? { codes: patch.codes }
+                        : patch.code === undefined && Array.isArray(_codes)
+                          ? { codes: _codes }
+                          : {}),
                     ...(nextAction ? { action: nextAction } : {}),
                     ...(nextIsFinish ? { isFinish: true } : {}),
                     attempts: 0,
-                    ...Object.fromEntries(Object.entries(patch).filter(([patchKey, patchValue]) => !['action', 'isFinish'].includes(patchKey) && patchValue !== undefined)),
+                    ...Object.fromEntries(
+                        Object.entries(patch).filter(
+                            ([patchKey, patchValue]) =>
+                                !['action', 'isFinish'].includes(patchKey) && patchValue !== undefined,
+                        ),
+                    ),
                 };
             });
 
@@ -221,7 +274,9 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
         /** Replace an unsent pending entry for `step` in place, keeping FIFO step order. */
         replacePendingStep(step, { id, code, source = 'camera', queuedAt = null }, { excludeId = null } = {}) {
             const current = entries();
-            const index = current.findIndex((entry) => !isFailed(entry) && !isHalted(entry) && entry.step === step && entry.id !== excludeId);
+            const index = current.findIndex(
+                (entry) => !isFailed(entry) && !isHalted(entry) && entry.step === step && entry.id !== excludeId,
+            );
 
             if (index < 0) return null;
 
@@ -288,9 +343,11 @@ export function createOfflineQueue({ key, storage = memoryStorage(), maxItems = 
             if (expired.length > 0 || forgotten.length > 0) {
                 const next = current
                     .filter((entry) => !forgotten.includes(entry))
-                    .map((entry) => (expired.includes(entry)
-                        ? { ...entry, status: 'failed', failure: { reason: 'expired' }, enqueuedAt: now() }
-                        : entry));
+                    .map((entry) =>
+                        expired.includes(entry)
+                            ? { ...entry, status: 'failed', failure: { reason: 'expired' }, enqueuedAt: now() }
+                            : entry,
+                    );
 
                 writeEntries(storage, key, trimFailed(next));
             }
@@ -311,9 +368,9 @@ function trimFailed(list) {
 }
 
 function markFailed(storage, key, id, failure, at) {
-    const next = readEntries(storage, key).map((entry) => (entry.id === id
-        ? { ...entry, status: 'failed', failure, enqueuedAt: at }
-        : entry));
+    const next = readEntries(storage, key).map((entry) =>
+        entry.id === id ? { ...entry, status: 'failed', failure, enqueuedAt: at } : entry,
+    );
 
     try {
         writeEntries(storage, key, trimFailed(next));
@@ -336,7 +393,11 @@ export function purgeExpiredQueues(storage, { now = Date.now(), ttlMs = 12 * 60 
         }
 
         keys.forEach((key) => {
-            writeEntries(storage, key, readEntries(storage, key).filter((entry) => (entry.enqueuedAt ?? 0) >= now - ttlMs));
+            writeEntries(
+                storage,
+                key,
+                readEntries(storage, key).filter((entry) => (entry.enqueuedAt ?? 0) >= now - ttlMs),
+            );
         });
     } catch {
         // Storage is best effort.
@@ -405,14 +466,21 @@ export function createReplayer({
 
     const retryLater = (attempts) => {
         cancel(timer);
-        timer = schedule(() => {
-            timer = null;
-            replayer.kick({ force: true });
-        }, retryDelay(Math.max(0, attempts - 1), { lockSeconds, random }));
+        timer = schedule(
+            () => {
+                timer = null;
+                replayer.kick({ force: true });
+            },
+            retryDelay(Math.max(0, attempts - 1), { lockSeconds, random }),
+        );
     };
 
     const drain = async () => {
-        queue.purgeExpired().forEach((entry) => onSettled(entry, { passes: false, expired: true, code: entry.code, source: entry.source }));
+        queue
+            .purgeExpired()
+            .forEach((entry) =>
+                onSettled(entry, { passes: false, expired: true, code: entry.code, source: entry.source }),
+            );
 
         try {
             while (!stopped && !suspended()) {
@@ -456,7 +524,11 @@ export function createReplayer({
                     onSettled(entry, result);
                 } else if (haltOnFailure) {
                     const failure = {
-                        reason: result?.ledgerUnavailable ? 'ledger_unavailable' : (result?.failure === 'fatal' ? 'error' : 'rejected'),
+                        reason: result?.ledgerUnavailable
+                            ? 'ledger_unavailable'
+                            : result?.failure === 'fatal'
+                              ? 'error'
+                              : 'rejected',
                         message: result?.message ?? null,
                     };
                     queue.halt(entry.id, failure);
@@ -466,7 +538,11 @@ export function createReplayer({
                     return;
                 } else {
                     queue.fail(entry.id, {
-                        reason: result?.ledgerUnavailable ? 'ledger_unavailable' : (result?.failure === 'fatal' ? 'error' : 'rejected'),
+                        reason: result?.ledgerUnavailable
+                            ? 'ledger_unavailable'
+                            : result?.failure === 'fatal'
+                              ? 'error'
+                              : 'rejected',
                         message: result?.message ?? null,
                     });
                     onSettled(entry, result);
@@ -543,7 +619,12 @@ export function holdOwnerLock(locks, key) {
  * Move the scans of closed tabs (no owner lock) for the same user and
  * component into this tab's queue, oldest scan first.
  */
-export async function adoptOrphanQueues({ storage, baseKey, ownKey, locks = typeof navigator !== 'undefined' ? navigator.locks : undefined }) {
+export async function adoptOrphanQueues({
+    storage,
+    baseKey,
+    ownKey,
+    locks = typeof navigator !== 'undefined' ? navigator.locks : undefined,
+}) {
     if (!locks?.request) return;
 
     const keys = [];
@@ -563,8 +644,9 @@ export async function adoptOrphanQueues({ storage, baseKey, ownKey, locks = type
             const orphans = readEntries(storage, key);
             const own = readEntries(storage, ownKey);
             const ids = new Set(own.map((entry) => entry.id));
-            const merged = [...own, ...orphans.filter((entry) => !ids.has(entry.id))]
-                .sort((a, b) => String(a.queuedAt).localeCompare(String(b.queuedAt)));
+            const merged = [...own, ...orphans.filter((entry) => !ids.has(entry.id))].sort((a, b) =>
+                String(a.queuedAt).localeCompare(String(b.queuedAt)),
+            );
 
             try {
                 writeEntries(storage, ownKey, merged);

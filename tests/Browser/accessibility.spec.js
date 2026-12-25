@@ -81,10 +81,15 @@ for (const theme of ['light', 'dark']) {
             await page.getByRole('button', { name: /batch scan/i }).click();
             const modal = page.locator('.fi-modal-window').filter({ has: page.locator('.filament-qr-viewfinder') });
             await expect(modal.locator('[data-qr-part="announcer"]')).toHaveText(/CAM-SMOKE-42/, { timeout: 15_000 });
-            await expect.poll(() => modal.evaluate((el) => (
-                getComputedStyle(el).opacity === '1'
-                && el.getAnimations().every((animation) => animation.playState === 'finished')
-            ))).toBe(true);
+            await expect
+                .poll(() =>
+                    modal.evaluate(
+                        (el) =>
+                            getComputedStyle(el).opacity === '1' &&
+                            el.getAnimations().every((animation) => animation.playState === 'finished'),
+                    ),
+                )
+                .toBe(true);
 
             expect(await axeViolations(page, '.fi-modal-window')).toEqual([]);
         });

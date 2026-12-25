@@ -36,7 +36,9 @@ const open = async (page) => {
     await page.goto('/workbench/offline-queue-smoke');
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => {
-        Object.keys(localStorage).filter((key) => key.startsWith('fqc:queue:')).forEach((key) => localStorage.removeItem(key));
+        Object.keys(localStorage)
+            .filter((key) => key.startsWith('fqc:queue:'))
+            .forEach((key) => localStorage.removeItem(key));
     });
     await page.reload();
     await page.waitForLoadState('networkidle');
@@ -49,7 +51,10 @@ for (const theme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme: theme });
         });
 
-        test('held, sending, sent, failed (retry and discard), paused and the submit guard', async ({ page, context }) => {
+        test('held, sending, sent, failed (retry and discard), paused and the submit guard', async ({
+            page,
+            context,
+        }) => {
             await open(page);
 
             // Offline: held scans, and a single field says what it holds.
@@ -70,7 +75,9 @@ for (const theme of ['light', 'dark']) {
 
             // The submit guard stops a save with scans still held.
             await page.getByRole('button', { name: 'Save' }).click();
-            await expect(part(page, 'queued', 'queue.submit-notice')).toContainText('Scans are still waiting to be sent (4)');
+            await expect(part(page, 'queued', 'queue.submit-notice')).toContainText(
+                'Scans are still waiting to be sent (4)',
+            );
             await expect(page.getByTestId('saves')).toHaveText('0');
             await shot(page, theme, '2-submit-blocked');
             await waitForFade(part(page, 'queued', 'queue.submit-notice'), part(page, 'single', 'queue.submit-notice'));
@@ -90,7 +97,10 @@ for (const theme of ['light', 'dark']) {
 
             // Done: the rejected scan is on the failed list; the others were applied once.
             // (Each field has its own queue, so the two fields may interleave.)
-            await expect.poll(async () => JSON.parse(await page.getByTestId('applied').textContent()).sort(), { timeout: 20000 })
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('applied').textContent()).sort(), {
+                    timeout: 20000,
+                })
                 .toEqual(['ONE-1', 'Q-1', 'Q-3']);
             const failed = part(page, 'queued', 'queue.failed');
             const toggle = part(page, 'queued', 'queue.failed-toggle');
@@ -160,7 +170,9 @@ test('held scans survive a reload while requests fail, then apply once each, in 
     await open(page);
     await page.evaluate(() => {
         window.replayed = [];
-        window.addEventListener('qr-scan-replayed', (event) => window.replayed.push([event.detail.value, event.detail.passes]));
+        window.addEventListener('qr-scan-replayed', (event) =>
+            window.replayed.push([event.detail.value, event.detail.passes]),
+        );
     });
 
     await context.setOffline(true);
@@ -179,11 +191,17 @@ test('held scans survive a reload while requests fail, then apply once each, in 
     await expect(part(page, 'queued', 'queue.badge')).toHaveText('3');
     await page.evaluate(() => {
         window.replayed = [];
-        window.addEventListener('qr-scan-replayed', (event) => window.replayed.push([event.detail.value, event.detail.passes]));
+        window.addEventListener('qr-scan-replayed', (event) =>
+            window.replayed.push([event.detail.value, event.detail.passes]),
+        );
     });
     await page.unroute(livewireUpdate);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
     await expect(page.getByTestId('applied')).toHaveText('["R-1","R-3"]', { timeout: 20000 });
-    expect(await page.evaluate(() => window.replayed)).toEqual([['R-1', true], ['BAD-2', false], ['R-3', true]]);
+    expect(await page.evaluate(() => window.replayed)).toEqual([
+        ['R-1', true],
+        ['BAD-2', false],
+        ['R-3', true],
+    ]);
 });

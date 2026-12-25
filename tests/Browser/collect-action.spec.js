@@ -16,7 +16,10 @@ const openCollectModal = async (page) => {
 test('collect action modal starts the camera on open and collects codes (#35)', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`));
+    page.on(
+        'response',
+        (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`),
+    );
     await page.addInitScript(installFakeCamera, { svg });
     await page.addInitScript(() => {
         window.__collected = [];
@@ -50,10 +53,15 @@ test('collect action modal explains a denied camera and offers retry (#35)', asy
     await expect(status.getByRole('button', { name: /retry/i })).toBeVisible();
 });
 
-test('collect action modal enforces normalizeWith, gs1, itemRules, validateItemUsing, and keepInvalid', async ({ page }) => {
+test('collect action modal enforces normalizeWith, gs1, itemRules, validateItemUsing, and keepInvalid', async ({
+    page,
+}) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`));
+    page.on(
+        'response',
+        (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`),
+    );
     await page.addInitScript(() => {
         navigator.mediaDevices.getUserMedia = async () => {
             throw new DOMException('Permission denied', 'NotAllowedError');

@@ -100,9 +100,15 @@ describe('QrScanner with gs1()', () => {
     }
 
     it('leaves a server GS1 rejection to the field error in single mode and never announces it as accepted', async () => {
-        const scanner = mountGs1Scanner(() => Promise.resolve({
-            passes: false, code: '(01)09506000134353', source: 'hardware', message: 'Invalid check digit in AI (01)', record_key: null,
-        }));
+        const scanner = mountGs1Scanner(() =>
+            Promise.resolve({
+                passes: false,
+                code: '(01)09506000134353',
+                source: 'hardware',
+                message: 'Invalid check digit in AI (01)',
+                record_key: null,
+            }),
+        );
         const accepted = captureWindowEvent('qr-scan-accepted');
         const scanned = captureWindowEvent('qr-scanned');
         const rejected = captureWindowEvent('qr-scan-rejected');
@@ -131,9 +137,15 @@ describe('QrScanner with gs1()', () => {
     });
 
     it('shows the normalized bracketed string the server stored', async () => {
-        const scanner = mountGs1Scanner(() => Promise.resolve({
-            passes: true, code: '(01)09506000134352(10)ABC', source: 'hardware', message: null, record_key: null,
-        }));
+        const scanner = mountGs1Scanner(() =>
+            Promise.resolve({
+                passes: true,
+                code: '(01)09506000134352(10)ABC',
+                source: 'hardware',
+                message: null,
+                record_key: null,
+            }),
+        );
 
         await scanner.handleScanResult(`0109506000134352${GS}10ABC`, 'hardware');
 
@@ -149,7 +161,12 @@ describe('QrHardwareScannerListener with gs1()', () => {
         const wire = createWireSpy({ respond });
         const listener = mountComponent(
             qrHardwareScannerListenerComponent({
-                sound: false, vibrate: false, autoFocusNext: false, gs1: true, componentKey: 'form.listener', ...options,
+                sound: false,
+                vibrate: false,
+                autoFocusNext: false,
+                gs1: true,
+                componentKey: 'form.listener',
+                ...options,
             }),
             { element, wire },
         );
@@ -159,9 +176,13 @@ describe('QrHardwareScannerListener with gs1()', () => {
 
     it('sends the burst to the server instead of typing it into an input', async () => {
         document.body.innerHTML = '<form><input type="text" name="gtin"></form>';
-        const { listener, wire } = mountGs1Listener(() => Promise.resolve({
-            passes: true, code: '(01)09506000134352(10)ABC', message: null,
-        }));
+        const { listener, wire } = mountGs1Listener(() =>
+            Promise.resolve({
+                passes: true,
+                code: '(01)09506000134352(10)ABC',
+                message: null,
+            }),
+        );
         const scanned = captureWindowEvent('qr-hardware-scanned');
 
         await listener.handleGlobalScan(`0109506000134352${GS}10ABC`);
@@ -173,21 +194,34 @@ describe('QrHardwareScannerListener with gs1()', () => {
     });
 
     it('shows a rejection inline and dispatches qr-scan-rejected without qr-hardware-scanned', async () => {
-        const { listener } = mountGs1Listener(() => Promise.resolve({
-            passes: false, code: '4006381333931', message: 'Plain product barcode, not a GS1 label',
-        }));
+        const { listener } = mountGs1Listener(() =>
+            Promise.resolve({
+                passes: false,
+                code: '4006381333931',
+                message: 'Plain product barcode, not a GS1 label',
+            }),
+        );
         const rejected = captureWindowEvent('qr-scan-rejected');
         const scanned = captureWindowEvent('qr-hardware-scanned');
 
         await listener.handleGlobalScan('4006381333931');
 
         expect(listener.rejectionMessage).toBe('Plain product barcode, not a GS1 label');
-        expect(rejected).toEqual([{ value: '4006381333931', field: null, source: 'hardware', message: 'Plain product barcode, not a GS1 label' }]);
+        expect(rejected).toEqual([
+            {
+                value: '4006381333931',
+                field: null,
+                source: 'hardware',
+                message: 'Plain product barcode, not a GS1 label',
+            },
+        ]);
         expect(scanned).toEqual([]);
     });
 
     it('owns page bursts through the router even with no empty registered input', async () => {
-        const { wire } = mountGs1Listener(() => Promise.resolve({ passes: true, code: '(01)09506000134352', message: null }));
+        const { wire } = mountGs1Listener(() =>
+            Promise.resolve({ passes: true, code: '(01)09506000134352', message: null }),
+        );
         const router = inputRouter();
         const now = Date.now;
         let clock = 1000;
@@ -205,14 +239,26 @@ describe('QrHardwareScannerListener with gs1()', () => {
         }
 
         expect(router.isActive()).toBe(true);
-        expect(wire.methodCalls.map(([, method, args]) => [method, args.code])).toEqual([['handleGs1Scan', '0109506000134352']]);
+        expect(wire.methodCalls.map(([, method, args]) => [method, args.code])).toEqual([
+            ['handleGs1Scan', '0109506000134352'],
+        ]);
     });
 
     it('queues GS1 bursts while offline and sends them, with ids, once online', async () => {
         Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false });
         const { listener, wire } = mountGs1Listener(
             (key, method, { code }) => Promise.resolve({ passes: true, code: `(01)${code}`, message: null }),
-            { offline: 'queue', offlineQueue: { key: 'gs1', storage: 'memory', maxItems: 10, ttlMinutes: 60, lockSeconds: 120, fullMessage: 'Full.' } },
+            {
+                offline: 'queue',
+                offlineQueue: {
+                    key: 'gs1',
+                    storage: 'memory',
+                    maxItems: 10,
+                    ttlMinutes: 60,
+                    lockSeconds: 120,
+                    fullMessage: 'Full.',
+                },
+            },
         );
         const scanned = captureWindowEvent('qr-hardware-scanned');
 
@@ -226,7 +272,13 @@ describe('QrHardwareScannerListener with gs1()', () => {
         window.dispatchEvent(new Event('online'));
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(wire.methodCalls).toEqual([['form.listener', 'handleGs1Scan', { code: '0109506000134352', scanId: held.scanId, queuedAt: expect.any(String) }]]);
+        expect(wire.methodCalls).toEqual([
+            [
+                'form.listener',
+                'handleGs1Scan',
+                { code: '0109506000134352', scanId: held.scanId, queuedAt: expect.any(String) },
+            ],
+        ]);
         expect(scanned).toEqual([{ value: '(01)0109506000134352', field: null, gs1: true, replayed: true }]);
         expect(listener.queuedCount).toBe(0);
     });

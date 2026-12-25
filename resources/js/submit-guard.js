@@ -14,7 +14,9 @@ function onSubmit(event) {
 
     if (!form || typeof form.contains !== 'function') return;
 
-    const active = [...guards].filter((guard) => guard.mode !== 'off' && form.contains(guard.element) && guard.pending() > 0);
+    const active = [...guards].filter(
+        (guard) => guard.mode !== 'off' && form.contains(guard.element) && guard.pending() > 0,
+    );
 
     if (active.length === 0) return;
 
@@ -80,9 +82,7 @@ export function registerCloseGuard({ element, pending, mode = 'block', message, 
     let confirmedCloseOnce = false;
 
     const onClose = (event) => {
-        const ours = event.type === CLOSE_REQUEST_EVENT
-            ? modal.contains(event.target)
-            : event.detail?.id === modalId;
+        const ours = event.type === CLOSE_REQUEST_EVENT ? modal.contains(event.target) : event.detail?.id === modalId;
 
         if (ours && event.type === 'close-modal' && confirmedCloseOnce) {
             confirmedCloseOnce = false;
