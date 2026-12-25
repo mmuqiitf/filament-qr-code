@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-25
+
+### Fixed
+
+- Re-released the `QrScanSequence` `preserveStepFocus()` fix from `1.5.1` on a fresh tag so Packagist indexes the merged commit cleanly (after Packagist cached the initial `v1.5.1` tag on `6d6e137`).
+
 ## [1.5.1] - 2026-12-25
 
 ### Fixed
