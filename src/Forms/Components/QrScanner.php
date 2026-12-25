@@ -175,7 +175,13 @@ class QrScanner extends Field
         }
 
         if ($result->code !== $state) {
-            $this->state($result->code);
+            $this->isAcceptingScan = true;
+
+            try {
+                $this->state($result->code);
+            } finally {
+                $this->isAcceptingScan = false;
+            }
         }
 
         $this->clearScanError();
@@ -379,8 +385,8 @@ class QrScanner extends Field
         $this->scanNormalizer = $normalizer;
 
         $this->afterStateUpdated(function ($component, $state) use ($normalizer): void {
-            // Nothing to normalize, e.g. a typed value rejectWhen() just cleared.
-            if (blank($state)) {
+            // Skip scans already normalized by handleScan()/checkTypedGs1Value(), or empty clears.
+            if ($component->isAcceptingScan || blank($state)) {
                 return;
             }
 

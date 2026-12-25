@@ -480,10 +480,7 @@ export function qrHardwareScannerListenerComponent({
                 });
 
                 if (!targetInput.dispatchEvent(deliverEvent)) {
-                    window.dispatchEvent(new CustomEvent('qr-hardware-scanned', {
-                        detail: { value: scannedValue, field: targetFieldName },
-                    }));
-
+                    // QrScanner claimed the burst and emits qr-hardware-scanned once accepted.
                     return targetInput;
                 }
 

@@ -147,6 +147,7 @@ final class DigitalLink
         }
 
         $pairs = [];
+        $seen = [];
 
         for ($i = 0; $i < count($remaining); $i += 2) {
             $ai = rawurldecode($remaining[$i]);
@@ -156,6 +157,11 @@ final class DigitalLink
                 throw new InvalidGs1Exception($original, 'compressed Digital Link URIs are not supported', kind: InvalidGs1Exception::SYNTAX);
             }
 
+            if (in_array($ai, $seen, true)) {
+                throw new InvalidGs1Exception($original, "duplicate application identifier {$ai}", kind: InvalidGs1Exception::DUPLICATE_AI, ai: $ai);
+            }
+
+            $seen[] = $ai;
             $pairs[] = [$ai, self::normaliseValue($ai, $value)];
         }
 

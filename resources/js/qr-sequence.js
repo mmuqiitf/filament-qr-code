@@ -311,35 +311,35 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
         },
 
         applyPendingOptions() {
-            const changes = this.pendingOptions;
-            this.pendingOptions = null;
+            while (this.pendingOptions && !this.isChecking) {
+                const changes = this.pendingOptions;
+                this.pendingOptions = null;
 
-            if (!changes) return;
+                const countWatch = this.watchCurrentRepeatCount();
+                const { fields: nextFields, values: nextValues, editable: nextEditable, ...rest } = changes;
+                const changed = changedKeys(this.options, rest);
+                this.options = { ...this.options, ...rest };
+                if (changed.includes('offline')) this.offlineMode = this.options.offline ?? 'banner';
 
-            const countWatch = this.watchCurrentRepeatCount();
-            const { fields: nextFields, values: nextValues, editable: nextEditable, ...rest } = changes;
-            const changed = changedKeys(this.options, rest);
-            this.options = { ...this.options, ...rest };
-            if (changed.includes('offline')) this.offlineMode = this.options.offline ?? 'banner';
+                if (changed.some((key) => ['offline', 'offlineQueue', 'serverCheck', 'componentKey'].includes(key))) {
+                    this.tearDownOfflineQueue();
+                    this.setUpOfflineQueue();
+                }
 
-            if (changed.some((key) => ['offline', 'offlineQueue', 'serverCheck', 'componentKey'].includes(key))) {
-                this.tearDownOfflineQueue();
-                this.setUpOfflineQueue();
+                if (changed.includes('formats')) this.markDecoderStale();
+                if (changed.some((key) => ROUTER_OPTIONS.includes(key))) this.registerWithRouter();
+
+                // Only a server-side change of editable() wins over a qr-sequence-editable toggle.
+                if (nextEditable !== undefined && nextEditable !== this.renderedEditable) {
+                    this.renderedEditable = nextEditable;
+                    this.editable = nextEditable;
+                }
+
+                if (nextFields !== undefined) this.applyFields(nextFields);
+                if (nextValues !== undefined && this.options.serverCheck) this.applyValues(nextValues);
+
+                countWatch();
             }
-
-            if (changed.includes('formats')) this.markDecoderStale();
-            if (changed.some((key) => ROUTER_OPTIONS.includes(key))) this.registerWithRouter();
-
-            // Only a server-side change of editable() wins over a qr-sequence-editable toggle.
-            if (nextEditable !== undefined && nextEditable !== this.renderedEditable) {
-                this.renderedEditable = nextEditable;
-                this.editable = nextEditable;
-            }
-
-            if (nextFields !== undefined) this.applyFields(nextFields);
-            if (nextValues !== undefined && this.options.serverCheck) this.applyValues(nextValues);
-
-            countWatch();
         },
 
         /**
@@ -519,13 +519,17 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return this.currentFieldIndex === index;
         },
 
-        async loadCameras() {
+        async loadCameras(run = currentCameraRun(this)) {
             let decoder;
             try {
                 decoder = await resolveDecoderModule(this.options.formats);
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;
+                return;
+            }
+
+            if (currentCameraRun(this) !== run) {
                 return;
             }
 
@@ -551,20 +555,27 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
         // Retry button of the shared camera-status overlay.
         async retryCamera() {
+            const run = currentCameraRun(this);
             this.hasError = false;
             this.errorMessage = '';
-            await this.loadCameras();
+            await this.loadCameras(run);
 
-            if (this.selectedDeviceId && !this.hasError) {
-                await this.startScanner();
+            if (currentCameraRun(this) === run && this.selectedDeviceId && !this.hasError) {
+                await this.startScanner(run);
             }
         },
 
-        async startScanner() {
+        async startScanner(run = null) {
+            run ??= currentCameraRun(this);
+
             // Start pressed before the permission prompt resolved: load the
             // cameras now instead of silently doing nothing.
             if (!this.selectedDeviceId) {
-                await this.loadCameras();
+                await this.loadCameras(run);
+            }
+
+            if (currentCameraRun(this) !== run) {
+                return;
             }
 
             if (!this.selectedDeviceId) {
@@ -578,9 +589,8 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
 
             if (this.isScanning) {
                 await this.stopScanner();
+                run = currentCameraRun(this);
             }
-
-            const run = currentCameraRun(this);
 
             let decoder;
             try {
@@ -588,6 +598,10 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;
+                return;
+            }
+
+            if (currentCameraRun(this) !== run) {
                 return;
             }
 
@@ -1548,7 +1562,8 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             const targetKey = this.haltedScan?.step || this.getCurrentField()?.key || null;
 
             if (targetKey && (!this.offlineQueue || !this.allStepsCovered() || this.haltedScan?.step === targetKey)) {
-                const input = root?.querySelector?.(`[data-qr-step="${targetKey}"]`);
+                const input = Array.from(root?.querySelectorAll?.('[data-qr-step]') ?? [])
+                    .find((element) => element.getAttribute('data-qr-step') === targetKey);
 
                 if (input && typeof input.focus === 'function') {
                     input.focus({ preventScroll: true });

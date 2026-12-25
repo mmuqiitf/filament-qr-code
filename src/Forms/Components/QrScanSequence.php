@@ -261,15 +261,19 @@ class QrScanSequence extends Component implements HasValidationRules
      */
     public function normalizeStepValue(string $fieldKey, mixed $value): mixed
     {
-        if ($this->stepNormalizer instanceof Closure) {
-            return $this->evaluate($this->stepNormalizer, [
-                'field' => $fieldKey,
-                'rawValue' => $value,
-                'state' => $value,
-            ]);
+        if (! $this->stepNormalizer instanceof Closure) {
+            return $value;
         }
 
-        return $value;
+        if (is_array($value)) {
+            return array_map(fn (mixed $item): mixed => $this->normalizeStepValue($fieldKey, $item), $value);
+        }
+
+        return $this->evaluate($this->stepNormalizer, [
+            'field' => $fieldKey,
+            'rawValue' => $value,
+            'state' => $value,
+        ]);
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
 use Mmuqiitf\FilamentQrCode\Support\ScanStep;
+use Mmuqiitf\FilamentQrCode\Validation\SequenceStepRule;
 
 it("fields(['a','b']) yields the same payload as steps([ScanStep::make('a'), …])", function () {
     $fromFields = QrScanSequence::make(['a', 'b'])->getScanPayload();
@@ -51,4 +52,40 @@ it('describes a step', function () {
         ->and(ScanStep::make('a')->hasChecks())->toBeFalse()
         ->and(ScanStep::make('a')->isOptional())->toBeFalse()
         ->and($step->toField())->toBe(['key' => 'lot', 'label' => 'Lot']);
+});
+
+it('normalizes each code in a repeat() step array instead of passing the array to normalizeStepUsing()', function () {
+    $sequence = QrScanSequence::make()
+        ->steps([ScanStep::make('serials')->repeat(2)])
+        ->normalizeStepUsing(fn (string $rawValue): string => strtoupper(trim($rawValue)));
+
+    expect($sequence->normalizeStepValue('serials', ['  a-1 ', 'b-2']))->toBe(['A-1', 'B-2']);
+});
+
+it('normalizes values and skips inactive when() steps in SequenceStepRule', function () {
+    $normalizedStep = ScanStep::make('sku')->validateUsing(['regex:/^SKU-\d+$/']);
+    $normalizedSequence = QrScanSequence::make()
+        ->steps([$normalizedStep])
+        ->normalizeStepUsing(fn (string $rawValue): string => strtoupper(trim($rawValue)));
+
+    $normalizedErrors = [];
+    (new SequenceStepRule($normalizedSequence, $normalizedStep))
+        ->validate('data.sku', '  sku-42  ', function (string $message) use (&$normalizedErrors): void {
+            $normalizedErrors[] = $message;
+        });
+
+    expect($normalizedErrors)->toBe([]);
+
+    $inactiveStep = ScanStep::make('lot')
+        ->when(fn (): bool => false)
+        ->validateUsing(['regex:/^LOT-\d+$/']);
+    $inactiveSequence = QrScanSequence::make()->steps([$inactiveStep]);
+
+    $inactiveErrors = [];
+    (new SequenceStepRule($inactiveSequence, $inactiveStep))
+        ->validate('data.lot', 'BAD-VALUE', function (string $message) use (&$inactiveErrors): void {
+            $inactiveErrors[] = $message;
+        });
+
+    expect($inactiveErrors)->toBe([]);
 });
