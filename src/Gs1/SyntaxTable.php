@@ -128,12 +128,20 @@ final class SyntaxTable
         }
 
         $digitalLinkQualifiers = null;
+        $requiredGroups = [];
+        $excludedPatterns = [];
 
         while (isset($tokens[$index])) {
             $token = $tokens[$index];
+
             if ($token === 'dlpkey' || str_starts_with($token, 'dlpkey=')) {
                 $digitalLinkQualifiers = self::digitalLinkQualifierSequences($token);
+            } elseif (str_starts_with($token, 'req=')) {
+                $requiredGroups[] = self::requiredAlternatives($token);
+            } elseif (str_starts_with($token, 'ex=')) {
+                array_push($excludedPatterns, ...self::excludedPatterns($token));
             }
+
             $index++;
         }
 
@@ -147,6 +155,8 @@ final class SyntaxTable
             $maxLength,
             $digitalLinkAttribute,
             $digitalLinkQualifiers,
+            $requiredGroups,
+            $excludedPatterns,
         );
 
         if (preg_match('/^(\d+)-(\d+)$/', $ais, $range) === 1) {
@@ -164,6 +174,35 @@ final class SyntaxTable
         }
 
         return [$ais => $ruleFor($ais)];
+    }
+
+    /**
+     * @return list<list<string>>
+     */
+    private static function requiredAlternatives(string $token): array
+    {
+        $spec = substr($token, strlen('req='));
+        $alternatives = [];
+
+        foreach (explode(',', $spec) as $group) {
+            if ($group === '') {
+                continue;
+            }
+
+            $alternatives[] = array_values(array_filter(explode('+', $group), fn (string $pattern): bool => $pattern !== ''));
+        }
+
+        return $alternatives;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function excludedPatterns(string $token): array
+    {
+        $spec = substr($token, strlen('ex='));
+
+        return array_values(array_filter(explode(',', $spec), fn (string $pattern): bool => $pattern !== ''));
     }
 
     /**

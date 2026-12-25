@@ -11,8 +11,10 @@ use Mmuqiitf\FilamentQrCode\Exceptions\InvalidGs1Exception;
  * One application identifier from the GS1 Barcode Syntax Dictionary.
  *
  * Length, character set, check digits (`csum`) and calendar dates (`yymmd0`,
- * `yymmdd`, `yyyymmdd`) are checked. Other linters (ISO codes, times, AI
- * pairing) are not.
+ * `yymmdd`, `yyyymmdd`) are always checked. Opt-in strict mode additionally
+ * checks times (`hh`, `hhmi`, `mi`, `ss`), ISO codes (`iso3166`,
+ * `iso3166999`, `iso3166alpha2`, `iso4217`, `iso5218`), and AI `req`/`ex`
+ * pairing rules.
  *
  * @internal Not an extension point. Use Gs1::parse() and Gs1::build().
  */
@@ -32,6 +34,8 @@ final readonly class AiRule
     /**
      * @param  list<array{optional: bool, kind: string, min: int, max: int, linters: list<string>}>  $components
      * @param  list<list<string>>|null  $digitalLinkQualifiers  null when this AI is not a Digital Link primary key; an empty list when it is a key with no qualifiers; otherwise alternative qualifier sequences in order
+     * @param  list<list<list<string>>>  $requiredGroups  all `req=` tokens on this AI; each token is a list of OR alternatives made of AND AI patterns
+     * @param  list<string>  $excludedPatterns  all `ex=` AI patterns that may not appear alongside this AI
      */
     public function __construct(
         public string $ai,
@@ -43,6 +47,8 @@ final readonly class AiRule
         public int $maxLength,
         public bool $digitalLinkAttribute = false,
         public ?array $digitalLinkQualifiers = null,
+        public array $requiredGroups = [],
+        public array $excludedPatterns = [],
     ) {}
 
     /**
@@ -51,7 +57,7 @@ final readonly class AiRule
      *
      * @return array{kind: string, reason: string}|null
      */
-    public function rejection(string $value): ?array
+    public function rejection(string $value, bool $strict = false): ?array
     {
         $length = strlen($value);
 
@@ -83,7 +89,7 @@ final readonly class AiRule
                 ];
             }
 
-            $lint = $this->lintRejection($component['linters'], $slice);
+            $lint = $this->lintRejection($component['linters'], $slice, $strict);
 
             if ($lint !== null) {
                 return $lint;
@@ -93,6 +99,43 @@ final readonly class AiRule
         }
 
         return $offset === $length ? null : ['kind' => InvalidGs1Exception::FORMAT, 'reason' => $this->formatReason()];
+    }
+
+    /**
+     * Why this AI cannot appear with `$presentAis` under strict GS1 `req=`/`ex=`
+     * pairing rules, or null when satisfied.
+     *
+     * @param  list<string>  $presentAis
+     * @return array{kind: string, reason: string}|null
+     */
+    public function pairingRejection(array $presentAis): ?array
+    {
+        foreach ($this->requiredGroups as $alternatives) {
+            if (! $this->hasRequiredAlternative($alternatives, $presentAis)) {
+                $expected = implode(', ', array_map(
+                    fn (array $group): string => implode('+', $group),
+                    $alternatives,
+                ));
+
+                return [
+                    'kind' => InvalidGs1Exception::MISSING_REQUIRED_AI,
+                    'reason' => "AI {$this->ai} ({$this->title}) requires one of {$expected}",
+                ];
+            }
+        }
+
+        foreach ($this->excludedPatterns as $pattern) {
+            foreach ($presentAis as $otherAi) {
+                if ($otherAi !== $this->ai && self::matchesAiPattern($pattern, $otherAi)) {
+                    return [
+                        'kind' => InvalidGs1Exception::EXCLUSIVE_AI,
+                        'reason' => "AI {$this->ai} ({$this->title}) cannot be combined with AI {$otherAi}",
+                    ];
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -147,7 +190,7 @@ final readonly class AiRule
      * @param  list<string>  $linters
      * @return array{kind: string, reason: string}|null
      */
-    private function lintRejection(array $linters, string $slice): ?array
+    private function lintRejection(array $linters, string $slice, bool $strict): ?array
     {
         foreach ($linters as $linter) {
             if ($linter === 'csum' && ! CheckDigit::validate($slice)) {
@@ -162,9 +205,126 @@ final readonly class AiRule
             if (in_array($linter, Gs1Date::LINTERS, true) && Gs1Date::resolve($linter, $slice) === null) {
                 return ['kind' => InvalidGs1Exception::DATE, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid date"];
             }
+
+            if (! $strict) {
+                continue;
+            }
+
+            $strictRejection = $this->strictLintRejection($linter, $slice);
+
+            if ($strictRejection !== null) {
+                return $strictRejection;
+            }
         }
 
         return null;
+    }
+
+    /**
+     * @return array{kind: string, reason: string}|null
+     */
+    private function strictLintRejection(string $linter, string $slice): ?array
+    {
+        return match ($linter) {
+            'hh' => $this->validRange($slice, 2, 0, 23)
+                ? null
+                : ['kind' => InvalidGs1Exception::TIME, 'reason' => "AI {$this->ai} ({$this->title}) has an invalid hour"],
+            'mi', 'ss' => $this->validRange($slice, 2, 0, 59)
+                ? null
+                : ['kind' => InvalidGs1Exception::TIME, 'reason' => "AI {$this->ai} ({$this->title}) has an invalid time"],
+            'hhmi' => $this->validRange(substr($slice, 0, 2), 2, 0, 23) && $this->validRange(substr($slice, 2, 2), 2, 0, 59)
+                ? null
+                : ['kind' => InvalidGs1Exception::TIME, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid time"],
+            'iso3166' => Gs1IsoCodes::isIso3166Numeric($slice)
+                ? null
+                : ['kind' => InvalidGs1Exception::ISO_CODE, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid ISO 3166-1 numeric country code"],
+            'iso3166999' => Gs1IsoCodes::isIso3166NumericOr999($slice)
+                ? null
+                : ['kind' => InvalidGs1Exception::ISO_CODE, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid ISO 3166-1 numeric country code or 999"],
+            'iso3166alpha2' => Gs1IsoCodes::isIso3166Alpha2($slice)
+                ? null
+                : ['kind' => InvalidGs1Exception::ISO_CODE, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid ISO 3166-1 alpha-2 country code"],
+            'iso4217' => Gs1IsoCodes::isIso4217Numeric($slice)
+                ? null
+                : ['kind' => InvalidGs1Exception::ISO_CODE, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid ISO 4217 numeric currency code"],
+            'iso5218' => Gs1IsoCodes::isIso5218($slice)
+                ? null
+                : ['kind' => InvalidGs1Exception::ISO_CODE, 'reason' => "AI {$this->ai} ({$this->title}) is not a valid ISO/IEC 5218 code"],
+            default => null,
+        };
+    }
+
+    private function validRange(string $digits, int $length, int $min, int $max): bool
+    {
+        if (strlen($digits) !== $length || ctype_digit($digits) !== true) {
+            return false;
+        }
+
+        $value = (int) $digits;
+
+        return $value >= $min && $value <= $max;
+    }
+
+    /**
+     * @param  list<list<string>>  $alternatives
+     * @param  list<string>  $presentAis
+     */
+    private function hasRequiredAlternative(array $alternatives, array $presentAis): bool
+    {
+        foreach ($alternatives as $group) {
+            $allMatched = true;
+
+            foreach ($group as $pattern) {
+                $matched = false;
+
+                foreach ($presentAis as $presentAi) {
+                    if (self::matchesAiPattern($pattern, $presentAi)) {
+                        $matched = true;
+
+                        break;
+                    }
+                }
+
+                if (! $matched) {
+                    $allMatched = false;
+
+                    break;
+                }
+            }
+
+            if ($allMatched) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function matchesAiPattern(string $pattern, string $ai): bool
+    {
+        $length = strlen($pattern);
+
+        if ($length !== strlen($ai)) {
+            return false;
+        }
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = $pattern[$i];
+
+            if ($char === 'n') {
+                if (! ctype_digit($ai[$i])) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if ($char !== $ai[$i]) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

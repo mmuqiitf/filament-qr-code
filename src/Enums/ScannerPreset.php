@@ -24,6 +24,8 @@ enum ScannerPreset: string
     }
 
     /**
+     * Barcode formats enabled by this preset.
+     *
      * @return list<BarcodeFormat>
      */
     public function formats(): array
@@ -61,6 +63,7 @@ enum ScannerPreset: string
         };
     }
 
+    /** Target camera decode rate (frames per second) for this preset. */
     public function fps(): int
     {
         return match ($this) {
@@ -73,6 +76,8 @@ enum ScannerPreset: string
     }
 
     /**
+     * Viewfinder scan region ratios (`width` and `height`) for this preset.
+     *
      * @return array{width: float, height: float}
      */
     public function scanRegion(): array
@@ -86,11 +91,13 @@ enum ScannerPreset: string
         };
     }
 
+    /** Whether this preset prefers the rear camera by default. */
     public function preferRearCamera(): bool
     {
         return true;
     }
 
+    /** Whether this preset enables torch/zoom camera controls when supported. */
     public function cameraControls(): bool
     {
         return true;

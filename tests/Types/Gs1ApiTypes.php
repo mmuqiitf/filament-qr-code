@@ -23,6 +23,7 @@ final class Gs1ApiTypes
             fill: ['01' => 'gtin', '10' => 'batch', '17' => 'expires_at', '3103' => 'net_weight_kg'],
             require: ['01', '17', 10],
             keepMissing: true,
+            strict: true,
         );
     }
 
@@ -32,12 +33,13 @@ final class Gs1ApiTypes
             fill: ['01' => 'gtin', '10' => 'batch', '21' => 'serial'],
             require: ['01'],
             store: 'label',
+            strict: true,
         );
     }
 
     public function collector(): QrCollector
     {
-        return QrCollector::make('codes')->gs1(require: ['01', '17', 10]);
+        return QrCollector::make('codes')->gs1(require: ['01', '17', 10], strict: true);
     }
 
     public function sequence(): QrScanSequence
@@ -46,6 +48,7 @@ final class Gs1ApiTypes
             fill: ['01' => 'gtin', '10' => 'batch', '17' => 'expires_at', '3103' => 'net_weight_kg'],
             require: ['01', '17', 10],
             keepMissing: true,
+            strict: true,
         );
     }
 
@@ -55,6 +58,7 @@ final class Gs1ApiTypes
             fill: ['01' => 'gtin', '10' => 'batch', '17' => 'expires_at'],
             require: ['01', 17],
             keepMissing: true,
+            strict: true,
         );
     }
 }

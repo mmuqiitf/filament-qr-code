@@ -23,9 +23,13 @@ final readonly class SequenceStepRule implements ValidationRule
             return;
         }
 
-        $codes = is_array($value) && $this->step->isRepeating() ? $value : [$value];
-
         $state = $this->component->getSequenceState();
+
+        if (! $this->component->isStepActive($this->step, $state)) {
+            return;
+        }
+
+        $codes = is_array($value) && $this->step->isRepeating() ? $value : [$value];
 
         // The count is re-read from live state, so it matches the browser's k / n.
         $limit = $this->step->isRepeating() ? $this->component->getRepeatLimit($this->step, $state) : null;
@@ -43,9 +47,11 @@ final readonly class SequenceStepRule implements ValidationRule
                 return;
             }
 
+            $normalized = $this->component->normalizeStepValue($this->step->getKey(), trim((string) $code));
+
             $result = $this->component->checkStep(
                 $this->step,
-                trim((string) $code),
+                is_scalar($normalized) ? (string) $normalized : trim((string) $code),
                 null,
                 $this->component->valuesBeforeStep($this->step, $state, $this->step->isRepeating() ? $position : null),
             );

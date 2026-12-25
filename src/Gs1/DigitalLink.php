@@ -23,9 +23,11 @@ final class DigitalLink
     /**
      * Read an uncompressed Digital Link URI (http or https, path and/or query).
      *
+     * @param  bool  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
+     *
      * @throws InvalidGs1Exception
      */
-    public static function parse(string $uri): ElementString
+    public static function parse(string $uri, bool $strict = false): ElementString
     {
         $original = $uri;
         $uri = trim($uri);
@@ -55,7 +57,7 @@ final class DigitalLink
         self::assertQualifierOrder($original, $primary, self::pathQualifiers($primary, $parts['path'] ?? ''));
 
         try {
-            return Gs1::build(self::associative($pairs));
+            return Gs1::build(self::associative($pairs), strict: $strict);
         } catch (InvalidGs1Exception $e) {
             throw new InvalidGs1Exception($original, $e->reason, $e, $e->kind, $e->ai);
         }
@@ -145,6 +147,7 @@ final class DigitalLink
         }
 
         $pairs = [];
+        $seen = [];
 
         for ($i = 0; $i < count($remaining); $i += 2) {
             $ai = rawurldecode($remaining[$i]);
@@ -154,6 +157,11 @@ final class DigitalLink
                 throw new InvalidGs1Exception($original, 'compressed Digital Link URIs are not supported', kind: InvalidGs1Exception::SYNTAX);
             }
 
+            if (in_array($ai, $seen, true)) {
+                throw new InvalidGs1Exception($original, "duplicate application identifier {$ai}", kind: InvalidGs1Exception::DUPLICATE_AI, ai: $ai);
+            }
+
+            $seen[] = $ai;
             $pairs[] = [$ai, self::normaliseValue($ai, $value)];
         }
 

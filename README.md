@@ -19,7 +19,7 @@ Features:
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
 > [!NOTE]
-> **New in 1.4: opt-in offline queue and idempotent replay.** With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector`, `QrCollectAction`, and statically linear server-checked `QrScanSequence` components (non-linear sequences still block). Each scan carries an id, and the server's scan ledger applies a scan sent twice only once. See [Offline queue and idempotent replay](docs/offline.md).
+> **New in 1.5:** validation parity (`validateItemUsing()`, `keepInvalid()`) across `QrCollector` and `QrCollectAction` with automatic scan-ledger deduplication for `handleCollectorScan()`, offline queueing for bounded `repeat(n)` `QrScanSequence` steps, opt-in strict GS1 syntax linters (`strict: true`), an opt-in `zxing-wasm` decoder adapter, and form-scoped Station Listener fallback (`fallbackExcludeSearchAndPassword()`). See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
 
 ---
 
@@ -177,7 +177,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [Getting started](docs/getting-started.md) | install to first working scan, step by step |
 | [Scanning](docs/scanning.md) | QR Scanner Field, Station Listener, Scan Sequence Container, focus handoff, server checks, continuous mode, runtime control, POS tutorial |
 | [Batch collecting](docs/collecting.md) | continuous inventory scanning in repeaters and tables |
-| [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger (1.4) |
+| [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger |
 | [Generating](docs/generating.md) | display components, download actions, ZIP export, facade, payloads |
 | [Label printing](docs/printing.md) | table print actions, Avery-style sheets, Digital Link and 2D barcodes on a label |
 | [Barcodes](docs/barcodes.md) | 1D barcodes: types, components, invalid values, accessibility, PHP API |
@@ -189,7 +189,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [API map](docs/api.md) | every public class, method, enum and config key (generated) |
 | [FAQ](docs/faq.md) | iOS torch, secure context, offline use, guns, multiple panels |
 | [Upgrade guide](UPGRADE.md) | breaking changes between versions |
-| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md) · [Offline queue](docs/recipes/offline-queue.md). Each one runs in the [example app](https://github.com/mmuqiitf/filament-qr-code-example), except the offline queue recipe. |
+| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md) · [ZXing-WASM decoder](docs/recipes/zxing-wasm-decoder.md) · [Offline queue](docs/recipes/offline-queue.md). Most recipes run in the [example app](https://github.com/mmuqiitf/filament-qr-code-example). |
 
 ### For AI agents and LLMs
 
@@ -217,7 +217,7 @@ php artisan qr-code:doctor
 | Sequence submit misses scanned values        | The form reads the steps from a different place than the sequence writes them | Give the sequence `->statePath()` and read it via `mergeSequenceState()`; the flat `{form}.{step}` paths follow the schema `statePath()`. |
 | Same burst handled twice                     | A custom key handler next to the package's wedge router                   | Register the handler with `FilamentQrCode.router.register()` so each burst has one owner ([Extension points](docs/extending.md#browser)).         |
 | Typed text becomes a "scan"                  | `minBarcodeLength` too low for a keyboard-heavy form                      | Raise `minBarcodeLength` to 4–6 on that component.                                                                                                |
-| Scan lands in the wrong input (e.g. search)  | Station Listener fell back to the first empty input in its own form       | `QrHardwareScannerListener::make([...])->fallbackToAnyInput(false)` (or `hardware_scanner.fallback_to_any_input => false`); listen for `qr-scan-unrouted`. |
+| Scan lands in the wrong input (e.g. search)  | Station Listener fell back to the first empty input in its own form       | `QrHardwareScannerListener::make([...])->fallbackExcludeSearchAndPassword()` (or `->fallbackToAnyInput(false)` / `hardware_scanner.fallback_to_any_input => false` to disable fallback and listen for `qr-scan-unrouted`). |
 | A slow or Bluetooth gun's short codes are missed | `min_fast_keys` (default 3) needs three gaps at scanner speed           | Lower it on that component with `->minFastKeys(1)` (or `hardware_scanner.min_fast_keys`).                                                         |
 | `nextField()` / listener misses a field      | Name does not match exactly                                               | Use the exact field name; nested paths like `items.0.sku` are supported, and `sku` never matches `parent_sku`.                                   |
 | Table page is slow with many QRs             | Eager modal data-URIs per row                                             | Keep `->lazyModal()` (default) and the persistent cache enabled; tune `generator.cache_ttl`.                                                      |

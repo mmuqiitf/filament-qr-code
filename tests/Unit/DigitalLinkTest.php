@@ -124,6 +124,7 @@ it('rejects Digital Link URIs that break the standard rules', function (string $
     'qualifier in the wrong order' => ['https://id.gs1.org/01/09521101530001/10/LOT-1/22/AB', 'order'],
     'mixed qualifier alternatives' => ['https://id.gs1.org/01/09521101530001/10/LOT-1/235/SERIAL', 'qualifier'],
     'no primary key' => ['https://id.gs1.org/10/LOT-1?17=251231', 'primary key'],
+    'duplicate AI in the path' => ['https://id.gs1.org/01/09521101530001/10/LOT-1/10/LOT-2', 'duplicate application identifier 10'],
     'not a URI' => ['id.gs1.org/01/09521101530001', 'Digital Link'],
     'compressed-looking extra path segment' => ['https://id.gs1.org/01/09521101530001/ASadw', 'not supported'],
 ]);

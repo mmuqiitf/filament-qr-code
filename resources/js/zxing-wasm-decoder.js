@@ -177,7 +177,10 @@ export function createZxingWasmDecoderModule({
                 const resolver = locateFile ?? ((file, prefix) => (file.endsWith('.wasm') ? wasmUrl : `${prefix}${file}`));
                 preparedPromise = Promise.resolve(prepareZXingModule({
                     overrides: { locateFile: resolver },
-                }));
+                })).catch((error) => {
+                    preparedPromise = null;
+                    throw error;
+                });
             } else {
                 preparedPromise = Promise.resolve();
             }

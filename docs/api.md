@@ -41,7 +41,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `formatScannedValue(string $rawValue): mixed` | Run the scanFormat() closure on a value (programmatic only; live scans use normalizeUsing()). |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
 | `handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
 | `hardwareInput(HardwareInputScope\|Closure $scope = HardwareInputScope::Focus, Closure\|bool $enabled = true): static` | Focus: wedge scans reach this field only while it has focus (default). Page: the field also catches wedge scans when no scan field has focus. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
@@ -95,7 +95,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `fallbackExcludeSearchAndPassword(Closure\|bool $condition = true): static` | Exclude `search` and `password` inputs from fallbackToAnyInput() matching (config `hardware_scanner.fallback_exclude_search_and_password`). |
 | `fallbackToAnyInput(Closure\|bool $condition = true): static` | Fill the first empty input in this listener's form when no registered field is free; false dispatches `qr-scan-unrouted` (config `hardware_scanner.fallback_to_any_input`). |
 | `fields(Closure\|array $fields): static` | Field names (dot paths allowed) the listener routes scans into. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null, Closure\|bool $strict = false): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
 | `handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
@@ -136,7 +136,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `getRepeatLimit(ScanStep $step, array $values): ?int` | Resolved repeat(n) count for a step. |
 | `getStepValuePath(string $key): string` | Where each step's value lives in Livewire state: the component's own state path when it has one, else the flat per-step path. |
 | `goToStep(string $step): void` | Move the browser to a step (page code). |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Default GS1 rules for every step that does not set its own gs1(). `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. A step-level `ScanStep::gs1()` wins for that step. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Default GS1 rules for every step that does not set its own gs1(). `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. A step-level `ScanStep::gs1()` wins for that step. |
 | `handleStepScan(string $step, string $code, string $source, ?string $scanId = null, ?string $queuedAt = null, bool $deferCompletion = false): array` | Run the server checks for one step scan; called by the sequence JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `isSequenceComplete(?array $mergedState = null): bool` | Whether every required step has a value. |
@@ -186,7 +186,7 @@ Getters (read the resolved option; used by the views): `getAutoSubmitMethod()`, 
 | `allowDuplicates(Closure\|bool $condition = true): ScanStep` | Accept the same code more than once in a repeat step. |
 | `finishWith(Closure\|string\|null $code): ScanStep` | A scan that finishes this repeat step instead of being stored. |
 | `static fromField(string\|int $index, mixed $field): ?ScanStep` | Adapter for the legacy fields() shapes: 'key', 'key' => 'Label' and ['key' => ..., 'label' => ...]. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): ScanStep` | Read this step's scan as a GS1 element string. The step stores the normalized bracketed form. `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. `$require` lists AIs every scan must carry. A label that is not valid GS1, or misses a required AI, is rejected before any state is written. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): ScanStep` | Read this step's scan as a GS1 element string. The step stores the normalized bracketed form. `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. `$require` lists AIs every scan must carry. A label that is not valid GS1, or misses a required AI, is rejected before any state is written. |
 | `label(Closure\|string\|null $label): ScanStep` | Step label shown in the progress list. |
 | `lookup(Closure\|string $model, Closure\|string $column = 'code', ?Closure $modifyQueryUsing = null): ScanStep` | Find a model by the scanned code; the scan is rejected when none matches. |
 | `lookupUsing(?Closure $resolver, bool $fallback = false): ScanStep` | Find the step's record yourself. Replaces lookup() unless $fallback, when it runs only after the model lookup found nothing. |
@@ -225,7 +225,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `distinctItems(Closure\|bool $condition = true): static` | Server-side duplicate guard to match the client-side allowDuplicates(false): identical codes fail submit-time validation. |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `importCollectorCsv(string $csv, ?array $existing = null): array` | Parse and validate a CSV upload against the collector's normalizer, GS1, itemRules, duplicates, and maxItems settings. |
 | `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code; on QrCollector, form submit also fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
@@ -267,7 +267,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Live check used by the collector. Empty rules pass. |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
 | `handleScan(string $code, mixed $livewire = null): mixed` | Invoke the registered onScan callback for a collected code. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code; on QrCollector, form submit also fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
@@ -623,8 +623,8 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `static build(array $elements): ElementString` | Build an element string from application identifier => value, in order. Write keys as strings (`'01'`, `'10'`). PHP stores `'10'` as an int key; that is cast back. A leading zero (`'01'`, `'00'`) only survives as a string. |
-| `static parse(string $input): ElementString` | Read an element string into application identifiers. An http or https GS1 Digital Link URI is parsed by DigitalLink::parse(). |
+| `static build(array $elements, bool $strict = false): ElementString` | Build an element string from application identifier => value, in order. Write keys as strings (`'01'`, `'10'`). PHP stores `'10'` as an int key; that is cast back. A leading zero (`'01'`, `'00'`) only survives as a string. |
+| `static parse(string $input, bool $strict = false): ElementString` | Read an element string into application identifiers. An http or https GS1 Digital Link URI is parsed by DigitalLink::parse(). |
 
 ### `DigitalLink`
 
@@ -633,7 +633,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | Method | Purpose |
 | --- | --- |
 | `static build(ElementString\|array $elements, ?string $domain = null): string` | Write a Digital Link URI. Qualifiers follow the dictionary order in the path; other data attributes go in the query string. `$domain` overrides `qr-code.gs1.digital_link.domain` (default https://id.gs1.org). |
-| `static parse(string $uri): ElementString` | Read an uncompressed Digital Link URI (http or https, path and/or query). |
+| `static parse(string $uri, bool $strict = false): ElementString` | Read an uncompressed Digital Link URI (http or https, path and/or query). |
 
 ### `CheckDigit`
 
@@ -700,6 +700,17 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | --- | --- |
 | `check(ScanCheckContext $context): string\|bool\|null` | Return null or true to pass, false to reject with the default message, or a string to reject with that message. |
 
+### `ScanLedger`
+
+`Mmuqiitf\FilamentQrCode\Contracts\ScanLedger` — Remembers which scan ids the server has already processed, so a scan the browser sends again (a retry after a lost response, or a queued scan replayed after a reconnect) is not applied twice. The default is CacheScanLedger; bind your own implementation to ScanLedger::class to store the ids elsewhere.
+
+| Method | Purpose |
+| --- | --- |
+| `claim(string $key): bool` | Reserve $key for the caller while it processes the scan. Return false when another request holds it. The reservation must expire on its own if the holder dies, and it must remember which caller owns it. |
+| `complete(string $key, array $outcome): void` | Record the outcome of a finished scan and drop this caller's reservation. Do not drop a reservation another caller acquired after this one expired. |
+| `outcome(string $key): ?array` | The stored outcome of a finished scan, or null when none is recorded. |
+| `release(string $key): void` | Drop this caller's reservation without recording an outcome, so the scan can be retried. A caller that does not hold $key must leave it alone. |
+
 ### `ScanCheckContext`
 
 `Mmuqiitf\FilamentQrCode\Support\ScanCheckContext` — What a ScanCheckStage sees: the code after normalizing and the record the lookup found.
@@ -707,6 +718,35 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | Method | Purpose |
 | --- | --- |
 | `__construct(string $code, ?ScanInput $source, mixed $record, ?object $component = null, ?ScanStep $step = null, array $values = [])` | Built by the package; read its properties in a check stage. |
+
+### `ScanReplay`
+
+`Mmuqiitf\FilamentQrCode\Support\ScanReplay` — Makes your own side effect exactly-once per scan id: inserting a row, decrementing stock, calling an API. The scan funnels already skip onScanned() and the events for a scan id they have seen; use this in code they do not cover (a collector's host handler, a Collect Action).
+
+| Method | Purpose |
+| --- | --- |
+| `static once(?string $scanId, Closure $callback, string $scope = 'default'): bool` | Run $callback unless $scanId was already finished in $scope. Returns true when it ran, false when that id was already finished. A null or malformed id always runs, so the same code works for scans sent without an id. If another request still holds the id, throws ScanReplayInFlightException instead of returning false: false does not mean "still running". If $callback throws, the id is released and a retry runs it again. |
+
+### `ScanReplayContext`
+
+`Mmuqiitf\FilamentQrCode\Support\ScanReplayContext` — Who a scan was sent as: the client's scan id, and when the scan happened if the browser held it back (queued) and sent it later. Events and onScanned() callbacks receive it as $replay when the browser sent a scan id.
+
+| Method | Purpose |
+| --- | --- |
+| `__construct(string $scanId, ?string $queuedAt = null)` | Create replay context from a validated scan UUID and optional ISO 8601 UTC queue timestamp. |
+| `static fromClient(?string $scanId, ?string $queuedAt = null): ?ScanReplayContext` | Null when there is no valid scan id: the scan is then processed like any other, with no deduplication. |
+| `replayed(): bool` | True when the browser held the scan back and sent it later. |
+| `toContext(): array` | Keys added to QrCodeScanned::$context, and so to the audit log. |
+
+### `ScanLedgerUnavailableException`
+
+`Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException` — The scan ledger cannot record scan ids, usually because its cache store has no lock support (the apc driver, some custom stores). Scans sent with a scan id get a final `ledger_unavailable` answer instead of being retried. Point qr-code.scan.queue.ledger.store at redis, database, memcached, dynamodb or file; `php artisan qr-code:doctor` checks it.
+
+
+### `ScanReplayInFlightException`
+
+`Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException` — Another request still holds this scan id. The callback did not run. Retry; a false return from ScanReplay::once() means the id was already finished, not this.
+
 
 ### `DistinctCodes`
 
@@ -768,6 +808,14 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | --- | --- |
 | `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [], ?ScanReplayContext $replay = null)` | Dispatched when a server-checked scan fails its checks. |
 
+### `ScanReplayDeduplicated`
+
+`Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated`
+
+| Method | Purpose |
+| --- | --- |
+| `__construct(string $scanId, array $outcome, ?string $field = null, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null)` | Dispatched when a scan id the server already processed arrives again (a retry after a lost response, or a replayed queued scan). The scan's side effects and its other events do not run again. |
+
 ### `ScanSequenceCompleted`
 
 `Mmuqiitf\FilamentQrCode\Events\ScanSequenceCompleted`
@@ -820,6 +868,13 @@ Cases: `Focus` (`focus`), `Page` (`page`)
 Cases: `JumpToStep` (`jump_to_step`), `Restart` (`restart`)
 
 
+### `OfflineMode`
+
+`Mmuqiitf\FilamentQrCode\Enums\OfflineMode` — What a camera surface does when the browser is offline.
+
+Cases: `Banner` (`banner`), `Block` (`block`), `Queue` (`queue`), `Off` (`off`)
+
+
 ### `OptionsSync`
 
 `Mmuqiitf\FilamentQrCode\Enums\OptionsSync` — When the browser picks up options changed on the server: on every Livewire re-render (Morph) or only on an explicit refresh event (Refresh).
@@ -834,6 +889,13 @@ Cases: `Morph` (`morph`), `Refresh` (`refresh`)
 Cases: `Svg` (`svg`), `Png` (`png`)
 
 Getters (read the resolved option; used by the views): `getExtension()`, `getMimeType()`
+
+### `QueueSubmitGuard`
+
+`Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard` — What happens when a form is submitted while the offline queue still holds scans.
+
+Cases: `Block` (`block`), `Warn` (`warn`), `Off` (`off`)
+
 
 ### `RepeatComplete`
 
@@ -858,6 +920,22 @@ Cases: `Camera` (`camera`), `Hardware` (`hardware`), `Upload` (`upload`), `Manua
 
 Cases: `Single` (`single`), `Continuous` (`continuous`)
 
+
+### `ScannerPreset`
+
+`Mmuqiitf\FilamentQrCode\Enums\ScannerPreset`
+
+Cases: `Retail` (`retail`), `Warehouse` (`warehouse`), `Inventory` (`inventory`), `Ticketing` (`ticketing`), `Gs1` (`gs1`)
+
+| Method | Purpose |
+| --- | --- |
+| `cameraControls(): bool` | Whether this preset enables torch/zoom camera controls when supported. |
+| `formats(): array` | Barcode formats enabled by this preset. |
+| `fps(): int` | Target camera decode rate (frames per second) for this preset. |
+| `preferRearCamera(): bool` | Whether this preset prefers the rear camera by default. |
+| `scanRegion(): array` | Viewfinder scan region ratios (`width` and `height`) for this preset. |
+
+Getters (read the resolved option; used by the views): `getLabel()`
 
 ## Config keys
 

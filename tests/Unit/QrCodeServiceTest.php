@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Support\Facades\Cache;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
+use Mmuqiitf\FilamentQrCode\Rendering\HexColor;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 
 it('can generate an SVG QR code', function () {
@@ -180,4 +181,26 @@ it('keeps short-caption canvases at the QR width', function () {
     $png = QrCodeService::make()->size(180)->withText('OK')->generate('PRD-1001')->getRaw();
 
     expect(imagesx(imagecreatefromstring($png)))->toBe(180);
+});
+
+it('preserves a prior font() call when withText() omits fontPath', function () {
+    $service = QrCodeService::make()->font('/tmp/custom.ttf')->withText('HELLO');
+    $reflection = new ReflectionProperty($service, 'fontPath');
+
+    expect($reflection->getValue($service))->toBe('/tmp/custom.ttf');
+});
+
+it('sanitizes slashes and control characters in download() and stream() filenames', function () {
+    $service = QrCodeService::make()->generate('PRD-1001');
+
+    expect($service->download("ACME/123\\456\n")->headers->get('Content-Disposition'))
+        ->toContain('ACME-123-456.svg')
+        ->and($service->stream('///')->headers->get('Content-Disposition'))
+        ->toContain('qrcode.svg');
+});
+
+it('normalizes bare and short hex colors for ImagickPixel compatibility', function () {
+    expect(HexColor::normalize('0f172a'))->toBe('#0f172a')
+        ->and(HexColor::normalize('#fff'))->toBe('#ffffff')
+        ->and(HexColor::normalize('0F172A'))->toBe('#0f172a');
 });

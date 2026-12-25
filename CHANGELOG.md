@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
+### Added
+
+- `QrCollector` and `QrCollectAction` validation parity: shared `HasCollectorChecks` trait with `validateItemUsing(?Closure $callback)` and opt-in `keepInvalid(bool|Closure $condition = true)` (defaults to `false` until `2.0`), plus `normalizeWith()`, `gs1()`, and `itemRules()` parity on `QrCollectAction` routed through the single `$wire` funnel.
+- Offline queue support for bounded `repeat(int $n)` steps in `QrScanSequence`: queues item scans with local `k / n` progress and pending chips, supports `finishWith()` / **Done** on `RepeatComplete::Wait`, defers completion/`autoSubmit()` until queue drain, and halts at the head on failing items for Retry, Rescan/Edit, Skip, or Discard. Conditional (`when()`), `optional()`, `continuous()`, open-ended `repeat()`, and dynamic `repeat(Closure)` sequences remain `OfflineMode::Block`.
+- Opt-in `zxing-wasm` camera decoder adapter (`resources/js/zxing-wasm-decoder.js`) with `textMode: 'Plain'` (preserving GS1 `\x1D`), 12-digit UPC-A normalization, `qrbox` cropping, `multiCode` support, Vite `.wasm?url` self-hosting recipe, CSP `'wasm-unsafe-eval'` notes, headless Chromium benchmark, and 2.0 go/no-go evaluation (`docs/recipes/zxing-wasm-decoder.md`). `html5-qrcode` remains the default fallback in `1.x`.
+- Station Listener `fallbackExcludeSearchAndPassword()` (config `hardware_scanner.fallback_exclude_search_and_password`, default `false`) to skip `search` and `password` inputs during `fallbackToAnyInput()` matching.
+- Opt-in strict GS1 syntax linters (`strict: true` on `Gs1::parse()`, `Gs1::build()`, `DigitalLink::parse()`, and `->gs1()` across scanner, listener, collector, collect action, sequence, and step): enforces time linters (`hh`, `mi`, `ss`, `hhmi`), ISO codes (`iso3166`, `iso3166999`, `iso3166alpha2`, `iso4217`, `iso5218`), and AI `req=`/`ex=` pairing rules from the vendored GS1 Barcode Syntax Dictionary while keeping default `strict: false` non-breaking. Adds `InvalidGs1Exception` constants (`TIME`, `ISO_CODE`, `MISSING_REQUIRED_AI`, `EXCLUSIVE_AI`) and translated `gs1_invalid_time`, `gs1_invalid_iso_code`, `gs1_missing_required_ai`, and `gs1_exclusive_ai` strings across all 7 locales.
+- 2.0 readiness: `qr-code:doctor` now notes planned `2.0` defaults for `hardware_scanner.fallback_to_any_input`, `generator.logo_base_paths`, and `image_route.ttl`/`throttle` (and warns when only one of `ttl` or `throttle` is unset). Marked the `@internal` backwards-compatibility shim `Support\QrZipArchive` as `@deprecated` in favor of `Rendering\QrZipArchiver::pack()`.
+
+### Changed
+
+- Moved `Rendering\QrRenderCache` state into a container-bound singleton with `qr-code.generator.cache_store` config fallback, O(1) FIFO L1 eviction on L2 hits, atomic version bumps, zero/negative TTL guarding, per-container `WeakMap` fallback, and lazy Octane memory flushes (`RequestReceived`, `TaskReceived`, `TickReceived`). Public `1.x` static cache helpers remain unchanged.
+- `handleCollectorScan($code, $scanId, $queuedAt)` on `QrCollector` and `QrCollectAction` is now automatically deduplicated in `ScanLedger` via `ScanReplayGuard`: retrying a lost hook response past `max_age_minutes` returns `duplicate: true` without re-running the hook (firing `ScanReplayDeduplicated`), while unseen stale scans still reject with `scan_replay_expired`.
+- Rebuilt `resources/dist/*` with `vite 8.4.4`.
+- Included `docs/offline.md` in `llms-full.txt` and added the 1.3.2–1.4.x public offline-queue and preset symbols to `docs/api.md`.
+
+### Fixed
+
+- Station Listener `fallbackToAnyInput()` now skips `[data-qr-ignore]` inputs and containers and preserves pre-burst `origin.value` so focused fallback writes are not wiped by `restoreOrigin()`.
+- Station Listener `advanceToNextEmpty()` now scopes lookups to `currentInput.closest('form')` and skips `[data-qr-ignore]` inputs instead of jumping across sibling forms.
+- Hardened `QrCollectAction` authorization checks, offline queue head-skip/follow-up drain, and modal close-guard deduplication.
+- `QrScanSequence::normalizeStepValue()` now maps element-wise over `repeat()` step arrays instead of passing the array directly to `normalizeStepUsing()` closures.
+- `SequenceStepRule` now skips inactive `when()` steps and applies step normalization instead of only `trim()`.
+- `DigitalLink::parse()` now rejects duplicate AIs inside the URL path itself with `InvalidGs1Exception::DUPLICATE_AI`.
+- Stopped emitting a duplicate `qr-hardware-scanned` event when a Station Listener hands a burst off to a server-checked `QrScanner`.
+- Prevented `QrScanner::normalizeUsing()` from invoking the normalizer twice on accepted live and typed GS1 scans.
+- `QrScanSequence::focusCurrentStepInput()` now matches `[data-qr-step]` via `getAttribute()` instead of unescaped CSS selector interpolation.
+- Hardened `qr-sequence.js` `applyPendingOptions()` against options arriving mid-apply and guarded `loadCameras()`, `retryCamera()`, and `startScanner()` with `cameraRun` across async decoder/device loads.
+- `QrColumn::getModalExtension()` now returns `'png'` when a logo forces PNG rasterization.
+- `QrCodeService::withText()` now preserves a prior `font()` path when `$fontPath` is omitted (`null`).
+- `QrCaptionCompositor::withImagick()` now normalizes bare/short hex colors via `HexColor::normalize()` instead of silently degrading to GD bitmap fonts.
+- `QrCodeService::download()` and `stream()` (covering `DownloadQrAction`) now sanitize slashes and control characters in filenames, falling back to `qrcode` when empty.
+- `QrImageController` now accepts lowercase `ec` levels (`l`/`m`/`q`/`h`) and returns `422` instead of `500` on `BaconQrCode\Exception\WriterException`.
+- `zxing-wasm-decoder.js` now clears a rejected `ensurePrepared()` promise so transient `.wasm` fetch failures can be retried.
+
 ## [1.4.3] - 2026-12-17
 
 ### Fixed

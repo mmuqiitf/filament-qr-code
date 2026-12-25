@@ -218,6 +218,33 @@ describe('QrScanner on the router', () => {
         expect(hardware).toEqual([{ value: 'PRD-1001', field: 'sku' }]);
     });
 
+    it('emits qr-hardware-scanned once when a listener hands off to a server-checked QrScanner', async () => {
+        document.body.innerHTML = `${scannerMarkup('sku')}<div id="listener"></div>`;
+        mountInto('listener', qrHardwareScannerListenerComponent({
+            fields: ['sku'],
+            sound: false,
+            vibrate: false,
+            autoFocusNext: false,
+        }));
+        const wire = createWireSpy();
+        wire.callSchemaComponentMethod = vi.fn(() => Promise.resolve({
+            passes: true,
+            code: 'PRD-2002',
+            source: 'hardware',
+            message: null,
+            record_key: 1,
+        }));
+        mountScanner('sku', { serverCheck: true, componentKey: 'form.sku' }, wire);
+        const hardware = captureEvents('qr-hardware-scanned');
+
+        typeBurst('PRD-2002');
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(wire.callSchemaComponentMethod).toHaveBeenCalledTimes(1);
+        expect(hardware).toEqual([{ value: 'PRD-2002', field: 'sku' }]);
+    });
+
     it('a checking scanner refuses the burst so it falls through', () => {
         document.body.innerHTML = `${scannerMarkup('sku')}<div id="collector"></div>`;
         const { scanner } = mountScanner('sku');

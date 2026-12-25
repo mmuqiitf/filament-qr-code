@@ -145,6 +145,14 @@ it('still accepts short and long hex colours by default', function (string $colo
     $this->get(URL::signedRoute('filamentQrCode.image', ['data' => 'C', 'foreground' => $color]))->assertOk();
 })->with(['#fff', '#0f172a', '0f172a']);
 
+it('accepts lowercase ec levels and turns WriterException into 422', function () {
+    $this->get(URL::signedRoute('filamentQrCode.image', ['data' => 'LOWER-EC', 'ec' => 'q']))->assertOk();
+
+    // High EC byte-mode QR capacity is 1273 bytes; 2000 bytes passes max:2000 validation and throws WriterException.
+    $this->get(URL::signedRoute('filamentQrCode.image', ['data' => str_repeat('A', 2000), 'ec' => 'H']))
+        ->assertStatus(422);
+});
+
 it('answers 422 instead of redirecting for any invalid input', function (array $params) {
     $this->get(URL::signedRoute('filamentQrCode.image', $params))
         ->assertStatus(422);

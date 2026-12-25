@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Mmuqiitf\FilamentQrCode\Concerns\HasQrDownload;
 use Mmuqiitf\FilamentQrCode\Rendering\QrZipArchiver;
-use Mmuqiitf\FilamentQrCode\Support\QrZipArchive;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DownloadQrBulkAction extends BulkAction
@@ -38,7 +37,7 @@ class DownloadQrBulkAction extends BulkAction
                 return null;
             }
 
-            $archive = QrZipArchive::fromFiles($files);
+            $archive = (new QrZipArchiver)->pack($files);
             $zipName = (string) $this->evaluate($this->zipName);
 
             return response()->streamDownload(

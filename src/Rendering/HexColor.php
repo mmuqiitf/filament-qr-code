@@ -11,6 +11,13 @@ use InvalidArgumentException;
  */
 final class HexColor
 {
+    public static function normalize(string $hex): string
+    {
+        $rgb = self::toRgb($hex);
+
+        return sprintf('#%02x%02x%02x', $rgb['r'], $rgb['g'], $rgb['b']);
+    }
+
     /**
      * @return array{r: int<0, 255>, g: int<0, 255>, b: int<0, 255>}
      */

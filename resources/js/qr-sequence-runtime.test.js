@@ -280,4 +280,39 @@ describe('QrScanSequence control API', () => {
         expect(sequence.announcement).toContain('Scanning is blocked while this page is offline.');
         expect(sequence.rejectionReasons).toContain('Scanning is blocked while this page is offline.');
     });
+
+    it('escapes special characters in step keys when focusing the current step input', () => {
+        const key = 'part"1[a]';
+        const { sequence, element } = mountSequence({
+            payload: basePayload({
+                fields: [{ key, label: 'Part 1' }],
+                steps: [{ key, optional: false, sticky: false, repeating: false, repeat: null, active: true }],
+            }),
+        });
+        const input = document.createElement('input');
+        input.setAttribute('data-qr-step', key);
+        element.appendChild(input);
+
+        expect(sequence.focusCurrentStepInput()).toBe(true);
+        expect(document.activeElement).toBe(input);
+    });
+
+    it('does not start the camera if stopScanner() runs while loadCameras() is pending', async () => {
+        const { sequence } = mountSequence();
+        await flush();
+        let finishLoad;
+        sequence.selectedDeviceId = null;
+        sequence.loadCameras = vi.fn(() => new Promise((resolve) => {
+            finishLoad ??= resolve;
+        }));
+        const startSpy = vi.spyOn(sequence, 'currentQrbox');
+
+        const pending = sequence.startScanner();
+        await sequence.stopScanner();
+        finishLoad();
+        await pending;
+
+        expect(sequence.loadCameras).toHaveBeenCalledTimes(1);
+        expect(startSpy).not.toHaveBeenCalled();
+    });
 });

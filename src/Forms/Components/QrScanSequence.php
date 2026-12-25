@@ -106,10 +106,11 @@ class QrScanSequence extends Component implements HasValidationRules
      * @param  array<int|string, string>|Closure  $fill  AI => field, e.g. `['01' => 'gtin', '17' => 'expires_at']`
      * @param  list<int|string>|Closure  $require  AIs every scan must carry, e.g. `['01', '17']`
      * @param  bool|Closure  $keepMissing  keep a mapped field's value when an accepted label lacks its AI (default: empty it)
+     * @param  bool|Closure  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
      */
-    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false): static
+    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, bool|Closure $strict = false): static
     {
-        $this->configureGs1($fill, $require, $keepMissing);
+        $this->configureGs1($fill, $require, $keepMissing, $strict);
 
         return $this;
     }
@@ -260,15 +261,19 @@ class QrScanSequence extends Component implements HasValidationRules
      */
     public function normalizeStepValue(string $fieldKey, mixed $value): mixed
     {
-        if ($this->stepNormalizer instanceof Closure) {
-            return $this->evaluate($this->stepNormalizer, [
-                'field' => $fieldKey,
-                'rawValue' => $value,
-                'state' => $value,
-            ]);
+        if (! $this->stepNormalizer instanceof Closure) {
+            return $value;
         }
 
-        return $value;
+        if (is_array($value)) {
+            return array_map(fn (mixed $item): mixed => $this->normalizeStepValue($fieldKey, $item), $value);
+        }
+
+        return $this->evaluate($this->stepNormalizer, [
+            'field' => $fieldKey,
+            'rawValue' => $value,
+            'state' => $value,
+        ]);
     }
 
     /**

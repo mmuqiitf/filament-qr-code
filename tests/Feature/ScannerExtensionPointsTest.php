@@ -85,12 +85,21 @@ it('evaluates lookup model and column closures', function (): void {
 });
 
 it('normalizes on the server before rules and lookup', function (): void {
-    ['result' => $result, 'test' => $test] = extScan(fn (QrScanner $scanner) => $scanner
-        ->normalizeUsing(fn (string $code): string => strtoupper(str_replace(' ', '-', $code)))
-        ->validateUsing(['starts_with:SKU-'])
-        ->lookup(ScanCheckProduct::class, 'sku'), 'sku 1');
+    $calls = 0;
 
-    expect($result)->toMatchArray(['passes' => true, 'code' => 'SKU-1']);
+    ['result' => $result, 'test' => $test] = extScan(function (QrScanner $scanner) use (&$calls): QrScanner {
+        return $scanner
+            ->normalizeUsing(function (string $code) use (&$calls): string {
+                $calls++;
+
+                return strtoupper(str_replace(' ', '-', $code));
+            })
+            ->validateUsing(['starts_with:SKU-'])
+            ->lookup(ScanCheckProduct::class, 'sku');
+    }, 'sku 1');
+
+    expect($result)->toMatchArray(['passes' => true, 'code' => 'SKU-1'])
+        ->and($calls)->toBe(1);
     $test->assertSet('data.sku', 'SKU-1');
 });
 

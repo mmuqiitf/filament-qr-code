@@ -159,3 +159,53 @@ it('returns null for a decimal on a field without implied decimals', function ()
         ->and($gs1->decimal('3103'))->toBeNull()
         ->and($gs1->elements()[0]->decimal())->toBeNull();
 });
+
+it('keeps time, ISO, and AI pairing linters off by default and enforces them when strict is true', function (string $input, string $kind, string $ai): void {
+    expect(Gs1::parse($input))->not->toBeNull();
+
+    try {
+        Gs1::parse($input, strict: true);
+        $this->fail("Expected InvalidGs1Exception [{$kind}] for [{$input}]");
+    } catch (InvalidGs1Exception $exception) {
+        expect($exception->kind)->toBe($kind)
+            ->and($exception->ai)->toBe($ai);
+    }
+})->with([
+    'invalid hhmi hour' => ['(01)09521101530001(7003)2612312400', InvalidGs1Exception::TIME, '7003'],
+    'invalid hhmi minute' => ['(01)09521101530001(7003)2612311260', InvalidGs1Exception::TIME, '7003'],
+    'invalid 8008 hour' => ['(01)09521101530001(8008)26123125', InvalidGs1Exception::TIME, '8008'],
+    'invalid 8008 minute' => ['(01)09521101530001(8008)2612311460', InvalidGs1Exception::TIME, '8008'],
+    'invalid 8008 second' => ['(01)09521101530001(8008)261231143060', InvalidGs1Exception::TIME, '8008'],
+    'invalid iso3166 numeric' => ['(01)09521101530001(422)999', InvalidGs1Exception::ISO_CODE, '422'],
+    'invalid iso3166999 numeric' => ['(01)09521101530001(7030)998ABC', InvalidGs1Exception::ISO_CODE, '7030'],
+    'invalid iso3166 alpha-2' => ['(00)000952110153000018(4307)ZZ', InvalidGs1Exception::ISO_CODE, '4307'],
+    'lowercase iso3166 alpha-2' => ['(00)000952110153000018(4307)us', InvalidGs1Exception::ISO_CODE, '4307'],
+    'invalid iso4217 currency' => ['(01)09521101530001(30)1(3932)000199', InvalidGs1Exception::ISO_CODE, '3932'],
+    'invalid iso5218 sex' => ['(8018)123456789012345675(7252)3', InvalidGs1Exception::ISO_CODE, '7252'],
+    'missing req AI on standalone lot' => ['(10)LOT-1', InvalidGs1Exception::MISSING_REQUIRED_AI, '10'],
+    'missing second req token on 250' => ['(01)09521101530001(250)SEC1', InvalidGs1Exception::MISSING_REQUIRED_AI, '250'],
+    'exclusive 01 with 02 and 37' => ['(01)09521101530001(02)09521101530001(37)1', InvalidGs1Exception::EXCLUSIVE_AI, '01'],
+    'exclusive 01 with 03' => ['(01)09521101530001(03)09521101530001', InvalidGs1Exception::EXCLUSIVE_AI, '03'],
+    'exclusive wildcard 310n' => ['(01)09521101530001(3102)000125(3103)001250', InvalidGs1Exception::EXCLUSIVE_AI, '3102'],
+]);
+
+it('accepts valid time, ISO, and paired element strings in strict mode including Digital Link', function (string $input): void {
+    expect(Gs1::parse($input, strict: true))->not->toBeNull();
+})->with([
+    'valid 7003 time' => ['(01)09521101530001(7003)2612312359'],
+    'valid 8008 optional mi/ss omitted' => ['(01)09521101530001(8008)26123100'],
+    'valid 8008 full hhmmss' => ['(01)09521101530001(8008)261231235959'],
+    'valid iso3166 numeric' => ['(01)09521101530001(422)360'],
+    'valid iso3166999 allows 999' => ['(01)09521101530001(7030)999ABC'],
+    'valid iso3166 alpha-2' => ['(00)000952110153000018(4307)ID'],
+    'valid iso4217 currency' => ['(01)09521101530001(30)1(3932)978199'],
+    'valid iso5218 sex' => ['(8018)123456789012345675(7252)2'],
+    'valid multi-req on 250' => ['(01)09521101530001(21)SER1(250)SEC1'],
+    'single 3103 does not conflict with ex=310n' => ['(01)09521101530001(3103)001250'],
+    'valid Digital Link with paired lot' => ['https://id.gs1.org/01/09521101530001/10/LOT-1?422=840'],
+]);
+
+it('propagates strict mode through DigitalLink::parse()', function (): void {
+    expect(fn () => Gs1::parse('https://id.gs1.org/01/09521101530001?422=999', strict: true))
+        ->toThrow(InvalidGs1Exception::class, 'ISO 3166-1');
+});

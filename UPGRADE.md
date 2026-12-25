@@ -1,5 +1,29 @@
 # Upgrade guide
 
+## From 1.4.3 to 1.5.0
+
+Run `php artisan filament:assets`. The updated JavaScript, CSS, and Blade views include collector validation parity, bounded `repeat(n)` sequence offline queueing, and Station Listener fallback/focus fixes.
+
+- **New config key (non-breaking default).** `hardware_scanner.fallback_exclude_search_and_password` defaults to `false` (matching `1.x`). Copy it into a published `config/qr-code.php` if you want `fallbackToAnyInput()` to skip `search` and `password` inputs, or call `->fallbackExcludeSearchAndPassword()` per listener.
+- **Collector parity & hook ledger deduplication.** `QrCollectAction` now shares `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, and `keepInvalid()` with `QrCollector`. `handleCollectorScan($code, $scanId, $queuedAt)` is now automatically deduplicated in `ScanLedger` (no manual `ScanReplay::once()` required for the hook itself; keep `ScanReplay::once()` only for custom scopes shared outside the hook).
+- **Bounded `repeat(n)` sequence offline queue.** Static `repeat(int $n)` steps on server-checked `QrScanSequence` components now queue offline in `OfflineMode::Queue`. Sequences with `when()`, `optional()`, `continuous()`, open-ended `repeat()`, or closure-counted `repeat(Closure)` still degrade to `OfflineMode::Block`.
+- **Render cache container binding.** `QrRenderCache` is now container-bound and honors `qr-code.generator.cache_store` when set (previously ignored unless overridden via `QrCodeService::cacheStore()`). Verify your configured store is reachable if you set `generator.cache_store`.
+- **Opt-in `zxing-wasm` decoder.** `html5-qrcode` remains the default non-native decoder in `1.x`. Apps that opt into `resources/js/zxing-wasm-decoder.js` must self-host or serve `zxing_reader.wasm` and allow `'wasm-unsafe-eval'` in `script-src` CSP; see [docs/recipes/zxing-wasm-decoder.md](docs/recipes/zxing-wasm-decoder.md).
+- **Opt-in strict GS1 linters.** `Gs1::parse()`, `Gs1::build()`, `DigitalLink::parse()`, and `->gs1()` accept `strict: true` to enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules. Default `strict: false` is unchanged.
+- **New translations.** If you published `lang/vendor/filament-qr-code`, copy `gs1_invalid_time`, `gs1_invalid_iso_code`, `gs1_missing_required_ai`, and `gs1_exclusive_ai` into each locale.
+- **Published views check.** If you published `collector/items.blade.php`, `qr-collector-modal.blade.php`, `sequence/step.blade.php`, `sequence/step-chip.blade.php`, or `sequence/step-value.blade.php`, sync them with the package copies.
+
+## Preparing for 2.0
+
+These breaking defaults and changes are planned for `2.0` (none change in `1.5.0`). Run `php artisan qr-code:doctor` to spot settings that will tighten:
+
+- `hardware_scanner.fallback_to_any_input` will default to `false` (use `fallbackToAnyInput(true)` to keep the old behavior, or `fallbackExcludeSearchAndPassword()` in `1.x`).
+- `generator.logo_base_paths` will default to `[storage_path('app/qr-logos')]`.
+- `image_route.ttl` and `image_route.throttle` will default to finite expiration and rate limiting.
+- `QrCollector` will reject invalid codes by default (`keepInvalid()` stays opt-in).
+- `Support\QrZipArchive` (`@internal`, `@deprecated`) is scheduled for removal in favor of `Rendering\QrZipArchiver::pack()`.
+- `zxing-wasm` is a conditional go to replace `html5-qrcode` as the non-native fallback once a `.wasm` asset publish path and CSP upgrade notes ship. `chillerlan/php-qrcode` was evaluated and remains a no-go for `1.5`.
+
 ## From 1.4.2 to 1.4.3
 
 Run `php artisan filament:assets`. The updated JavaScript and sequence views fix keyboard focus continuity across queued/halted `QrScanSequence` steps and show the editable replacement input (instead of the pending badge) when a step halts.

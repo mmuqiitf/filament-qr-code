@@ -14,8 +14,8 @@ use Mmuqiitf\FilamentQrCode\Exceptions\InvalidGs1Exception;
  * (`]C1`, `]e0`, `]d2`, `]Q3`), and an uncompressed GS1 Digital Link URI
  * (see DigitalLink::parse()). Length and character set come from the GS1
  * Barcode Syntax Dictionary, as do check digits (GS1 mod-10 on `csum`
- * components) and calendar dates. Unknown AIs are rejected. ISO codes, times
- * and AI pairing rules are not applied.
+ * components) and calendar dates. Unknown AIs are rejected. Pass `strict: true`
+ * to also enforce times, ISO codes, and AI `req=`/`ex=` pairing rules.
  */
 final class Gs1
 {
@@ -26,15 +26,17 @@ final class Gs1
      * Read an element string into application identifiers. An http or https
      * GS1 Digital Link URI is parsed by DigitalLink::parse().
      *
+     * @param  bool  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
+     *
      * @throws InvalidGs1Exception
      */
-    public static function parse(string $input): ElementString
+    public static function parse(string $input, bool $strict = false): ElementString
     {
         $original = $input;
         $input = trim($input);
 
         if (preg_match('#^https?://#i', $input) === 1) {
-            return DigitalLink::parse($original);
+            return DigitalLink::parse($original, strict: $strict);
         }
 
         if (preg_match('/^\][A-Za-z]\d/', $input) === 1) {
@@ -51,7 +53,7 @@ final class Gs1
             ? self::parseBracketed($original, $input)
             : self::parseRaw($original, $input);
 
-        return new ElementString(self::elements($original, $pairs), self::encode($pairs));
+        return new ElementString(self::elements($original, $pairs, $strict), self::encode($pairs));
     }
 
     /**
@@ -60,10 +62,11 @@ final class Gs1
      * that is cast back. A leading zero (`'01'`, `'00'`) only survives as a string.
      *
      * @param  array<int|string, mixed>  $elements
+     * @param  bool  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
      *
      * @throws InvalidGs1Exception
      */
-    public static function build(array $elements): ElementString
+    public static function build(array $elements, bool $strict = false): ElementString
     {
         if ($elements === []) {
             throw new InvalidGs1Exception('', 'the element string is empty', kind: InvalidGs1Exception::EMPTY);
@@ -90,7 +93,7 @@ final class Gs1
 
         $shown = self::describe($pairs);
 
-        return new ElementString(self::elements($shown, $pairs), self::encode($pairs));
+        return new ElementString(self::elements($shown, $pairs, $strict), self::encode($pairs));
     }
 
     /**
@@ -201,10 +204,11 @@ final class Gs1
      * @param  list<array{0: string, 1: string}>  $pairs
      * @return list<Element>
      */
-    private static function elements(string $shown, array $pairs): array
+    private static function elements(string $shown, array $pairs, bool $strict = false): array
     {
         $elements = [];
         $seen = [];
+        $rules = [];
 
         foreach ($pairs as [$ai, $value]) {
             $rule = SyntaxTable::find($ai);
@@ -217,14 +221,27 @@ final class Gs1
                 throw new InvalidGs1Exception($shown, "duplicate application identifier {$ai}", kind: InvalidGs1Exception::DUPLICATE_AI, ai: $ai);
             }
 
-            $rejection = $rule->rejection($value);
+            $rejection = $rule->rejection($value, $strict);
 
             if ($rejection !== null) {
                 throw new InvalidGs1Exception($shown, $rejection['reason'], kind: $rejection['kind'], ai: $ai);
             }
 
             $seen[$ai] = true;
+            $rules[$ai] = $rule;
             $elements[] = new Element($ai, $value, $rule->title);
+        }
+
+        if ($strict) {
+            $presentAis = array_map(static fn (Element $element): string => $element->ai, $elements);
+
+            foreach ($elements as $element) {
+                $pairing = $rules[$element->ai]->pairingRejection($presentAis);
+
+                if ($pairing !== null) {
+                    throw new InvalidGs1Exception($shown, $pairing['reason'], kind: $pairing['kind'], ai: $element->ai);
+                }
+            }
         }
 
         return $elements;

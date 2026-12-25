@@ -39,12 +39,13 @@ trait HasCollectorChecks
      * @param  array<int|string, string>|Closure  $fill  must be empty
      * @param  list<int|string>|Closure  $require  AIs every item must carry, e.g. `['01', '17']`
      * @param  bool|Closure  $keepMissing  unused: the collector has no fill map
+     * @param  bool|Closure  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
      */
-    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false): static
+    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, bool|Closure $strict = false): static
     {
         $this->guardNoGs1Fill($fill);
 
-        $this->configureGs1($fill, $require, $keepMissing);
+        $this->configureGs1($fill, $require, $keepMissing, $strict);
         $this->onCollectorChecksConfigured();
 
         return $this;

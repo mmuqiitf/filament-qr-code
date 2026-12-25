@@ -57,7 +57,7 @@ final class QrCaptionCompositor
 
         $draw = new ImagickDraw;
         $draw->setFontSize($fontSize);
-        $draw->setFillColor(new ImagickPixel($fontColor));
+        $draw->setFillColor(new ImagickPixel(HexColor::normalize($fontColor)));
         $draw->setTextAlignment(Imagick::ALIGN_CENTER);
 
         if ($fontPath !== null && file_exists($fontPath)) {
@@ -72,7 +72,7 @@ final class QrCaptionCompositor
         $newWidth = max($qrWidth, (int) ceil($metrics['textWidth']) + 2 * $padding);
 
         $canvas = new Imagick;
-        $canvas->newImage($newWidth, $newHeight, new ImagickPixel($backgroundColor));
+        $canvas->newImage($newWidth, $newHeight, new ImagickPixel(HexColor::normalize($backgroundColor)));
         $canvas->setImageFormat('png');
 
         $canvas->compositeImage($imagick, Imagick::COMPOSITE_OVER, intdiv($newWidth - $qrWidth, 2), 0);

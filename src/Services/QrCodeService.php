@@ -172,7 +172,10 @@ class QrCodeService
         $this->overlayText = $text;
         $this->fontSize = $fontSize;
         $this->fontColor = $fontColor;
-        $this->fontPath = $fontPath;
+
+        if ($fontPath !== null) {
+            $this->fontPath = $fontPath;
+        }
 
         // Overlay text requires PNG format for bitmap rasterization
         $this->format = QrFormat::Png;
@@ -317,7 +320,7 @@ class QrCodeService
     /** Render the QR as a download response. */
     public function download(?string $fileName = null): StreamedResponse
     {
-        $name = $fileName ?? $this->fileName;
+        $name = $this->safeFileName($fileName);
         $extension = $this->format->getExtension();
         $mime = $this->format->getMimeType();
         $content = $this->getRaw();
@@ -335,7 +338,7 @@ class QrCodeService
     /** Render the QR as an inline image response. */
     public function stream(?string $fileName = null): StreamedResponse
     {
-        $name = $fileName ?? $this->fileName;
+        $name = $this->safeFileName($fileName);
         $extension = $this->format->getExtension();
         $mime = $this->format->getMimeType();
         $content = $this->getRaw();
@@ -348,5 +351,14 @@ class QrCodeService
             headers: ['Content-Type' => $mime],
             disposition: 'inline'
         );
+    }
+
+    private function safeFileName(?string $fileName): string
+    {
+        $name = $fileName ?? $this->fileName;
+        $name = (string) preg_replace('/[\/\\\\\x00-\x1f\x7f]+/', '-', $name);
+        $name = trim($name, " \t.-");
+
+        return $name !== '' ? $name : 'qrcode';
     }
 }
