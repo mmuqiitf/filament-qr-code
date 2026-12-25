@@ -28,7 +28,7 @@ Features:
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
 > [!NOTE]
-> **New in 1.4: opt-in offline queue and idempotent replay.** With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order once it can, on a server-checked `QrScanner`, the GS1 station listener, `QrCollector`, `QrCollectAction`, and statically linear server-checked `QrScanSequence` components (non-linear sequences still block). Each scan carries an id, and the server's scan ledger applies a scan sent twice only once. See [Offline queue and idempotent replay](docs/offline.md).
+> **New in 1.5:** validation parity (`validateItemUsing()`, `keepInvalid()`) across `QrCollector` and `QrCollectAction` with automatic scan-ledger deduplication for `handleCollectorScan()`, offline queueing for bounded `repeat(n)` `QrScanSequence` steps, opt-in strict GS1 syntax linters (`strict: true`), an opt-in `zxing-wasm` decoder adapter, and form-scoped Station Listener fallback (`fallbackExcludeSearchAndPassword()`). See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
 
 ---
 
@@ -186,7 +186,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [Getting started](docs/getting-started.md) | install to first working scan, step by step |
 | [Scanning](docs/scanning.md) | QR Scanner Field, Station Listener, Scan Sequence Container, focus handoff, server checks, continuous mode, runtime control, POS tutorial |
 | [Batch collecting](docs/collecting.md) | continuous inventory scanning in repeaters and tables |
-| [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger (1.4) |
+| [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger |
 | [Generating](docs/generating.md) | display components, download actions, ZIP export, facade, payloads |
 | [Label printing](docs/printing.md) | table print actions, Avery-style sheets, Digital Link and 2D barcodes on a label |
 | [Barcodes](docs/barcodes.md) | 1D barcodes: types, components, invalid values, accessibility, PHP API |
@@ -198,7 +198,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [API map](docs/api.md) | every public class, method, enum and config key (generated) |
 | [FAQ](docs/faq.md) | iOS torch, secure context, offline use, guns, multiple panels |
 | [Upgrade guide](UPGRADE.md) | breaking changes between versions |
-| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md) · [Offline queue](docs/recipes/offline-queue.md). Each one runs in the [example app](https://github.com/mmuqiitf/filament-qr-code-example), except the offline queue recipe. |
+| Recipes | [POS checkout](docs/recipes/pos.md) · [Goods receiving](docs/recipes/warehouse.md) · [GS1 receiving](docs/recipes/gs1-receiving.md) · [Work-order station](docs/recipes/manufacturing.md) · [Label generator page](docs/recipes/generator-page.md) · [Print to PDF](docs/recipes/print-pdf.md) · [Custom inputs](docs/recipes/custom-input.md) · [Styling](docs/recipes/styling.md) · [ZXing decoder](docs/recipes/zxing-decoder.md) · [ZXing-WASM decoder](docs/recipes/zxing-wasm-decoder.md) · [Offline queue](docs/recipes/offline-queue.md). Most recipes run in the [example app](https://github.com/mmuqiitf/filament-qr-code-example). |
 
 ### For AI agents and LLMs
 
@@ -226,7 +226,7 @@ php artisan qr-code:doctor
 | Sequence submit misses scanned values        | The form reads the steps from a different place than the sequence writes them | Give the sequence `->statePath()` and read it via `mergeSequenceState()`; the flat `{form}.{step}` paths follow the schema `statePath()`. |
 | Same burst handled twice                     | A custom key handler next to the package's wedge router                   | Register the handler with `FilamentQrCode.router.register()` so each burst has one owner ([Extension points](docs/extending.md#browser)).         |
 | Typed text becomes a "scan"                  | `minBarcodeLength` too low for a keyboard-heavy form                      | Raise `minBarcodeLength` to 4–6 on that component.                                                                                                |
-| Scan lands in the wrong input (e.g. search)  | Station Listener fell back to the first empty input in its own form       | `QrHardwareScannerListener::make([...])->fallbackToAnyInput(false)` (or `hardware_scanner.fallback_to_any_input => false`); listen for `qr-scan-unrouted`. |
+| Scan lands in the wrong input (e.g. search)  | Station Listener fell back to the first empty input in its own form       | `QrHardwareScannerListener::make([...])->fallbackExcludeSearchAndPassword()` (or `->fallbackToAnyInput(false)` / `hardware_scanner.fallback_to_any_input => false` to disable fallback and listen for `qr-scan-unrouted`). |
 | A slow or Bluetooth gun's short codes are missed | `min_fast_keys` (default 3) needs three gaps at scanner speed           | Lower it on that component with `->minFastKeys(1)` (or `hardware_scanner.min_fast_keys`).                                                         |
 | `nextField()` / listener misses a field      | Name does not match exactly                                               | Use the exact field name; nested paths like `items.0.sku` are supported, and `sku` never matches `parent_sku`.                                   |
 | Table page is slow with many QRs             | Eager modal data-URIs per row                                             | Keep `->lazyModal()` (default) and the persistent cache enabled; tune `generator.cache_ttl`.                                                      |
@@ -1151,6 +1151,101 @@ Or enable each direction individually with `->csvImport()` and `->csvExport(file
 
 ---
 
+<!-- file: docs/offline.md -->
+
+# Opt-in offline queue and idempotent replay
+
+With `queueWhenOffline()`, scans made while the server cannot be reached are held in the browser and sent in order, one at a time, once it can. Each scan carries an id, and the server's **scan ledger** makes sure a scan sent twice, because its answer was lost or it waited in the queue, is applied once. Everything is opt-in: without `queueWhenOffline()` (or `offline(OfflineMode::Queue)`), `1.3` behaviour is unchanged.
+
+## Turn it on
+
+```php
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+
+QrScanner::make('sku')
+    ->lookup(Product::class, 'sku')   // a server check: the scan waits for the server
+    ->queueWhenOffline();
+
+QrHardwareScannerListener::make()
+    ->gs1(store: 'label')
+    ->queueWhenOffline();            // GS1 mode only
+```
+
+`offlineQueue(maxItems: 50, ttlMinutes: 60)` sets one field's limits. To make queue mode the default for every surface that supports it, set `qr-code.scan.offline` to `queue`.
+
+## Which surfaces queue
+
+| Surface | Queues when | Replay goes through |
+| --- | --- | --- |
+| `QrScanner` | it has a server check (`lookup()`, `validateUsing()`, `rejectWhen()`, `gs1()`, `onScanned()`...). A scanner without one has no server round trip to wait for | `handleScan()` with `scanId` and `queuedAt`, deduplicated by the ledger |
+| GS1 station listener (`QrHardwareScannerListener::make()->gs1()`) | `queueWhenOffline()` is set. Without `gs1()` it does not queue | `handleGs1Scan()` with `scanId` and `queuedAt`, deduplicated by the ledger |
+| `QrCollector` | it has `itemRules()`, `gs1()`, or `validateItemUsing()`, or the host Livewire component defines `handleCollectorScan()`. Otherwise it accepts in the browser and queue mode shows the banner | `checkCollectorItem()` (no side effects), then `handleCollectorScan($code, $scanId, $queuedAt)` deduplicated in the scan ledger |
+| `QrCollectAction` | it has `itemRules()`, `gs1()`, or `validateItemUsing()`, or the host Livewire component defines `handleCollectorScan()`. Otherwise queue mode shows the banner | `checkCollectActionItem` on the mounted action (when checked), then `handleCollectorScan($code, $scanId, $queuedAt)` deduplicated in the scan ledger |
+| `QrScanSequence` | statically linear or bounded `repeat(n)` server-checked sequences (no `when()`, `optional()`, `continuous()`, open-ended `repeat()`, or closure-counted `repeat(fn ...)`); unsupported non-linear server sequences become `block`, client-only fall back to `banner` | full replay via the scan ledger (`ScanReplay::once()`, step hooks, `onCompleted()`, `finishStep()`, and events run once) |
+
+Details per surface: [Scanning](scanning.md) (the `queueWhenOffline()` entry) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline). A worked example is in the [offline queue recipe](recipes/offline-queue.md).
+
+## What the operator sees
+
+Held scans are **pending**, not applied: nothing changes in the field, the sequence values or the list until the server answers. One quiet text line under the field shows the state with a coloured dot: "Offline. Scans are saved and sent later." with a count, "Sending 2 of 3", "Paused on SKU. Retry, skip, or discard.", "All sent", or "Sent" when some were refused. A collector shows held scans as warning "Waiting to send" rows above the list, and its header adds a waiting count. A linear or bounded `repeat(n)` `QrScanSequence` shows pending steps with a "Waiting to send" badge (or amber pending item chips and local `k / n` progress on `repeat(n)` steps), advances the cursor so you can scan all steps (and `finishWith()` / **Done** when `RepeatComplete::Wait` is used) offline, and holds completion (`onCompleted()`, `ScanSequenceCompleted`, `autoSubmit()`) until the queued batch drains. A single field keeps only its newest held scan.
+
+A scan the server refuses on replay is not beeped at and does not pause a continuous field. On a scanner, collector or station listener, it goes behind a red **Failed** link, which opens a list with **Retry** and **Discard**. On a linear or bounded `repeat(n)` `QrScanSequence`, a failing or rejected step **halts at the head** of the queue (`Paused on <Step>. Retry, skip, or discard.`) without advancing to later queued steps behind it: the step shows **Retry**, **Skip** (drops only that halted step and resumes replaying later queued steps), and **Discard** (drops the halted step and all queued scans behind it), or you can scan or type a replacement directly on that step. A 419 (session expired) or 401/403 pauses sending and keeps the held scans; the line offers **Reload page** or **Retry**.
+
+![A scanner field offline with three held scans: the status line reads "Offline. Scans are saved and sent later. 3", and a single field shows "Held, will send automatically"](images/offline-queue-held.png)
+
+![Two collectors offline: held scans are "Waiting to send" rows above the saved list](images/offline-queue-collector-held.png)
+
+![A scanner that came back online: "All sent · 2", with the red "Failed · 1" list open showing the refused code BAD-2 "Bad label" and Retry and Discard links](images/offline-queue-failed.png)
+
+Saving the form while scans are still held would save without them, so the submit guard stops it (`queueSubmitGuard()`; `Block` by default, `Warn` asks, `Off` does nothing). In the collect action modal, closing the modal is guarded the same way, and a closed modal stops sending until it opens again.
+
+## Scan ids and the replay ledger
+
+The browser gives every queued scan a UUID. The server records the outcome of each id in the **scan ledger** (`Contracts\ScanLedger`, cache-backed by default, no migration). When the same id arrives again:
+
+- the recorded outcome is returned with `duplicate: true`, and the field state and GS1 fill are restored so the browser converges;
+- `onScanned()`, `onRejected()`, `ScanAccepted`, `ScanRejected`, `QrCodeScanned` and the audit log do not run again, and a `ScanReplayDeduplicated` event is fired.
+
+For extra custom side effects outside standard funnels or host scopes, wrap them in `ScanReplay::once($scanId, ...)`. `handleCollectorScan($code, $scanId, $queuedAt)` is already deduplicated in the ledger automatically. See [Scan ids and exactly-once side effects](customizing.md#scan-ids-and-exactly-once-side-effects).
+
+A scan carries `queuedAt`, the time it was scanned, as the browser claims. A scan queued longer ago than `ledger.max_age_minutes` (the replay window) is rejected with `scan_replay_expired`, unless that id was already processed in the ledger.
+
+## Config and doctor
+
+`qr-code.scan.queue.*` (defaults in brackets):
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `max_items` | `200` | most held scans per field; a full queue rejects the new scan |
+| `ttl_minutes` | `720` | a held scan older than this is dropped in the browser and shown in the failed list |
+| `storage` | `'local'` | `local` (localStorage, survives a reload) or `memory` (this page only) |
+| `submit_guard` | `'block'` | form submit while scans are held: `block`, `warn`, `off` |
+| `ledger.store` | `null` | cache store for processed ids; `null` uses the default store. It must be shared by every web worker and support locks |
+| `ledger.ttl_minutes` | `1440` | how long a processed id is remembered |
+| `ledger.max_age_minutes` | `1440` | the replay window |
+| `ledger.lock_seconds` | `120` | how long one request may hold an id |
+
+Full table: [Reference](reference.md#configuration).
+
+`php artisan qr-code:doctor` checks the ledger store (not `array`/`null`, has lock support) and the TTLs: it warns when `queue.ttl_minutes` is not below `ledger.max_age_minutes` or `ledger.ttl_minutes`, and when `max_age_minutes` is longer than `ledger.ttl_minutes`. The store and client-TTL warnings are `[WARN]` when `scan.offline` is `queue` and `[INFO]` otherwise, because a per-field `queueWhenOffline()` cannot be seen from the command line. The doctor reads only the config value of `queue.ttl_minutes`, not a per-field `offlineQueue(ttlMinutes: ...)`. The `max_age_minutes` longer than `ledger.ttl_minutes` warning is always `[WARN]`. A ledger store without lock support is `[FAIL]` (the doctor exits 1) in queue mode and `[WARN]` otherwise.
+
+## Known caveats
+
+- **Conditional, optional, open-ended, closure-counted, and continuous sequences do not queue.** A `QrScanSequence` with `when()`, `optional()`, `continuous()`, open-ended `repeat()`, or dynamic `repeat(Closure)` degrades to `block` in queue mode; client-only sequences fall back to `banner`. Offline queueing supports statically linear and bounded `repeat(int $n)` server-checked sequences only.
+- **Retry on the Failed list is a new scan.** It sends the code with a new id, so a host hook runs again for it.
+- **The `qr-collector-item-added` window event is browser-only.** Nothing is queued for it; a host that forwards it to the server should use the hook instead.
+- **The submit guard covers native form submits**, not a Livewire action fired from a script.
+- **Held scans live in the browser.** They are tied to the signed-in user, the field and the record, and are lost if the browser storage is cleared. `memory` storage loses them on reload.
+- **The ledger is only as good as its cache store.** An `array` or `null` driver forgets ids between requests, so a retry could apply a scan twice.
+
+## Events
+
+Browser: `qr-scan-queued`, `qr-scan-replayed`, `qr-scan-queue-dropped`, `qr-scan-queue-paused`. Laravel: `ScanReplayDeduplicated`. Payloads: [Events](events.md).
+
+
+---
+
 <!-- file: docs/generating.md -->
 
 # Generating QR Codes
@@ -1575,7 +1670,7 @@ The column signs its own defaults (bar width 1, height 32, text off, margin reso
 
 `Gs1::parse()` and `Gs1::build()` read and write a GS1 element string: the application identifiers (AIs) inside a GS1-128, GS1 DataMatrix or GS1 QR symbol. `Gs1::parse()` also accepts an uncompressed [GS1 Digital Link](#digital-link) URI. Parsing does not draw a barcode: see [Drawing GS1-128](#drawing-gs1-128) and [Drawing GS1 DataMatrix](#drawing-gs1-datamatrix). To scan GS1 labels into a form, see [Scanning GS1 labels](#scanning-gs1-labels).
 
-Length and character set follow the [GS1 Barcode Syntax Dictionary](https://ref.gs1.org/tools/gs1-barcode-syntax-resource/syntax-dictionary/) release 2026-01-27, vendored at `resources/gs1/` under the Apache License 2.0. So do [check digits](#check-digit) and [dates](#dates): both are always enforced. Unknown AIs are rejected. Country and currency codes, times and "this AI requires that AI" rules are not applied yet.
+Length and character set follow the [GS1 Barcode Syntax Dictionary](https://ref.gs1.org/tools/gs1-barcode-syntax-resource/syntax-dictionary/) release 2026-01-27, vendored at `resources/gs1/` under the Apache License 2.0. So do [check digits](#check-digit) and [dates](#dates): both are always enforced. Unknown AIs are rejected. Pass `strict: true` to `Gs1::parse()`, `Gs1::build()`, `DigitalLink::parse()`, or `->gs1()` to also enforce times (`hh`, `mi`, `ss`, `hhmi`), ISO codes (`iso3166`, `iso3166999`, `iso3166alpha2`, `iso4217`, `iso5218`), and AI `req=`/`ex=` pairing rules. Default `strict: false` keeps existing `1.x` behavior.
 
 ## Parse
 
@@ -1718,7 +1813,7 @@ $gs1->elements()[1]->date(); // the same date from the Element
 - Day `00` means the last day of the month on the AIs that allow it (11, 12, 13, 15, 16, 17, 4324, 4325). Elsewhere, such as 4326, 7003, 7006 and 7007, the day has to be real.
 - A two-digit year uses the GS1 sliding window: from the current year, 51 to 99 years ahead is the previous century and 50 to 99 years behind is the next one. In 2026, `76` is 2076 and `77` is 1977. 29 February is checked against that year.
 - AI 7250 and 7251 carry a four-digit year.
-- Only the first date is returned: the start of a 7007 harvest range, and the date part of 7003, 7011, 7251, 8008, 4324 and 4325. The time stays in the value and is not checked yet.
+- Only the first date is returned: the start of a 7007 harvest range, and the date part of 7003, 7011, 7251, 8008, 4324 and 4325. The time stays in the value and is checked when `strict: true` is passed to `Gs1::parse()` / `->gs1()`.
 
 ## Decimals
 
@@ -1847,7 +1942,7 @@ The listener sends `qr-hardware-scanned` with `{ value, field: null, gs1: true }
 
 `QrScanSequence` and `ScanStep` take the same `gs1(fill:, require:, keepMissing:)` as the scanner. Put `gs1()` on a step when each step expects a different label (a pallet SSCC, then a case GTIN). `QrScanSequence::gs1()` is the default for steps that do not set their own. The step stores the bracketed string, `fill` writes sibling fields relative to the sequence, later checks see the bracketed string, and a rejection writes nothing. Typed corrections go through the same server check.
 
-These helpers parse with `Gs1::parse()`, so an uncompressed Digital Link URI is accepted the same way.
+These helpers parse with `Gs1::parse()`, so an uncompressed Digital Link URI is accepted the same way. Pass `strict: true` to any `->gs1()` helper to also enforce times, ISO codes, and AI `req=`/`ex=` pairing rules (translated as `gs1_invalid_time`, `gs1_invalid_iso_code`, `gs1_missing_required_ai`, and `gs1_exclusive_ai`).
 
 A receiving page that fills a line from one label, rejects expired stock and an unknown GTIN, then saves the line is in [Receive a GS1 label](recipes/gs1-receiving.md).
 
@@ -2186,7 +2281,7 @@ Every event the package fires or listens for. Browser events are dispatched on `
 | `qr-scan-resumed` | `{ field }` | the operator or page code resumed a paused field |
 | `qr-hardware-scanned` | `{ value, field }` | a keyboard-wedge burst was delivered to a field |
 | `qr-scan-queued` | `{ value, field, source, scanId, queued, mode }` | `queueWhenOffline()`: the scan is held in the browser (pending, not applied); `queued` is how many are waiting |
-| `qr-scan-replayed` | `{ value, field, source, scanId, queuedAt, passes, duplicate, message, queued, step? }` | a held scan got its answer (`field` is its state path, or `null` in the collect action; `step` is set on a sequence). On a scanner, `qr-scan-accepted` / `qr-scan-rejected` / `qr-scanned` fire for it too, with `replayed: true`; a GS1 station listener fires `qr-hardware-scanned` (passed) or `qr-scan-rejected` (refused) with `replayed: true`; a collector without a host hook sends `qr-collector-item-added` with `replayed: true`; a linear `QrScanSequence` fires `qr-sequence-step` (and `qr-sequence-completed` when the batch finishes) with `replayed: true`. `duplicate` is `true` when the scan ledger returned a cached outcome (scanner, station listener, linear sequence, or collector `handleCollectorScan()` hook) and `false` otherwise. A replayed rejection makes no sound, does not pause a continuous field and does not clear it: on a scanner, collector or listener it goes to the failed list for Retry or Discard, while on a sequence it halts at that step for Retry, Skip, Discard, or rescan |
+| `qr-scan-replayed` | `{ value, field, source, scanId, queuedAt, passes, duplicate, message, queued, step? }` | a held scan got its answer (`field` is its state path, or `null` in the collect action; `step` is set on a sequence). On a scanner, `qr-scan-accepted` / `qr-scan-rejected` / `qr-scanned` fire for it too, with `replayed: true`; a GS1 station listener fires `qr-hardware-scanned` (passed) or `qr-scan-rejected` (refused) with `replayed: true`; a collector without a host hook sends `qr-collector-item-added` with `replayed: true`; a linear or bounded `repeat(n)` `QrScanSequence` fires `qr-sequence-step` (and `qr-sequence-completed` when the batch finishes) with `replayed: true`. `duplicate` is `true` when the scan ledger returned a cached outcome (scanner, station listener, linear or bounded `repeat(n)` sequence, or collector `handleCollectorScan()` hook) and `false` otherwise. A replayed rejection makes no sound, does not pause a continuous field and does not clear it: on a scanner, collector or listener it goes to the failed list for Retry or Discard, while on a sequence it halts at that step for Retry, Skip, Discard, or rescan |
 | `qr-scan-queue-dropped` | `{ value, field, source, scanId, reason }` | a held scan was dropped: `expired` (older than `queue.ttl_minutes`; the scan also appears in the failed list), `superseded` (a single field got a newer scan), `skipped` (the operator skipped a halted sequence step, resuming scans queued behind it), or `discarded` (the operator discarded a failed scan or discarded a halted sequence batch) |
 | `qr-scan-queue-paused` | `{ field, reason, queued }` | replay stopped: `session_expired` (419; reload the page, the scans are kept) or `unauthorized` (401/403). It resumes on the next scan, `online` event or page show |
 
@@ -2262,7 +2357,7 @@ With `audit.enabled`, the package's own `Listeners\LogQrCodeScanListener` logs e
 
 > Back to [README](../README.md) · [Scanning](scanning.md) · [Batch collecting](collecting.md) · [Generating](generating.md) · [Customizing](customizing.md)
 
-Recipes: [POS checkout](recipes/pos.md) · [Goods receiving](recipes/warehouse.md) · [Work-order station](recipes/manufacturing.md) · [Label generator page](recipes/generator-page.md) · [Print to PDF](recipes/print-pdf.md) · [Custom inputs](recipes/custom-input.md) · [Styling](recipes/styling.md). Upgrading from an earlier release: [UPGRADE.md](../UPGRADE.md). Label printing: [printing.md](printing.md).
+Recipes: [POS checkout](recipes/pos.md) · [Goods receiving](recipes/warehouse.md) · [GS1 receiving](recipes/gs1-receiving.md) · [Work-order station](recipes/manufacturing.md) · [Label generator page](recipes/generator-page.md) · [Print to PDF](recipes/print-pdf.md) · [Custom inputs](recipes/custom-input.md) · [Styling](recipes/styling.md) · [ZXing decoder](recipes/zxing-decoder.md) · [ZXing-WASM decoder](recipes/zxing-wasm-decoder.md) · [Offline queue](recipes/offline-queue.md). Upgrading from an earlier release: [UPGRADE.md](../UPGRADE.md). Label printing: [printing.md](printing.md).
 
 Configuration, browser events and translations. How-to material lives in [customizing.md](customizing.md) and [extending.md](extending.md); every public method is in the [API map](api.md).
 
@@ -2386,7 +2481,7 @@ A preset is a whole camera profile. The four keys it replaces apply only when `p
 | `continuous.keep_camera_open`  | `false`   | `false` closes the camera after each scan (`keepCameraOpen()`) |
 | `continuous.cooldown_ms`       | `300`     | repeat window for continuous fields (`cooldown()` wins) |
 | `sync_options`                 | `'morph'` | when the browser picks up server option changes: `'morph'` (every re-render) or `'refresh'` (only on a `qr-scanner-refresh` / `qr-sequence-refresh` event); `syncOptions()` per field |
-| `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner`, collector, and statically linear `QrScanSequence` scans until the server can be reached (non-linear sequences `when()` / `optional()` / `repeat()` / `continuous()` block; client-only sequences and collectors with nothing to check show the banner), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
+| `offline`                      | `'banner'` | `banner` shows an offline notice, `block` also rejects new scans, `queue` shows the notice and holds server-checked `QrScanner`, collector, and statically linear or bounded `repeat(n)` `QrScanSequence` scans until the server can be reached (sequences with `when()` / `optional()` / `continuous()` / open-ended `repeat()` / `repeat(Closure)` block; client-only sequences and collectors with nothing to check show the banner), `off` does neither (`offline()` / `blockWhenOffline()` / `queueWhenOffline()`) |
 | `queue.max_items`              | `200`     | offline queue: most scans one field holds in the browser. A full queue rejects the new scan |
 | `queue.ttl_minutes`            | `720`     | offline queue: a held scan older than this is dropped in the browser (`qr-scan-queue-dropped`). Keep it below `ledger.max_age_minutes` and `ledger.ttl_minutes` (see below) |
 | `queue.submit_guard`           | `'block'` | offline queue: a form submit while scans are held. `block` stops it, `warn` asks for confirmation, `off` does nothing (`queueSubmitGuard()`) |
@@ -2490,6 +2585,7 @@ The `announceUsing()` closure receives `$code`, `$accepted`, `$reason` (the reje
 - Config defaults, translations, styling, print sheets and generator look: [customizing.md](customizing.md).
 - Live-scan normalization, programmatic triggers and scan auditing: [Normalize live scans](customizing.md#normalize-live-scans), [Drive scans programmatically](customizing.md#drive-scans-programmatically), [Audit scans](customizing.md#audit-scans).
 - Every extension seam in one table: [extending.md](extending.md).
+- Planned `2.0` defaults and deprecations: [Preparing for 2.0](../UPGRADE.md#preparing-for-20).
 
 
 ---
@@ -2512,7 +2608,7 @@ Browsers only allow camera access on secure origins: `https`, or `localhost` dur
 
 ## Does scanning work offline?
 
-The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. With `queueWhenOffline()`, a server-checked `QrScanner`, a statically linear, server-checked `QrScanSequence`, and a `QrCollector` or `QrCollectAction` with item checks (`itemRules()`, `gs1()`, `validateItemUsing()`) or a host hook hold scans in the browser while the server cannot be reached and send them in order once it can; see [Offline queue and idempotent replay](offline.md), [Offline](scanning.md) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline).
+The browser side has no external dependency. The scanner bundle and the camera decoder are compiled into `resources/dist` and served from your app by `php artisan filament:assets`, with no CDN. When the browser has a native `BarcodeDetector` that covers every requested format, it is used, and otherwise the bundled `html5-qrcode` decoder loads. The decoder still has to be downloaded from your server once. Scanned values go into the Livewire state, and anything server-side needs a connection: lookups, `validateUsing()`, `onScanned()`, events and form submit. With `queueWhenOffline()`, a server-checked `QrScanner`, a statically linear or bounded `repeat(n)` server-checked `QrScanSequence`, and a `QrCollector` or `QrCollectAction` with item checks (`itemRules()`, `gs1()`, `validateItemUsing()`) or a host hook hold scans in the browser while the server cannot be reached and send them in order once it can; see [Offline queue and idempotent replay](offline.md), [Offline](scanning.md) and [Collector offline queue](collecting.md#offline-queue--queuewhenoffline).
 
 ## Do I need special drivers for a handheld gun?
 
@@ -2573,7 +2669,7 @@ This guide is written for agents that build *with* the package. Agents working *
 - **Set `->preset(ScannerPreset::...)` or `->formats([...])`** whenever you know the symbology. Presets (`Retail`, `Warehouse`, `Inventory`, `Ticketing`, `Gs1`) bundle `formats`, `fps`, `scanRegion`, `preferRearCamera`, and `cameraControls`, and they replace the matching `camera.*` config keys. Explicit setters always win. `ScannerPreset::Gs1` does not parse labels; keep using `->gs1()` for that.
 - **Check on the server** with `lookup()`, `lookupUsing()`, `validateUsing()`, `rejectWhen()` or `pipe()`. Live scans write straight into the Livewire state, and the server checks are what reject bad codes.
 - **Scan GS1 labels with `->gs1()`**, not a hand-written `rejectWhen()` around `Gs1::parse()`. The field stores the bracketed string, `fill` keys are AIs as strings (`'01'`, `'17'`; PHP's int keys work too), mapped fields a label lacks are emptied unless `keepMissing: true`, a rejection lands in the field's error bag (no `addError()` needed), typed values are checked like scans, and checks after it (`lookupUsing()`, `rejectWhen()`) receive the bracketed string. Uncompressed Digital Link URIs are accepted the same way. Use `QrCollector::gs1(require: [...])` for a list of labels (no `fill`) and `ScanStep::gs1(...)` or `QrScanSequence::gs1(...)` in a sequence; a step-level `gs1()` wins over the sequence default.
-- **Normalize live scans** with `normalizeWith()` / `normalizeUsing()` (or `normalizeStepUsing()` on a sequence). `QrCollector` supports `normalizeWith()`, opt-in `->quantity()` (`list<array{code: string, qty: int}>` state), `->maxItems()`, and `->csv()` / `->csvImport()` / `->csvExport()`.
+- **Normalize live scans** with `normalizeWith()` / `normalizeUsing()` (or `normalizeStepUsing()` on a sequence). `QrCollector` and `QrCollectAction` share `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, and `keepInvalid()`. `QrCollector` also supports opt-in `->quantity()` (`list<array{code: string, qty: int}>` state), `->maxItems()`, and `->csv()` / `->csvImport()` / `->csvExport()`. Pass `strict: true` to `Gs1::parse()` / `->gs1()` to opt into time, ISO code, and AI `req=`/`ex=` pairing checks.
 - **Give a `QrScanSequence` a `->statePath()`** (or `->key()`), and read it on submit with `mergeSequenceState()` / `isSequenceComplete()`.
 - **Name fields exactly** in `nextField()` and `QrHardwareScannerListener::make([...])`. Dot paths like `items.0.sku` work, and `sku` never matches `parent_sku`.
 - **Add the `@source` line** for the package views to the panel theme, and run `php artisan filament:assets` after installing or updating.
@@ -2598,7 +2694,7 @@ This guide is written for agents that build *with* the package. Agents working *
 | normalizer never runs | put on `scanFormat()` | move it to `normalizeUsing()` |
 | bad codes get saved | only `scanRules()` (which run on submit) | add `lookup()` / `validateUsing()` for live rejection |
 | a sequence submit misses values | reading `$this->data` directly | `$sequence->mergeSequenceState($this->form->getState())` |
-| a gun scan fills a search box in the same form | the Station Listener fell back to the first empty input in its form | `->fallbackToAnyInput(false)` and listen for `qr-scan-unrouted` |
+| a gun scan fills a search box in the same form | the Station Listener fell back to the first empty input in its form | `->fallbackExcludeSearchAndPassword()`, or `->fallbackToAnyInput(false)` and listen for `qr-scan-unrouted` |
 | a slow Bluetooth gun is ignored | `min_fast_keys` is 3 | `->minFastKeys(1)` |
 | a table page is slow with many QRs | turned off `lazyModal()` or the cache | keep `->lazyModal()` (the default) and `generator.cache_ttl` |
 
@@ -2700,7 +2796,7 @@ $dataUri = FilamentQrCode::make()
 
 - Every public method: [api.md](api.md). Every config key: [reference.md](reference.md#configuration).
 - Browser and Laravel events: [events.md](events.md). Extension seams: [extending.md](extending.md).
-- Worked flows: [recipes](recipes/pos.md) (POS, goods receiving, [GS1 receiving](recipes/gs1-receiving.md), work-order station, label page, [print to PDF](recipes/print-pdf.md), custom inputs, styling, ZXing decoder). GS1 parse and scan rules: [gs1.md](gs1.md). Label printing: [printing.md](printing.md).
+- Worked flows: [recipes](recipes/pos.md) (POS, goods receiving, [GS1 receiving](recipes/gs1-receiving.md), work-order station, label page, [print to PDF](recipes/print-pdf.md), custom inputs, styling, ZXing decoder, [ZXing-WASM decoder](recipes/zxing-wasm-decoder.md), [offline queue](recipes/offline-queue.md)). GS1 parse and scan rules: [gs1.md](gs1.md). Label printing: [printing.md](printing.md).
 
 
 ---
@@ -3918,7 +4014,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `formatScannedValue(string $rawValue): mixed` | Run the scanFormat() closure on a value (programmatic only; live scans use normalizeUsing()). |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
 | `handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
 | `hardwareInput(HardwareInputScope\|Closure $scope = HardwareInputScope::Focus, Closure\|bool $enabled = true): static` | Focus: wedge scans reach this field only while it has focus (default). Page: the field also catches wedge scans when no scan field has focus. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
@@ -3972,7 +4068,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `fallbackExcludeSearchAndPassword(Closure\|bool $condition = true): static` | Exclude `search` and `password` inputs from fallbackToAnyInput() matching (config `hardware_scanner.fallback_exclude_search_and_password`). |
 | `fallbackToAnyInput(Closure\|bool $condition = true): static` | Fill the first empty input in this listener's form when no registered field is free; false dispatches `qr-scan-unrouted` (config `hardware_scanner.fallback_to_any_input`). |
 | `fields(Closure\|array $fields): static` | Field names (dot paths allowed) the listener routes scans into. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null, Closure\|bool $strict = false): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
 | `handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
@@ -4013,7 +4109,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `getRepeatLimit(ScanStep $step, array $values): ?int` | Resolved repeat(n) count for a step. |
 | `getStepValuePath(string $key): string` | Where each step's value lives in Livewire state: the component's own state path when it has one, else the flat per-step path. |
 | `goToStep(string $step): void` | Move the browser to a step (page code). |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Default GS1 rules for every step that does not set its own gs1(). `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. A step-level `ScanStep::gs1()` wins for that step. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Default GS1 rules for every step that does not set its own gs1(). `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. A step-level `ScanStep::gs1()` wins for that step. |
 | `handleStepScan(string $step, string $code, string $source, ?string $scanId = null, ?string $queuedAt = null, bool $deferCompletion = false): array` | Run the server checks for one step scan; called by the sequence JS, usable from tests. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `isSequenceComplete(?array $mergedState = null): bool` | Whether every required step has a value. |
@@ -4063,7 +4159,7 @@ Getters (read the resolved option; used by the views): `getAutoSubmitMethod()`, 
 | `allowDuplicates(Closure\|bool $condition = true): ScanStep` | Accept the same code more than once in a repeat step. |
 | `finishWith(Closure\|string\|null $code): ScanStep` | A scan that finishes this repeat step instead of being stored. |
 | `static fromField(string\|int $index, mixed $field): ?ScanStep` | Adapter for the legacy fields() shapes: 'key', 'key' => 'Label' and ['key' => ..., 'label' => ...]. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): ScanStep` | Read this step's scan as a GS1 element string. The step stores the normalized bracketed form. `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. `$require` lists AIs every scan must carry. A label that is not valid GS1, or misses a required AI, is rejected before any state is written. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): ScanStep` | Read this step's scan as a GS1 element string. The step stores the normalized bracketed form. `$fill` maps AIs to sibling fields by path relative to the sequence, like `$set`. `$require` lists AIs every scan must carry. A label that is not valid GS1, or misses a required AI, is rejected before any state is written. |
 | `label(Closure\|string\|null $label): ScanStep` | Step label shown in the progress list. |
 | `lookup(Closure\|string $model, Closure\|string $column = 'code', ?Closure $modifyQueryUsing = null): ScanStep` | Find a model by the scanned code; the scan is rejected when none matches. |
 | `lookupUsing(?Closure $resolver, bool $fallback = false): ScanStep` | Find the step's record yourself. Replaces lookup() unless $fallback, when it runs only after the model lookup found nothing. |
@@ -4102,7 +4198,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `distinctItems(Closure\|bool $condition = true): static` | Server-side duplicate guard to match the client-side allowDuplicates(false): identical codes fail submit-time validation. |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `importCollectorCsv(string $csv, ?array $existing = null): array` | Parse and validate a CSV upload against the collector's normalizer, GS1, itemRules, duplicates, and maxItems settings. |
 | `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code; on QrCollector, form submit also fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
@@ -4144,7 +4240,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Live check used by the collector. Empty rules pass. |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
 | `handleScan(string $code, mixed $livewire = null): mixed` | Invoke the registered onScan callback for a collected code. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code; on QrCollector, form submit also fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
@@ -4500,8 +4596,8 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `static build(array $elements): ElementString` | Build an element string from application identifier => value, in order. Write keys as strings (`'01'`, `'10'`). PHP stores `'10'` as an int key; that is cast back. A leading zero (`'01'`, `'00'`) only survives as a string. |
-| `static parse(string $input): ElementString` | Read an element string into application identifiers. An http or https GS1 Digital Link URI is parsed by DigitalLink::parse(). |
+| `static build(array $elements, bool $strict = false): ElementString` | Build an element string from application identifier => value, in order. Write keys as strings (`'01'`, `'10'`). PHP stores `'10'` as an int key; that is cast back. A leading zero (`'01'`, `'00'`) only survives as a string. |
+| `static parse(string $input, bool $strict = false): ElementString` | Read an element string into application identifiers. An http or https GS1 Digital Link URI is parsed by DigitalLink::parse(). |
 
 ### `DigitalLink`
 
@@ -4510,7 +4606,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | Method | Purpose |
 | --- | --- |
 | `static build(ElementString\|array $elements, ?string $domain = null): string` | Write a Digital Link URI. Qualifiers follow the dictionary order in the path; other data attributes go in the query string. `$domain` overrides `qr-code.gs1.digital_link.domain` (default https://id.gs1.org). |
-| `static parse(string $uri): ElementString` | Read an uncompressed Digital Link URI (http or https, path and/or query). |
+| `static parse(string $uri, bool $strict = false): ElementString` | Read an uncompressed Digital Link URI (http or https, path and/or query). |
 
 ### `CheckDigit`
 
@@ -4577,6 +4673,17 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | --- | --- |
 | `check(ScanCheckContext $context): string\|bool\|null` | Return null or true to pass, false to reject with the default message, or a string to reject with that message. |
 
+### `ScanLedger`
+
+`Mmuqiitf\FilamentQrCode\Contracts\ScanLedger` — Remembers which scan ids the server has already processed, so a scan the browser sends again (a retry after a lost response, or a queued scan replayed after a reconnect) is not applied twice. The default is CacheScanLedger; bind your own implementation to ScanLedger::class to store the ids elsewhere.
+
+| Method | Purpose |
+| --- | --- |
+| `claim(string $key): bool` | Reserve $key for the caller while it processes the scan. Return false when another request holds it. The reservation must expire on its own if the holder dies, and it must remember which caller owns it. |
+| `complete(string $key, array $outcome): void` | Record the outcome of a finished scan and drop this caller's reservation. Do not drop a reservation another caller acquired after this one expired. |
+| `outcome(string $key): ?array` | The stored outcome of a finished scan, or null when none is recorded. |
+| `release(string $key): void` | Drop this caller's reservation without recording an outcome, so the scan can be retried. A caller that does not hold $key must leave it alone. |
+
 ### `ScanCheckContext`
 
 `Mmuqiitf\FilamentQrCode\Support\ScanCheckContext` — What a ScanCheckStage sees: the code after normalizing and the record the lookup found.
@@ -4584,6 +4691,35 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | Method | Purpose |
 | --- | --- |
 | `__construct(string $code, ?ScanInput $source, mixed $record, ?object $component = null, ?ScanStep $step = null, array $values = [])` | Built by the package; read its properties in a check stage. |
+
+### `ScanReplay`
+
+`Mmuqiitf\FilamentQrCode\Support\ScanReplay` — Makes your own side effect exactly-once per scan id: inserting a row, decrementing stock, calling an API. The scan funnels already skip onScanned() and the events for a scan id they have seen; use this in code they do not cover (a collector's host handler, a Collect Action).
+
+| Method | Purpose |
+| --- | --- |
+| `static once(?string $scanId, Closure $callback, string $scope = 'default'): bool` | Run $callback unless $scanId was already finished in $scope. Returns true when it ran, false when that id was already finished. A null or malformed id always runs, so the same code works for scans sent without an id. If another request still holds the id, throws ScanReplayInFlightException instead of returning false: false does not mean "still running". If $callback throws, the id is released and a retry runs it again. |
+
+### `ScanReplayContext`
+
+`Mmuqiitf\FilamentQrCode\Support\ScanReplayContext` — Who a scan was sent as: the client's scan id, and when the scan happened if the browser held it back (queued) and sent it later. Events and onScanned() callbacks receive it as $replay when the browser sent a scan id.
+
+| Method | Purpose |
+| --- | --- |
+| `__construct(string $scanId, ?string $queuedAt = null)` | Create replay context from a validated scan UUID and optional ISO 8601 UTC queue timestamp. |
+| `static fromClient(?string $scanId, ?string $queuedAt = null): ?ScanReplayContext` | Null when there is no valid scan id: the scan is then processed like any other, with no deduplication. |
+| `replayed(): bool` | True when the browser held the scan back and sent it later. |
+| `toContext(): array` | Keys added to QrCodeScanned::$context, and so to the audit log. |
+
+### `ScanLedgerUnavailableException`
+
+`Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException` — The scan ledger cannot record scan ids, usually because its cache store has no lock support (the apc driver, some custom stores). Scans sent with a scan id get a final `ledger_unavailable` answer instead of being retried. Point qr-code.scan.queue.ledger.store at redis, database, memcached, dynamodb or file; `php artisan qr-code:doctor` checks it.
+
+
+### `ScanReplayInFlightException`
+
+`Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException` — Another request still holds this scan id. The callback did not run. Retry; a false return from ScanReplay::once() means the id was already finished, not this.
+
 
 ### `DistinctCodes`
 
@@ -4645,6 +4781,14 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 | --- | --- |
 | `__construct(ScanResult $result, string $field, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null, ?string $sequence = null, array $values = [], ?ScanReplayContext $replay = null)` | Dispatched when a server-checked scan fails its checks. |
 
+### `ScanReplayDeduplicated`
+
+`Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated`
+
+| Method | Purpose |
+| --- | --- |
+| `__construct(string $scanId, array $outcome, ?string $field = null, ?string $statePath = null, ?string $livewireClass = null, ?string $livewireId = null)` | Dispatched when a scan id the server already processed arrives again (a retry after a lost response, or a replayed queued scan). The scan's side effects and its other events do not run again. |
+
 ### `ScanSequenceCompleted`
 
 `Mmuqiitf\FilamentQrCode\Events\ScanSequenceCompleted`
@@ -4697,6 +4841,13 @@ Cases: `Focus` (`focus`), `Page` (`page`)
 Cases: `JumpToStep` (`jump_to_step`), `Restart` (`restart`)
 
 
+### `OfflineMode`
+
+`Mmuqiitf\FilamentQrCode\Enums\OfflineMode` — What a camera surface does when the browser is offline.
+
+Cases: `Banner` (`banner`), `Block` (`block`), `Queue` (`queue`), `Off` (`off`)
+
+
 ### `OptionsSync`
 
 `Mmuqiitf\FilamentQrCode\Enums\OptionsSync` — When the browser picks up options changed on the server: on every Livewire re-render (Morph) or only on an explicit refresh event (Refresh).
@@ -4711,6 +4862,13 @@ Cases: `Morph` (`morph`), `Refresh` (`refresh`)
 Cases: `Svg` (`svg`), `Png` (`png`)
 
 Getters (read the resolved option; used by the views): `getExtension()`, `getMimeType()`
+
+### `QueueSubmitGuard`
+
+`Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard` — What happens when a form is submitted while the offline queue still holds scans.
+
+Cases: `Block` (`block`), `Warn` (`warn`), `Off` (`off`)
+
 
 ### `RepeatComplete`
 
@@ -4735,6 +4893,22 @@ Cases: `Camera` (`camera`), `Hardware` (`hardware`), `Upload` (`upload`), `Manua
 
 Cases: `Single` (`single`), `Continuous` (`continuous`)
 
+
+### `ScannerPreset`
+
+`Mmuqiitf\FilamentQrCode\Enums\ScannerPreset`
+
+Cases: `Retail` (`retail`), `Warehouse` (`warehouse`), `Inventory` (`inventory`), `Ticketing` (`ticketing`), `Gs1` (`gs1`)
+
+| Method | Purpose |
+| --- | --- |
+| `cameraControls(): bool` | Whether this preset enables torch/zoom camera controls when supported. |
+| `formats(): array` | Barcode formats enabled by this preset. |
+| `fps(): int` | Target camera decode rate (frames per second) for this preset. |
+| `preferRearCamera(): bool` | Whether this preset prefers the rear camera by default. |
+| `scanRegion(): array` | Viewfinder scan region ratios (`width` and `height`) for this preset. |
+
+Getters (read the resolved option; used by the views): `getLabel()`
 
 ## Config keys
 
@@ -4816,6 +4990,30 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 <!-- file: UPGRADE.md -->
 
 # Upgrade guide
+
+## From 1.4.3 to 1.5.0
+
+Run `php artisan filament:assets`. The updated JavaScript, CSS, and Blade views include collector validation parity, bounded `repeat(n)` sequence offline queueing, and Station Listener fallback/focus fixes.
+
+- **New config key (non-breaking default).** `hardware_scanner.fallback_exclude_search_and_password` defaults to `false` (matching `1.x`). Copy it into a published `config/qr-code.php` if you want `fallbackToAnyInput()` to skip `search` and `password` inputs, or call `->fallbackExcludeSearchAndPassword()` per listener.
+- **Collector parity & hook ledger deduplication.** `QrCollectAction` now shares `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, and `keepInvalid()` with `QrCollector`. `handleCollectorScan($code, $scanId, $queuedAt)` is now automatically deduplicated in `ScanLedger` (no manual `ScanReplay::once()` required for the hook itself; keep `ScanReplay::once()` only for custom scopes shared outside the hook).
+- **Bounded `repeat(n)` sequence offline queue.** Static `repeat(int $n)` steps on server-checked `QrScanSequence` components now queue offline in `OfflineMode::Queue`. Sequences with `when()`, `optional()`, `continuous()`, open-ended `repeat()`, or closure-counted `repeat(Closure)` still degrade to `OfflineMode::Block`.
+- **Render cache container binding.** `QrRenderCache` is now container-bound and honors `qr-code.generator.cache_store` when set (previously ignored unless overridden via `QrCodeService::cacheStore()`). Verify your configured store is reachable if you set `generator.cache_store`.
+- **Opt-in `zxing-wasm` decoder.** `html5-qrcode` remains the default non-native decoder in `1.x`. Apps that opt into `resources/js/zxing-wasm-decoder.js` must self-host or serve `zxing_reader.wasm` and allow `'wasm-unsafe-eval'` in `script-src` CSP; see [docs/recipes/zxing-wasm-decoder.md](docs/recipes/zxing-wasm-decoder.md).
+- **Opt-in strict GS1 linters.** `Gs1::parse()`, `Gs1::build()`, `DigitalLink::parse()`, and `->gs1()` accept `strict: true` to enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules. Default `strict: false` is unchanged.
+- **New translations.** If you published `lang/vendor/filament-qr-code`, copy `gs1_invalid_time`, `gs1_invalid_iso_code`, `gs1_missing_required_ai`, and `gs1_exclusive_ai` into each locale.
+- **Published views check.** If you published `collector/items.blade.php`, `qr-collector-modal.blade.php`, `sequence/step.blade.php`, `sequence/step-chip.blade.php`, or `sequence/step-value.blade.php`, sync them with the package copies.
+
+## Preparing for 2.0
+
+These breaking defaults and changes are planned for `2.0` (none change in `1.5.0`). Run `php artisan qr-code:doctor` to spot settings that will tighten:
+
+- `hardware_scanner.fallback_to_any_input` will default to `false` (use `fallbackToAnyInput(true)` to keep the old behavior, or `fallbackExcludeSearchAndPassword()` in `1.x`).
+- `generator.logo_base_paths` will default to `[storage_path('app/qr-logos')]`.
+- `image_route.ttl` and `image_route.throttle` will default to finite expiration and rate limiting.
+- `QrCollector` will reject invalid codes by default (`keepInvalid()` stays opt-in).
+- `Support\QrZipArchive` (`@internal`, `@deprecated`) is scheduled for removal in favor of `Rendering\QrZipArchiver::pack()`.
+- `zxing-wasm` is a conditional go to replace `html5-qrcode` as the non-native fallback once a `.wasm` asset publish path and CSP upgrade notes ship. `chillerlan/php-qrcode` was evaluated and remains a no-go for `1.5`.
 
 ## From 1.4.2 to 1.4.3
 

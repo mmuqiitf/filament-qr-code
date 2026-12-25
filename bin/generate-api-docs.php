@@ -73,7 +73,12 @@ function apiSections(): array
         ],
         'Server checks and validation' => [
             'Contracts\\ScanCheckStage',
+            'Contracts\\ScanLedger',
             'Support\\ScanCheckContext',
+            'Support\\ScanReplay',
+            'Support\\ScanReplayContext',
+            'Exceptions\\ScanLedgerUnavailableException',
+            'Exceptions\\ScanReplayInFlightException',
             'Validation\\DistinctCodes',
             'Validation\\ValidCheckDigit',
             'Validation\\ScanChecksRule',
@@ -84,6 +89,7 @@ function apiSections(): array
             'Events\\QrCodeScanned',
             'Events\\ScanAccepted',
             'Events\\ScanRejected',
+            'Events\\ScanReplayDeduplicated',
             'Events\\ScanSequenceCompleted',
         ],
         'Enums' => [
@@ -92,11 +98,14 @@ function apiSections(): array
             'Enums\\ContinuousDisplay',
             'Enums\\HardwareInputScope',
             'Enums\\InvalidSequenceBehavior',
+            'Enums\\OfflineMode',
             'Enums\\OptionsSync',
             'Enums\\QrFormat',
+            'Enums\\QueueSubmitGuard',
             'Enums\\RepeatComplete',
             'Enums\\ScanInput',
             'Enums\\ScanMode',
+            'Enums\\ScannerPreset',
         ],
     ];
 }
@@ -113,6 +122,7 @@ function llmsFullFiles(): array
         'docs/getting-started.md',
         'docs/scanning.md',
         'docs/collecting.md',
+        'docs/offline.md',
         'docs/generating.md',
         'docs/printing.md',
         'docs/barcodes.md',

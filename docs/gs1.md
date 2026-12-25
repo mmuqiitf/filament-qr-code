@@ -4,7 +4,7 @@
 
 `Gs1::parse()` and `Gs1::build()` read and write a GS1 element string: the application identifiers (AIs) inside a GS1-128, GS1 DataMatrix or GS1 QR symbol. `Gs1::parse()` also accepts an uncompressed [GS1 Digital Link](#digital-link) URI. Parsing does not draw a barcode: see [Drawing GS1-128](#drawing-gs1-128) and [Drawing GS1 DataMatrix](#drawing-gs1-datamatrix). To scan GS1 labels into a form, see [Scanning GS1 labels](#scanning-gs1-labels).
 
-Length and character set follow the [GS1 Barcode Syntax Dictionary](https://ref.gs1.org/tools/gs1-barcode-syntax-resource/syntax-dictionary/) release 2026-01-27, vendored at `resources/gs1/` under the Apache License 2.0. So do [check digits](#check-digit) and [dates](#dates): both are always enforced. Unknown AIs are rejected. Country and currency codes, times and "this AI requires that AI" rules are not applied yet.
+Length and character set follow the [GS1 Barcode Syntax Dictionary](https://ref.gs1.org/tools/gs1-barcode-syntax-resource/syntax-dictionary/) release 2026-01-27, vendored at `resources/gs1/` under the Apache License 2.0. So do [check digits](#check-digit) and [dates](#dates): both are always enforced. Unknown AIs are rejected. Pass `strict: true` to `Gs1::parse()`, `Gs1::build()`, `DigitalLink::parse()`, or `->gs1()` to also enforce times (`hh`, `mi`, `ss`, `hhmi`), ISO codes (`iso3166`, `iso3166999`, `iso3166alpha2`, `iso4217`, `iso5218`), and AI `req=`/`ex=` pairing rules. Default `strict: false` keeps existing `1.x` behavior.
 
 ## Parse
 
@@ -147,7 +147,7 @@ $gs1->elements()[1]->date(); // the same date from the Element
 - Day `00` means the last day of the month on the AIs that allow it (11, 12, 13, 15, 16, 17, 4324, 4325). Elsewhere, such as 4326, 7003, 7006 and 7007, the day has to be real.
 - A two-digit year uses the GS1 sliding window: from the current year, 51 to 99 years ahead is the previous century and 50 to 99 years behind is the next one. In 2026, `76` is 2076 and `77` is 1977. 29 February is checked against that year.
 - AI 7250 and 7251 carry a four-digit year.
-- Only the first date is returned: the start of a 7007 harvest range, and the date part of 7003, 7011, 7251, 8008, 4324 and 4325. The time stays in the value and is not checked yet.
+- Only the first date is returned: the start of a 7007 harvest range, and the date part of 7003, 7011, 7251, 8008, 4324 and 4325. The time stays in the value and is checked when `strict: true` is passed to `Gs1::parse()` / `->gs1()`.
 
 ## Decimals
 
@@ -276,6 +276,6 @@ The listener sends `qr-hardware-scanned` with `{ value, field: null, gs1: true }
 
 `QrScanSequence` and `ScanStep` take the same `gs1(fill:, require:, keepMissing:)` as the scanner. Put `gs1()` on a step when each step expects a different label (a pallet SSCC, then a case GTIN). `QrScanSequence::gs1()` is the default for steps that do not set their own. The step stores the bracketed string, `fill` writes sibling fields relative to the sequence, later checks see the bracketed string, and a rejection writes nothing. Typed corrections go through the same server check.
 
-These helpers parse with `Gs1::parse()`, so an uncompressed Digital Link URI is accepted the same way.
+These helpers parse with `Gs1::parse()`, so an uncompressed Digital Link URI is accepted the same way. Pass `strict: true` to any `->gs1()` helper to also enforce times, ISO codes, and AI `req=`/`ex=` pairing rules (translated as `gs1_invalid_time`, `gs1_invalid_iso_code`, `gs1_missing_required_ai`, and `gs1_exclusive_ai`).
 
 A receiving page that fills a line from one label, rejects expired stock and an unknown GTIN, then saves the line is in [Receive a GS1 label](recipes/gs1-receiving.md).

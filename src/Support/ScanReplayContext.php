@@ -16,6 +16,7 @@ final readonly class ScanReplayContext
 {
     private const UuidPattern = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
 
+    /** Create replay context from a validated scan UUID and optional ISO 8601 UTC queue timestamp. */
     public function __construct(
         /** The UUID the browser generated when the code was scanned. */
         public string $scanId,

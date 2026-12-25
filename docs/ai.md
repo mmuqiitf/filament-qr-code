@@ -32,7 +32,7 @@ This guide is written for agents that build *with* the package. Agents working *
 - **Set `->preset(ScannerPreset::...)` or `->formats([...])`** whenever you know the symbology. Presets (`Retail`, `Warehouse`, `Inventory`, `Ticketing`, `Gs1`) bundle `formats`, `fps`, `scanRegion`, `preferRearCamera`, and `cameraControls`, and they replace the matching `camera.*` config keys. Explicit setters always win. `ScannerPreset::Gs1` does not parse labels; keep using `->gs1()` for that.
 - **Check on the server** with `lookup()`, `lookupUsing()`, `validateUsing()`, `rejectWhen()` or `pipe()`. Live scans write straight into the Livewire state, and the server checks are what reject bad codes.
 - **Scan GS1 labels with `->gs1()`**, not a hand-written `rejectWhen()` around `Gs1::parse()`. The field stores the bracketed string, `fill` keys are AIs as strings (`'01'`, `'17'`; PHP's int keys work too), mapped fields a label lacks are emptied unless `keepMissing: true`, a rejection lands in the field's error bag (no `addError()` needed), typed values are checked like scans, and checks after it (`lookupUsing()`, `rejectWhen()`) receive the bracketed string. Uncompressed Digital Link URIs are accepted the same way. Use `QrCollector::gs1(require: [...])` for a list of labels (no `fill`) and `ScanStep::gs1(...)` or `QrScanSequence::gs1(...)` in a sequence; a step-level `gs1()` wins over the sequence default.
-- **Normalize live scans** with `normalizeWith()` / `normalizeUsing()` (or `normalizeStepUsing()` on a sequence). `QrCollector` supports `normalizeWith()`, opt-in `->quantity()` (`list<array{code: string, qty: int}>` state), `->maxItems()`, and `->csv()` / `->csvImport()` / `->csvExport()`.
+- **Normalize live scans** with `normalizeWith()` / `normalizeUsing()` (or `normalizeStepUsing()` on a sequence). `QrCollector` and `QrCollectAction` share `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, and `keepInvalid()`. `QrCollector` also supports opt-in `->quantity()` (`list<array{code: string, qty: int}>` state), `->maxItems()`, and `->csv()` / `->csvImport()` / `->csvExport()`. Pass `strict: true` to `Gs1::parse()` / `->gs1()` to opt into time, ISO code, and AI `req=`/`ex=` pairing checks.
 - **Give a `QrScanSequence` a `->statePath()`** (or `->key()`), and read it on submit with `mergeSequenceState()` / `isSequenceComplete()`.
 - **Name fields exactly** in `nextField()` and `QrHardwareScannerListener::make([...])`. Dot paths like `items.0.sku` work, and `sku` never matches `parent_sku`.
 - **Add the `@source` line** for the package views to the panel theme, and run `php artisan filament:assets` after installing or updating.
@@ -57,7 +57,7 @@ This guide is written for agents that build *with* the package. Agents working *
 | normalizer never runs | put on `scanFormat()` | move it to `normalizeUsing()` |
 | bad codes get saved | only `scanRules()` (which run on submit) | add `lookup()` / `validateUsing()` for live rejection |
 | a sequence submit misses values | reading `$this->data` directly | `$sequence->mergeSequenceState($this->form->getState())` |
-| a gun scan fills a search box in the same form | the Station Listener fell back to the first empty input in its form | `->fallbackToAnyInput(false)` and listen for `qr-scan-unrouted` |
+| a gun scan fills a search box in the same form | the Station Listener fell back to the first empty input in its form | `->fallbackExcludeSearchAndPassword()`, or `->fallbackToAnyInput(false)` and listen for `qr-scan-unrouted` |
 | a slow Bluetooth gun is ignored | `min_fast_keys` is 3 | `->minFastKeys(1)` |
 | a table page is slow with many QRs | turned off `lazyModal()` or the cache | keep `->lazyModal()` (the default) and `generator.cache_ttl` |
 
@@ -159,4 +159,4 @@ $dataUri = FilamentQrCode::make()
 
 - Every public method: [api.md](api.md). Every config key: [reference.md](reference.md#configuration).
 - Browser and Laravel events: [events.md](events.md). Extension seams: [extending.md](extending.md).
-- Worked flows: [recipes](recipes/pos.md) (POS, goods receiving, [GS1 receiving](recipes/gs1-receiving.md), work-order station, label page, [print to PDF](recipes/print-pdf.md), custom inputs, styling, ZXing decoder). GS1 parse and scan rules: [gs1.md](gs1.md). Label printing: [printing.md](printing.md).
+- Worked flows: [recipes](recipes/pos.md) (POS, goods receiving, [GS1 receiving](recipes/gs1-receiving.md), work-order station, label page, [print to PDF](recipes/print-pdf.md), custom inputs, styling, ZXing decoder, [ZXing-WASM decoder](recipes/zxing-wasm-decoder.md), [offline queue](recipes/offline-queue.md)). GS1 parse and scan rules: [gs1.md](gs1.md). Label printing: [printing.md](printing.md).

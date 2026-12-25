@@ -15,7 +15,7 @@ _Avoid_: QR maker, barcode creator
 _Avoid_: linear QR, 1D QR
 
 **GS1 Element String**:
-The application identifiers inside a GS1 symbol, read and written with `Gs1::parse()` and `Gs1::build()`. Separate from drawing a GS1-128 barcode, which is not supported yet.
+The application identifiers inside a GS1 symbol, read and written with `Gs1::parse()` and `Gs1::build()`. Separate from drawing a GS1-128 or GS1 DataMatrix barcode (`BarcodeType::Gs1128`, `BarcodeType::Gs1DataMatrix`).
 _Avoid_: GS1 payload, AI blob
 
 **GS1 Check Digit**:
