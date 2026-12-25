@@ -363,7 +363,7 @@ class QrCodeDoctorCommand extends Command
     private function checkHardwareFallback(): int
     {
         if (config('qr-code.hardware_scanner.fallback_to_any_input') !== false) {
-            $this->warn('  [WARN] hardware_scanner.fallback_to_any_input is on: an unmatched scan can fill the first empty text field in the listener\'s form. Set it to false, or call fallbackToAnyInput(false) on the station listener.');
+            $this->warn('  [WARN] hardware_scanner.fallback_to_any_input is on: an unmatched scan can fill the first empty text field in the listener\'s form. Set it to false (planned default in 2.0), call fallbackToAnyInput(false), or use fallbackExcludeSearchAndPassword() to skip search/password inputs.');
         }
 
         return 0;
@@ -374,7 +374,7 @@ class QrCodeDoctorCommand extends Command
         $basePaths = LogoPathGuard::basePaths();
 
         if ($basePaths === null) {
-            $this->line('  [INFO] qr-code.generator.logo_base_paths is not set: any readable image path can be embedded as a logo. Set it if logo paths can come from user input.');
+            $this->line('  [INFO] qr-code.generator.logo_base_paths is not set: any readable image path can be embedded as a logo. Set it if logo paths can come from user input (2.0 plans to default to storage/app/qr-logos).');
         } else {
             $missing = array_filter($basePaths, fn (string $path) => ! is_dir($path));
 
@@ -389,8 +389,15 @@ class QrCodeDoctorCommand extends Command
             }
         }
 
-        if (config('qr-code.image_route.ttl') === null && config('qr-code.image_route.throttle') === null) {
-            $this->warn('  [WARN] Image route has no ttl or throttle (opt-in hardening: qr-code.image_route).');
+        $ttl = config('qr-code.image_route.ttl');
+        $throttle = config('qr-code.image_route.throttle');
+
+        if ($ttl === null && $throttle === null) {
+            $this->warn('  [WARN] Image route has no ttl or throttle (opt-in hardening: qr-code.image_route; 2.0 plans finite ttl and default throttle).');
+        } elseif ($ttl === null) {
+            $this->warn('  [WARN] Image route has no ttl (qr-code.image_route.ttl; 2.0 plans a finite default ttl).');
+        } elseif ($throttle === null) {
+            $this->warn('  [WARN] Image route has no throttle (qr-code.image_route.throttle; 2.0 plans a default throttle).');
         }
 
         return 0;

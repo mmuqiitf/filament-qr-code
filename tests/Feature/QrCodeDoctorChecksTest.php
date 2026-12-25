@@ -132,9 +132,22 @@ it('warns when the station listener may fill any empty field and the image route
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('[WARN] hardware_scanner.fallback_to_any_input is on')
+        ->expectsOutputToContain('[WARN] hardware_scanner.fallback_to_any_input is on: an unmatched scan can fill the first empty text field in the listener\'s form. Set it to false (planned default in 2.0)')
+        ->expectsOutputToContain('[INFO] qr-code.generator.logo_base_paths is not set: any readable image path can be embedded as a logo. Set it if logo paths can come from user input (2.0 plans to default to storage/app/qr-logos).')
         ->expectsOutputToContain('[WARN] Image route has no ttl or throttle');
 });
+
+it('warns when only one of image_route.ttl or image_route.throttle is unset', function (array $config, string $message) {
+    publishDoctorAssets();
+    config()->set($config);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain("[WARN] {$message}");
+})->with([
+    'missing ttl only' => [['qr-code.image_route.ttl' => null, 'qr-code.image_route.throttle' => '60,1'], 'Image route has no ttl (qr-code.image_route.ttl'],
+    'missing throttle only' => [['qr-code.image_route.ttl' => 10, 'qr-code.image_route.throttle' => null], 'Image route has no throttle (qr-code.image_route.throttle'],
+]);
 
 it('stays quiet about the station listener when fallback is off and the image route is limited', function () {
     publishDoctorAssets();
@@ -145,7 +158,8 @@ it('stays quiet about the station listener when fallback is off and the image ro
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
         ->doesntExpectOutputToContain('[WARN] hardware_scanner.fallback_to_any_input is on')
-        ->doesntExpectOutputToContain('[WARN] Image route has no ttl or throttle');
+        ->doesntExpectOutputToContain('[WARN] Image route has no ttl')
+        ->doesntExpectOutputToContain('[WARN] Image route has no throttle');
 });
 
 it('warns when the configured scan region cannot be used', function (mixed $region) {
