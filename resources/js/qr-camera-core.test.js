@@ -29,9 +29,7 @@ describe('emitScanFeedback', () => {
         emitScanFeedback(feedback, { sound: false, vibrate: false });
 
         expect(feedback.trigger).toHaveBeenCalledTimes(1);
-        expect(feedback.trigger).toHaveBeenCalledWith(
-            expect.objectContaining({ sound: false, vibrate: false }),
-        );
+        expect(feedback.trigger).toHaveBeenCalledWith(expect.objectContaining({ sound: false, vibrate: false }));
     });
 });
 
@@ -75,7 +73,9 @@ describe('scanRegion in computeQrboxForElement & syncReticleToQrbox', () => {
     });
 
     it('clamps pixel-based scanRegion to viewfinder bounds and minimum size', () => {
-        expect(computeQrboxForElement({ clientWidth: 300, clientHeight: 200 }, 250, [], { width: 420, height: 40 })).toEqual({
+        expect(
+            computeQrboxForElement({ clientWidth: 300, clientHeight: 200 }, 250, [], { width: 420, height: 40 }),
+        ).toEqual({
             width: 300,
             height: 80,
         });

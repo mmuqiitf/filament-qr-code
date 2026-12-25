@@ -18,18 +18,21 @@ function recordFeedback() {
 }
 
 function mountScanner({ respond, ...options } = {}) {
-    const { scanner, element } = mountSkuField(qrScannerComponent({
-        statePath: 'data.sku',
-        hardwareScanner: false,
-        serverCheck: true,
-        componentKey: 'form.sku',
-        cooldownMs: 1500,
-        beepFrequency: 880,
-        beepDurationMs: 80,
-        successFeedback,
-        errorFeedback,
-        ...options,
-    }), { respond });
+    const { scanner, element } = mountSkuField(
+        qrScannerComponent({
+            statePath: 'data.sku',
+            hardwareScanner: false,
+            serverCheck: true,
+            componentKey: 'form.sku',
+            cooldownMs: 1500,
+            beepFrequency: 880,
+            beepDurationMs: 80,
+            successFeedback,
+            errorFeedback,
+            ...options,
+        }),
+        { respond },
+    );
 
     return { scanner, element };
 }

@@ -42,9 +42,7 @@ function normalizeInitialItems(state, quantity) {
 
     if (!quantity) {
         return state.map((item) =>
-            typeof item === 'object' && item !== null && item.code
-                ? item
-                : { code: String(item), scanned_at: now }
+            typeof item === 'object' && item !== null && item.code ? item : { code: String(item), scanned_at: now },
         );
     }
 
@@ -132,7 +130,7 @@ export default function qrCollectorComponent({
         items: initialItems,
         lastAddedCode: null,
         statePath: statePath,
-        scannedSet: new Set(initialItems.map(i => i.code)),
+        scannedSet: new Set(initialItems.map((i) => i.code)),
         importReport: null,
         isScanning: false,
         isProcessing: false,
@@ -156,7 +154,7 @@ export default function qrCollectorComponent({
             this.setUpOfflineQueue();
             if (this.items.length === 0 && Array.isArray(this.state) && this.state.length > 0) {
                 this.items = normalizeInitialItems(this.state, quantity);
-                this.scannedSet = new Set(this.items.map(i => i.code));
+                this.scannedSet = new Set(this.items.map((i) => i.code));
             }
 
             this.elementId = `qr-collector-${this.$id('qr-col')}`;
@@ -205,13 +203,13 @@ export default function qrCollectorComponent({
 
         serializedState() {
             if (quantity) {
-                return this.items.map(i => ({
+                return this.items.map((i) => ({
                     code: i.code,
                     qty: Math.max(1, parseInt(i.qty, 10) || 1),
                 }));
             }
 
-            return this.items.map(i => i.code);
+            return this.items.map((i) => i.code);
         },
 
         syncState() {
@@ -233,7 +231,13 @@ export default function qrCollectorComponent({
         },
 
         flushDeferredState() {
-            if (this.stateCommit || !this.stateDeferred || this.isOnline === false || (this.offlineQueue?.size() ?? 0) > 0) return;
+            if (
+                this.stateCommit ||
+                !this.stateDeferred ||
+                this.isOnline === false ||
+                (this.offlineQueue?.size() ?? 0) > 0
+            )
+                return;
 
             const commit = this.$wire?.$commit?.();
 
@@ -245,19 +249,22 @@ export default function qrCollectorComponent({
 
             // Stay dirty until the commit lands. A lost commit must not look synced,
             // and must not run the scan hooks again.
-            this.stateCommit = commit.then(() => {
-                this.stateDeferred = false;
-                this.commitAttempts = 0;
-            }).catch(() => {
-                this.commitAttempts = (this.commitAttempts ?? 0) + 1;
+            this.stateCommit = commit
+                .then(() => {
+                    this.stateDeferred = false;
+                    this.commitAttempts = 0;
+                })
+                .catch(() => {
+                    this.commitAttempts = (this.commitAttempts ?? 0) + 1;
 
-                // Offline, back online or page show starts it again (queueResumed()).
-                if (this.commitAttempts > 5 || this.isOnline === false) return;
+                    // Offline, back online or page show starts it again (queueResumed()).
+                    if (this.commitAttempts > 5 || this.isOnline === false) return;
 
-                this.commitTimer = setTimeout(() => this.flushDeferredState(), retryDelay(this.commitAttempts - 1));
-            }).finally(() => {
-                this.stateCommit = null;
-            });
+                    this.commitTimer = setTimeout(() => this.flushDeferredState(), retryDelay(this.commitAttempts - 1));
+                })
+                .finally(() => {
+                    this.stateCommit = null;
+                });
         },
 
         /** Back online, page shown or Retry: a list commit that was lost gets a fresh set of attempts. */
@@ -365,14 +372,21 @@ export default function qrCollectorComponent({
                     qrbox: this.currentQrbox(),
                     ...(multiCode ? { multiCode: true, onResults: (hits) => this.handleDetectedFrame(hits) } : {}),
                 };
-                if (!(await startCameraFeed(this, () => this.html5Qrcode.start(
-                    this.selectedDeviceId,
-                    scanConfig,
-                    (decodedText) => {
-                        this.handleDetectedCode(decodedText);
-                    },
-                    () => {}
-                ), run))) {
+                if (
+                    !(await startCameraFeed(
+                        this,
+                        () =>
+                            this.html5Qrcode.start(
+                                this.selectedDeviceId,
+                                scanConfig,
+                                (decodedText) => {
+                                    this.handleDetectedCode(decodedText);
+                                },
+                                () => {},
+                            ),
+                        run,
+                    ))
+                ) {
                     return;
                 }
                 refreshCameraControls(this, cameraControls);
@@ -429,7 +443,7 @@ export default function qrCollectorComponent({
                 return this.acceptWhenItemRulesPass(trimmed, source);
             }
 
-            const existingItem = quantity ? this.items.find(i => i.code === trimmed) : null;
+            const existingItem = quantity ? this.items.find((i) => i.code === trimmed) : null;
             if (maxItems !== null && !existingItem && this.items.length >= maxItems) {
                 this.rejectCode(trimmed, this.maxItemsError());
 
@@ -447,9 +461,11 @@ export default function qrCollectorComponent({
             }
 
             if (this.queuedScan) {
-                window.dispatchEvent(new CustomEvent('qr-scan-dropped', {
-                    detail: { value: code, field: this.statePath || null, source },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-dropped', {
+                        detail: { value: code, field: this.statePath || null, source },
+                    }),
+                );
 
                 return true;
             }
@@ -476,9 +492,11 @@ export default function qrCollectorComponent({
                     if (!this.queuedScan) {
                         this.queuedScan = queued;
                     } else {
-                        window.dispatchEvent(new CustomEvent('qr-scan-dropped', {
-                            detail: { value: queued.code, field: this.statePath || null, source: queued.source },
-                        }));
+                        window.dispatchEvent(
+                            new CustomEvent('qr-scan-dropped', {
+                                detail: { value: queued.code, field: this.statePath || null, source: queued.source },
+                            }),
+                        );
                     }
 
                     return;
@@ -538,7 +556,10 @@ export default function qrCollectorComponent({
                     continue;
                 }
 
-                if (delayBetweenScansMs > 0 && frameDeduper.isDuplicate(trimmed, delayBetweenScansMs, { multi: true })) {
+                if (
+                    delayBetweenScansMs > 0 &&
+                    frameDeduper.isDuplicate(trimmed, delayBetweenScansMs, { multi: true })
+                ) {
                     continue;
                 }
 
@@ -634,9 +655,10 @@ export default function qrCollectorComponent({
                 this.announceScan(announceOptions, {
                     code: last.code,
                     accepted: true,
-                    fallback: accepted.length === 1
-                        ? formatMessage(messages.addedAnnouncement, { code: last.code, count: total })
-                        : formatMessage(messages.batchAddedAnnouncement, { added: accepted.length, count: total }),
+                    fallback:
+                        accepted.length === 1
+                            ? formatMessage(messages.addedAnnouncement, { code: last.code, count: total })
+                            : formatMessage(messages.batchAddedAnnouncement, { added: accepted.length, count: total }),
                 });
 
                 emitScanFeedback(qrFeedback, {
@@ -738,9 +760,10 @@ export default function qrCollectorComponent({
                 const result = await this.performItemCheck(trimmed, { source });
 
                 if (!result || !result.checked || result.passes !== true) {
-                    const reason = result?.checked && typeof result.message === 'string' && result.message !== ''
-                        ? result.message
-                        : messages.scanFailedMessage;
+                    const reason =
+                        result?.checked && typeof result.message === 'string' && result.message !== ''
+                            ? result.message
+                            : messages.scanFailedMessage;
                     stored = typeof result?.code === 'string' && result.code !== '' ? result.code : trimmed;
 
                     if (result?.checked && result.keep === true) {
@@ -784,7 +807,7 @@ export default function qrCollectorComponent({
 
         /** Put a code on the list (or count it again in quantity mode); returns the list entry. */
         addItem(trimmed, { invalid = false, error = null } = {}) {
-            const existing = quantity ? this.items.find(i => i.code === trimmed) : null;
+            const existing = quantity ? this.items.find((i) => i.code === trimmed) : null;
 
             if (existing) {
                 existing.qty = Math.max(1, parseInt(existing.qty, 10) || 1) + 1;
@@ -1001,7 +1024,12 @@ export default function qrCollectorComponent({
                 };
             }
 
-            if (result.failure === 'transient' || result.failure === 'session_expired' || result.failure === 'unauthorized' || result.inFlight) {
+            if (
+                result.failure === 'transient' ||
+                result.failure === 'session_expired' ||
+                result.failure === 'unauthorized' ||
+                result.inFlight
+            ) {
                 if (scan.checked) {
                     this.offlineQueue.queue.update(scan.id, { checked: true, stored: scan.stored });
                 }
@@ -1044,9 +1072,15 @@ export default function qrCollectorComponent({
                 if (outcome.result.passes) {
                     this.acceptQueuedCode(outcome.result.code);
                 } else if (outcome.result.keep === true) {
-                    this.flagKeptInvalid(outcome.result.code ?? trimmed, outcome.result.message || messages.scanFailedMessage);
+                    this.flagKeptInvalid(
+                        outcome.result.code ?? trimmed,
+                        outcome.result.message || messages.scanFailedMessage,
+                    );
                 } else {
-                    this.rejectCode(outcome.result.code ?? trimmed, outcome.result.message || messages.scanFailedMessage);
+                    this.rejectCode(
+                        outcome.result.code ?? trimmed,
+                        outcome.result.message || messages.scanFailedMessage,
+                    );
                 }
             }
 
@@ -1129,7 +1163,14 @@ export default function qrCollectorComponent({
             const reason = this.listRejection(stored);
 
             if (reason !== null) {
-                return { passes: false, code: stored, source: entry.source, message: reason, checked: true, failure: null };
+                return {
+                    passes: false,
+                    code: stored,
+                    source: entry.source,
+                    message: reason,
+                    checked: true,
+                    failure: null,
+                };
             }
 
             if (wireScanHandler) {
@@ -1163,7 +1204,10 @@ export default function qrCollectorComponent({
             this.announceScan(announceOptions, {
                 code,
                 accepted: true,
-                fallback: formatMessage(messages.addedAnnouncement, { code, count: quantity ? this.totalQuantity() : this.items.length }),
+                fallback: formatMessage(messages.addedAnnouncement, {
+                    code,
+                    count: quantity ? this.totalQuantity() : this.items.length,
+                }),
             });
             emitScanFeedback(qrFeedback, { sound, vibrate, beepFrequency, beepDurationMs, vibrateDurationMs });
             this.notifyItemAddedEvent(code, item);
@@ -1174,9 +1218,11 @@ export default function qrCollectorComponent({
         notifyItemAddedEvent(code, item, extra = {}) {
             if (wireScanHandler) return;
 
-            window.dispatchEvent(new CustomEvent('qr-collector-item-added', {
-                detail: quantity ? { code, qty: item.qty, ...extra } : { code, ...extra },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-collector-item-added', {
+                    detail: quantity ? { code, qty: item.qty, ...extra } : { code, ...extra },
+                }),
+            );
         },
 
         settleQueuedCode(entry, result) {
@@ -1192,19 +1238,21 @@ export default function qrCollectorComponent({
                     this.syncState();
                 }
 
-                window.dispatchEvent(new CustomEvent('qr-scan-replayed', {
-                    detail: {
-                        value: code,
-                        field: statePath,
-                        source: entry.source,
-                        scanId: entry.id,
-                        queuedAt: entry.queuedAt,
-                        passes: result.passes === true,
-                        duplicate: result.duplicate === true,
-                        message: result.message ?? null,
-                        queued: this.offlineQueue?.size() ?? 0,
-                    },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-replayed', {
+                        detail: {
+                            value: code,
+                            field: statePath,
+                            source: entry.source,
+                            scanId: entry.id,
+                            queuedAt: entry.queuedAt,
+                            passes: result.passes === true,
+                            duplicate: result.duplicate === true,
+                            message: result.message ?? null,
+                            queued: this.offlineQueue?.size() ?? 0,
+                        },
+                    }),
+                );
             }
 
             this.queueSettled(entry, result);
@@ -1350,7 +1398,10 @@ export default function qrCollectorComponent({
             let result;
 
             try {
-                result = await this.$wire.callSchemaComponentMethod(componentKey, 'importCollectorCsv', { csv, existing });
+                result = await this.$wire.callSchemaComponentMethod(componentKey, 'importCollectorCsv', {
+                    csv,
+                    existing,
+                });
             } catch {
                 this.rejectCode('', messages.scanFailedMessage);
 
@@ -1363,7 +1414,7 @@ export default function qrCollectorComponent({
                 return;
             }
 
-            const existingTimestamps = new Map(this.items.map(i => [i.code, i.scanned_at]));
+            const existingTimestamps = new Map(this.items.map((i) => [i.code, i.scanned_at]));
             const now = new Date().toLocaleTimeString();
 
             if (quantity) {
@@ -1433,7 +1484,7 @@ export default function qrCollectorComponent({
                 this.items = merged;
             }
 
-            this.scannedSet = new Set(this.items.map(i => i.code));
+            this.scannedSet = new Set(this.items.map((i) => i.code));
             this.importReport = {
                 added: Number(result.added) || 0,
                 rejected: Array.isArray(result.rejected) ? result.rejected : [],

@@ -40,7 +40,7 @@ function usedUiKeys(): array
 function jsFallbackMessages(): array
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2).'/resources/js/messages.js');
-    preg_match_all("/^\s+(\w+): '((?:[^'\\\\]|\\\\.)*)',?$/m", $source, $matches, PREG_SET_ORDER);
+    preg_match_all("/^\s+(\w+):\s+'((?:[^'\\\\]|\\\\.)*)',?$/m", $source, $matches, PREG_SET_ORDER);
 
     $messages = [];
     foreach ($matches as [, $name, $text]) {

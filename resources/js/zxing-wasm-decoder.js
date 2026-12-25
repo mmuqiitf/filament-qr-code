@@ -28,8 +28,9 @@ function hitBounds(position) {
         return null;
     }
 
-    const corners = [position.topLeft, position.topRight, position.bottomRight, position.bottomLeft]
-        .filter((point) => point && typeof point.x === 'number' && typeof point.y === 'number');
+    const corners = [position.topLeft, position.topRight, position.bottomRight, position.bottomLeft].filter(
+        (point) => point && typeof point.x === 'number' && typeof point.y === 'number',
+    );
 
     if (corners.length === 0) {
         return null;
@@ -174,10 +175,13 @@ export function createZxingWasmDecoderModule({
     const ensurePrepared = () => {
         if (!preparedPromise) {
             if (typeof prepareZXingModule === 'function' && (wasmUrl || locateFile)) {
-                const resolver = locateFile ?? ((file, prefix) => (file.endsWith('.wasm') ? wasmUrl : `${prefix}${file}`));
-                preparedPromise = Promise.resolve(prepareZXingModule({
-                    overrides: { locateFile: resolver },
-                })).catch((error) => {
+                const resolver =
+                    locateFile ?? ((file, prefix) => (file.endsWith('.wasm') ? wasmUrl : `${prefix}${file}`));
+                preparedPromise = Promise.resolve(
+                    prepareZXingModule({
+                        overrides: { locateFile: resolver },
+                    }),
+                ).catch((error) => {
                     preparedPromise = null;
                     throw error;
                 });
@@ -277,7 +281,10 @@ export function createZxingWasmDecoderModule({
 
                     context.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
                     const imageData = context.getImageData(0, 0, sw, sh);
-                    const detected = await readBarcodes(imageData, this.buildOptions({ multiCode: Boolean(config.multiCode) }));
+                    const detected = await readBarcodes(
+                        imageData,
+                        this.buildOptions({ multiCode: Boolean(config.multiCode) }),
+                    );
 
                     if (!this.stream || this.paused) return;
 

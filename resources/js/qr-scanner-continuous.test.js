@@ -90,7 +90,8 @@ describe('QrScanner continuous mode', () => {
 
     it('reject shows the message and keeps scanning', async () => {
         const { scanner, wire } = mountContinuous({
-            respond: (key, method, { code }) => Promise.resolve(code === 'BAD' ? rejected(code, 'Unknown code.') : accepted(code)),
+            respond: (key, method, { code }) =>
+                Promise.resolve(code === 'BAD' ? rejected(code, 'Unknown code.') : accepted(code)),
         });
 
         await scanner.handleScanResult('BAD', 'hardware');
@@ -241,11 +242,7 @@ describe('QrScanner continuous mode', () => {
         scanner.isModalOpen = true;
         scanner.html5Qrcode = { pause: () => calls.push('pause'), resume: () => calls.push('resume') };
 
-        await scanner.onCameraDecodeFrame([
-            { decodedText: 'A-1' },
-            { decodedText: 'A-2' },
-            { decodedText: 'A-1' },
-        ]);
+        await scanner.onCameraDecodeFrame([{ decodedText: 'A-1' }, { decodedText: 'A-2' }, { decodedText: 'A-1' }]);
 
         expect(wire.methodCalls.map(([, , { code }]) => code)).toEqual(['A-1', 'A-2']);
         expect(calls).toEqual(['pause', 'resume']);
@@ -266,7 +263,8 @@ describe('QrScanner continuous mode', () => {
             multiCode: true,
             pauseOnReject: true,
             keepCameraOpen: true,
-            respond: (key, method, { code }) => Promise.resolve(code === 'BAD' ? rejected(code, 'Bad') : accepted(code)),
+            respond: (key, method, { code }) =>
+                Promise.resolve(code === 'BAD' ? rejected(code, 'Bad') : accepted(code)),
         });
         paused.scanner.isModalOpen = true;
         paused.scanner.html5Qrcode = { pause: () => {}, resume: () => {} };
@@ -282,10 +280,11 @@ describe('QrScanner continuous mode', () => {
             multiCode: true,
             keepCameraOpen: true,
             cooldownMs: 0,
-            respond: (key, method, { code }) => new Promise((resolve) => {
-                resolvers.set(code, resolve);
-                if (code === 'CAM-1') resolveFirst = resolve;
-            }),
+            respond: (key, method, { code }) =>
+                new Promise((resolve) => {
+                    resolvers.set(code, resolve);
+                    if (code === 'CAM-1') resolveFirst = resolve;
+                }),
         });
         const dropped = [];
         window.addEventListener('qr-scan-dropped', (event) => dropped.push(event.detail));

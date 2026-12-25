@@ -32,8 +32,13 @@ export function sanitizeScannedValue(value) {
 export const GROUP_SEPARATOR = '\x1D';
 
 function isGroupSeparatorChord(event) {
-    return event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing
-        && (event.key === ']' || event.code === 'BracketRight' || event.key === GROUP_SEPARATOR);
+    return (
+        event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.isComposing &&
+        (event.key === ']' || event.code === 'BracketRight' || event.key === GROUP_SEPARATOR)
+    );
 }
 
 /**
@@ -286,17 +291,24 @@ export function qrHardwareScannerListenerComponent({
                 kind: 'listener',
                 scope: 'page',
                 fallback: fallbackToAnyInput,
-                detection: { burstThresholdMs, minFastKeys, minBarcodeLength, terminators, scanTimeoutMs, preventSubmit },
-                candidates: () => (checksGs1 ? [this.$root ?? this.$el] : this.registeredFields
-                    .map((fieldName) => this.findFieldElement(fieldName))
-                    .filter((element) => isWritable(element) && !element.value)),
-                ownsFocus: (element) => isTextEntry(element)
-                    && (this.registeredFields.length === 0 || this.isRegisteredField(element)),
-                deliver: (scannedValue, { element, origin }) => this.handleGlobalScan(
-                    scannedValue,
-                    isTextEntry(element) ? element : null,
-                    origin ?? null,
-                ),
+                detection: {
+                    burstThresholdMs,
+                    minFastKeys,
+                    minBarcodeLength,
+                    terminators,
+                    scanTimeoutMs,
+                    preventSubmit,
+                },
+                candidates: () =>
+                    checksGs1
+                        ? [this.$root ?? this.$el]
+                        : this.registeredFields
+                              .map((fieldName) => this.findFieldElement(fieldName))
+                              .filter((element) => isWritable(element) && !element.value),
+                ownsFocus: (element) =>
+                    isTextEntry(element) && (this.registeredFields.length === 0 || this.isRegisteredField(element)),
+                deliver: (scannedValue, { element, origin }) =>
+                    this.handleGlobalScan(scannedValue, isTextEntry(element) ? element : null, origin ?? null),
             });
         },
 
@@ -312,9 +324,12 @@ export function qrHardwareScannerListenerComponent({
         },
 
         isRegisteredField(element) {
-            const name = element.getAttribute('name') || element.closest('[data-field-name]')?.getAttribute('data-field-name');
+            const name =
+                element.getAttribute('name') || element.closest('[data-field-name]')?.getAttribute('data-field-name');
 
-            return this.registeredFields.some((fieldName) => findFieldInput(fieldName) === element || fieldName === name);
+            return this.registeredFields.some(
+                (fieldName) => findFieldInput(fieldName) === element || fieldName === name,
+            );
         },
 
         async handleGs1Scan(scannedValue) {
@@ -325,7 +340,9 @@ export function qrHardwareScannerListenerComponent({
             let result = null;
 
             try {
-                result = await this.$wire.callSchemaComponentMethod(componentKey, 'handleGs1Scan', { code: scannedValue });
+                result = await this.$wire.callSchemaComponentMethod(componentKey, 'handleGs1Scan', {
+                    code: scannedValue,
+                });
             } catch (error) {
                 console.error('GS1 scan check failed:', error);
             }
@@ -356,7 +373,10 @@ export function qrHardwareScannerListenerComponent({
                 const held = this.holdForQueue(scan, { failed });
 
                 if (!held.ok) {
-                    return this.applyGs1Result({ passes: false, code: scannedValue, message: queue.fullMessage }, scannedValue);
+                    return this.applyGs1Result(
+                        { passes: false, code: scannedValue, message: queue.fullMessage },
+                        scannedValue,
+                    );
                 }
 
                 return { passes: false, queued: true, code: scannedValue, scanId: held.entry.id };
@@ -369,7 +389,12 @@ export function qrHardwareScannerListenerComponent({
             const scanId = queue.newScanId();
             const queuedAt = new Date().toISOString();
             const result = await requestScanCheck(this.$wire, {
-                componentKey, code: scannedValue, source: 'hardware', scanFailedMessage, scanId, method: 'handleGs1Scan',
+                componentKey,
+                code: scannedValue,
+                source: 'hardware',
+                scanFailedMessage,
+                scanId,
+                method: 'handleGs1Scan',
             });
 
             if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
@@ -386,9 +411,11 @@ export function qrHardwareScannerListenerComponent({
                 const message = result?.message ?? scanFailedMessage;
                 // A held scan the server refused is on the failed list instead.
                 if (!replayed) this.rejectionMessage = message ?? '';
-                window.dispatchEvent(new CustomEvent('qr-scan-rejected', {
-                    detail: { value: scannedValue, field: null, source: 'hardware', message, ...extra },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-rejected', {
+                        detail: { value: scannedValue, field: null, source: 'hardware', message, ...extra },
+                    }),
+                );
 
                 return result;
             }
@@ -399,9 +426,11 @@ export function qrHardwareScannerListenerComponent({
                 emitScanFeedback(qrFeedback, { sound, vibrate, beepFrequency, beepDurationMs, vibrateDurationMs });
             }
 
-            window.dispatchEvent(new CustomEvent('qr-hardware-scanned', {
-                detail: { value: result?.code ?? scannedValue, field: null, gs1: true, ...extra },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-hardware-scanned', {
+                    detail: { value: result?.code ?? scannedValue, field: null, gs1: true, ...extra },
+                }),
+            );
 
             return result;
         },
@@ -422,9 +451,14 @@ export function qrHardwareScannerListenerComponent({
 
             // With registered fields, a focused input only receives the scan
             // when it is one of them (a focused search/member box is not).
-            if (!targetInput && isTextEntry(active) && (this.registeredFields.length === 0 || this.isRegisteredField(active))) {
+            if (
+                !targetInput &&
+                isTextEntry(active) &&
+                (this.registeredFields.length === 0 || this.isRegisteredField(active))
+            ) {
                 targetInput = active;
-                targetFieldName = active.getAttribute('name') || active.closest('[data-field-name]')?.getAttribute('data-field-name');
+                targetFieldName =
+                    active.getAttribute('name') || active.closest('[data-field-name]')?.getAttribute('data-field-name');
             }
 
             if (!targetInput && this.registeredFields.length > 0) {
@@ -458,15 +492,19 @@ export function qrHardwareScannerListenerComponent({
                     }
 
                     targetInput = input;
-                    targetFieldName = input.getAttribute('name') || input.closest('[data-field-name]')?.getAttribute('data-field-name');
+                    targetFieldName =
+                        input.getAttribute('name') ||
+                        input.closest('[data-field-name]')?.getAttribute('data-field-name');
                     break;
                 }
             }
 
             if (!targetInput) {
-                window.dispatchEvent(new CustomEvent('qr-scan-unrouted', {
-                    detail: { value: scannedValue },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-unrouted', {
+                        detail: { value: scannedValue },
+                    }),
+                );
 
                 return;
             }
@@ -509,12 +547,14 @@ export function qrHardwareScannerListenerComponent({
                     // DOM events above are the primary sync channel.
                 }
 
-                window.dispatchEvent(new CustomEvent('qr-hardware-scanned', {
-                    detail: {
-                        value: scannedValue,
-                        field: targetFieldName,
-                    },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-hardware-scanned', {
+                        detail: {
+                            value: scannedValue,
+                            field: targetFieldName,
+                        },
+                    }),
+                );
 
                 if (autoFocusNext) {
                     this.$nextTick(() => {
@@ -533,9 +573,9 @@ export function qrHardwareScannerListenerComponent({
                 return;
             }
 
-            const allInputs = Array.from(form.querySelectorAll(
-                `${SCANNABLE_SELECTOR}:not([disabled]):not([readonly])`
-            )).filter((input) => !input.closest('[data-qr-ignore]'));
+            const allInputs = Array.from(
+                form.querySelectorAll(`${SCANNABLE_SELECTOR}:not([disabled]):not([readonly])`),
+            ).filter((input) => !input.closest('[data-qr-ignore]'));
             const currentIndex = allInputs.indexOf(currentInput);
 
             if (currentIndex !== -1 && currentIndex < allInputs.length - 1) {

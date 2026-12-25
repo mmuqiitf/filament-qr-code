@@ -5,7 +5,7 @@ mkdir -p build
 vendor/bin/pest --parallel --coverage --coverage-clover=build/clover.xml --coverage-text=build/coverage.txt
 
 {
-  echo "## PHP 8.4 / Laravel 13 Coverage (pcov)"
+  echo "## PHP 8.5 / Laravel 13 Coverage (pcov)"
   echo ""
   php -r '
     $xml = @simplexml_load_file("build/clover.xml");

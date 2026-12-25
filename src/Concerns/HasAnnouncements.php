@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Contracts\Support\Htmlable;
 
 trait HasAnnouncements
@@ -43,7 +43,7 @@ trait HasAnnouncements
      * The custom announcement for a scan, or null for the built-in text.
      * Called by the field JS when announceUsing() is set.
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function announceScan(string $code, bool $accepted, ?string $reason = null, ?string $field = null): ?string
     {
         if ($this->announceUsing === null || ! $this->hasAnnouncements()) {

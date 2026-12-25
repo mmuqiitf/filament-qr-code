@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -118,7 +118,7 @@ trait HasCollectorChecks
      *
      * @return array{passes: bool, message: ?string, code?: string, keep?: bool}
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array
     {
         if ($this->collectorUnavailableForChecks()) {

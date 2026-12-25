@@ -5,18 +5,14 @@ declare(strict_types=1);
 namespace Workbench\App\Filament\Pages;
 
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Concerns\InteractsWithForms;
-use Filament\Forms\Contracts\HasForms;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeType;
 use Mmuqiitf\FilamentQrCode\Forms\Components\BarcodeDisplay;
 
-class ProductEdit extends Page implements HasForms
+class ProductEdit extends Page
 {
-    use InteractsWithForms;
-
     protected string $view = 'workbench::barcode-smoke';
 
     protected static ?string $slug = 'product-edit';

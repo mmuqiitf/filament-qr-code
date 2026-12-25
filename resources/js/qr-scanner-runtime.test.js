@@ -27,7 +27,12 @@ const baseOptions = {
     errorFeedback: { sound: false, vibrate: [], flash: false },
 };
 
-function mountScanner({ name = 'sku', respond = (key, method, { code }) => Promise.resolve(accepted(code)), attribute = null, ...options } = {}) {
+function mountScanner({
+    name = 'sku',
+    respond = (key, method, { code }) => Promise.resolve(accepted(code)),
+    attribute = null,
+    ...options
+} = {}) {
     const host = document.createElement('div');
     host.setAttribute('data-field-name', name);
     host.setAttribute('data-qr-scanner', '');
@@ -40,13 +45,16 @@ function mountScanner({ name = 'sku', respond = (key, method, { code }) => Promi
     document.body.appendChild(host);
 
     const wire = createWireSpy({ respond });
-    const scanner = mountComponent(qrScannerComponent({
-        ...baseOptions,
-        statePath: `data.${name}`,
-        componentKey: `form.${name}`,
-        ...(attribute ?? {}),
-        ...options,
-    }), { element: host, wire });
+    const scanner = mountComponent(
+        qrScannerComponent({
+            ...baseOptions,
+            statePath: `data.${name}`,
+            componentKey: `form.${name}`,
+            ...(attribute ?? {}),
+            ...options,
+        }),
+        { element: host, wire },
+    );
 
     return { scanner, wire, host };
 }
@@ -84,7 +92,10 @@ describe('QrScanner runtime options', () => {
     it('applies a re-rendered data-qr-options attribute in morph mode', async () => {
         const { host } = track(mountScanner({ attribute: { ...baseOptions, mode: 'single', syncOptions: 'morph' } }));
 
-        host.setAttribute('data-qr-options', JSON.stringify({ ...baseOptions, mode: 'continuous', syncOptions: 'morph' }));
+        host.setAttribute(
+            'data-qr-options',
+            JSON.stringify({ ...baseOptions, mode: 'continuous', syncOptions: 'morph' }),
+        );
         await flush();
 
         expect(host.qrScanner.getOptions().mode).toBe('continuous');
@@ -92,9 +103,11 @@ describe('QrScanner runtime options', () => {
 
     it('clears scanRegion when a morph omits it', async () => {
         const region = { width: 0.85, height: 0.35 };
-        const { host } = track(mountScanner({
-            attribute: { ...baseOptions, syncOptions: 'morph', scanRegion: region },
-        }));
+        const { host } = track(
+            mountScanner({
+                attribute: { ...baseOptions, syncOptions: 'morph', scanRegion: region },
+            }),
+        );
 
         expect(host.qrScanner.getOptions().scanRegion).toEqual(region);
 
@@ -106,9 +119,11 @@ describe('QrScanner runtime options', () => {
 
     it('clears scanRegion on refresh when the attribute omits it', async () => {
         const region = { width: 0.85, height: 0.35 };
-        const { host } = track(mountScanner({
-            attribute: { ...baseOptions, syncOptions: 'refresh', scanRegion: region },
-        }));
+        const { host } = track(
+            mountScanner({
+                attribute: { ...baseOptions, syncOptions: 'refresh', scanRegion: region },
+            }),
+        );
 
         host.setAttribute('data-qr-options', JSON.stringify({ ...baseOptions, syncOptions: 'refresh' }));
         await flush();
@@ -121,9 +136,14 @@ describe('QrScanner runtime options', () => {
     });
 
     it('waits for a refresh event in refresh mode', async () => {
-        const { host } = track(mountScanner({ attribute: { ...baseOptions, pauseOnReject: false, syncOptions: 'refresh' } }));
+        const { host } = track(
+            mountScanner({ attribute: { ...baseOptions, pauseOnReject: false, syncOptions: 'refresh' } }),
+        );
 
-        host.setAttribute('data-qr-options', JSON.stringify({ ...baseOptions, pauseOnReject: true, syncOptions: 'refresh' }));
+        host.setAttribute(
+            'data-qr-options',
+            JSON.stringify({ ...baseOptions, pauseOnReject: true, syncOptions: 'refresh' }),
+        );
         await flush();
 
         expect(host.qrScanner.getOptions().pauseOnReject).toBe(false);
@@ -226,7 +246,11 @@ describe('QrScanner control API', () => {
         window.dispatchEvent(new CustomEvent('qr-scanner-resume', { detail: { field: 'sku' } }));
         expect(sku.scanner.isPaused).toBe(false);
 
-        window.dispatchEvent(new CustomEvent('qr-scanner-set-options', { detail: { field: 'form.other', options: { pauseOnReject: true } } }));
+        window.dispatchEvent(
+            new CustomEvent('qr-scanner-set-options', {
+                detail: { field: 'form.other', options: { pauseOnReject: true } },
+            }),
+        );
         expect(other.host.qrScanner.getOptions().pauseOnReject).toBe(true);
         expect(sku.host.qrScanner.getOptions().pauseOnReject).toBe(false);
 
@@ -250,9 +274,18 @@ describe('QrScanner control API', () => {
     });
 
     it('keeps the latest rejection reasons', async () => {
-        const { scanner, wire } = track(mountScanner({
-            respond: () => Promise.resolve({ passes: false, code: 'NOPE', source: 'camera', message: 'Unknown AI (23)', record_key: null }),
-        }));
+        const { scanner, wire } = track(
+            mountScanner({
+                respond: () =>
+                    Promise.resolve({
+                        passes: false,
+                        code: 'NOPE',
+                        source: 'camera',
+                        message: 'Unknown AI (23)',
+                        record_key: null,
+                    }),
+            }),
+        );
 
         await scanner.handleScanResult('NOPE', 'camera');
         await scanner.handleScanResult('NOPE-2', 'camera');
@@ -263,7 +296,12 @@ describe('QrScanner control API', () => {
     });
 
     it('blocks a server check while offline when offline mode is block', async () => {
-        const { scanner, wire } = track(mountScanner({ offline: 'block', offlineBlockedMessage: 'Scanning is blocked while this page is offline.' }));
+        const { scanner, wire } = track(
+            mountScanner({
+                offline: 'block',
+                offlineBlockedMessage: 'Scanning is blocked while this page is offline.',
+            }),
+        );
         scanner.isOnline = false;
 
         const result = await scanner.handleScanResult('SKU-1', 'camera');

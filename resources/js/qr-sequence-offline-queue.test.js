@@ -39,27 +39,30 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function mountQueuedSequence({ respond, offlineQueue = {}, ...options } = {}) {
     document.body.innerHTML = '<form><div id="seq"></div></form>';
     const wire = createWireSpy({ respond });
-    const sequence = mountComponent(qrScanSequenceComponent({
-        fields,
-        sound: false,
-        vibrate: false,
-        hardwareScanner: false,
-        serverCheck: true,
-        componentKey: 'form.receipt',
-        componentStatePath: 'data.receipt',
-        cooldownMs: 0,
-        offline: 'queue',
-        offlineQueue: {
-            key: 'seq-k1',
-            maxItems: 200,
-            ttlMinutes: 720,
-            lockSeconds: 120,
-            storage: 'memory',
-            fullMessage: 'Queue full.',
-            ...offlineQueue,
-        },
-        ...options,
-    }), { element: document.getElementById('seq'), wire });
+    const sequence = mountComponent(
+        qrScanSequenceComponent({
+            fields,
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            serverCheck: true,
+            componentKey: 'form.receipt',
+            componentStatePath: 'data.receipt',
+            cooldownMs: 0,
+            offline: 'queue',
+            offlineQueue: {
+                key: 'seq-k1',
+                maxItems: 200,
+                ttlMinutes: 720,
+                lockSeconds: 120,
+                storage: 'memory',
+                fullMessage: 'Queue full.',
+                ...offlineQueue,
+            },
+            ...options,
+        }),
+        { element: document.getElementById('seq'), wire },
+    );
 
     mounted.push(sequence);
 
@@ -203,7 +206,9 @@ describe('qrScanSequence linear offline queue', () => {
         setOnline(true);
         await pause(600);
 
-        expect(wire.methodCalls.map(([, method, args]) => [method, args.step, args.code, Boolean(args.deferCompletion)])).toEqual([
+        expect(
+            wire.methodCalls.map(([, method, args]) => [method, args.step, args.code, Boolean(args.deferCompletion)]),
+        ).toEqual([
             ['handleStepScan', 'po', 'PO-1', true],
             ['handleStepScan', 'sku', 'SKU-1', true],
             ['handleStepScan', 'serial', 'SN-1', false],
@@ -218,7 +223,9 @@ describe('qrScanSequence linear offline queue', () => {
             ['sku', 'SKU-1', true],
             ['serial', 'SN-1', true],
         ]);
-        expect(completed).toEqual([{ results: { po: 'PO-1', sku: 'SKU-1', serial: 'SN-1' }, submitted: true, replayed: true }]);
+        expect(completed).toEqual([
+            { results: { po: 'PO-1', sku: 'SKU-1', serial: 'SN-1' }, submitted: true, replayed: true },
+        ]);
         expect(sequence.queuedCount).toBe(0);
         expect(sequence.isCompleted).toBe(true);
         expect(sequence.announcement).toBe('Held scans sent: 3.');
@@ -471,7 +478,13 @@ describe('qrScanSequence linear offline queue', () => {
         seqEl.appendChild(restoredSkuInput);
         await settle();
 
-        sequence.handleSequenceHalted(sequence.haltedScan, { passes: false, step: 'sku', message: 'Bad sku', checked: true, values: { po: 'PO-1' } });
+        sequence.handleSequenceHalted(sequence.haltedScan, {
+            passes: false,
+            step: 'sku',
+            message: 'Bad sku',
+            checked: true,
+            values: { po: 'PO-1' },
+        });
         await settle();
         expect(document.activeElement).toBe(restoredSkuInput);
 
@@ -739,7 +752,16 @@ const repeatFields = [
 
 const repeatSteps = ({ repeat = 3, advance = true, finishCode = null } = {}) => [
     { key: 'po', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
-    { key: 'serials', optional: false, sticky: false, repeating: true, repeat, advance, active: true, ...(finishCode ? { finishCode } : {}) },
+    {
+        key: 'serials',
+        optional: false,
+        sticky: false,
+        repeating: true,
+        repeat,
+        advance,
+        active: true,
+        ...(finishCode ? { finishCode } : {}),
+    },
     { key: 'box', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
 ];
 
@@ -783,7 +805,9 @@ describe('qrScanSequence counted repeat() offline queue', () => {
         setOnline(true);
         await pause(600);
 
-        expect(wire.methodCalls.map(([, method, args]) => [method, args.step, args.code, Boolean(args.deferCompletion)])).toEqual([
+        expect(
+            wire.methodCalls.map(([, method, args]) => [method, args.step, args.code, Boolean(args.deferCompletion)]),
+        ).toEqual([
             ['handleStepScan', 'po', 'PO-1', true],
             ['handleStepScan', 'serials', 'SN-1', true],
             ['handleStepScan', 'serials', 'SN-2', true],
@@ -861,7 +885,11 @@ describe('qrScanSequence counted repeat() offline queue', () => {
         setOnline(true);
         await pause(600);
 
-        expect(wireDone.methodCalls.some(([, method, args]) => method === 'finishStep' && args.step === 'serials' && Boolean(args.scanId))).toBe(true);
+        expect(
+            wireDone.methodCalls.some(
+                ([, method, args]) => method === 'finishStep' && args.step === 'serials' && Boolean(args.scanId),
+            ),
+        ).toBe(true);
         expect(seqDone.results).toEqual({ po: 'PO-2', serials: ['SN-10', 'SN-11'], box: 'BOX-2' });
     });
 

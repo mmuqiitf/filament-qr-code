@@ -1,0 +1,17 @@
+vendor/
+node_modules/
+resources/dist/
+build/
+coverage/
+test-results/
+playwright-report/
+composer.lock
+package-lock.json
+docs/api.md
+llms-full.txt
+CHANGELOG.md
+*.md
+*.yml
+*.yaml
+*.json
+*.blade.php

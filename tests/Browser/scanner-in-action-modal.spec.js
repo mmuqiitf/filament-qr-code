@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { installFakeCamera } from './fake-camera.js';
 
 // A blank frame: a decoded code would close the scanner before it is measured.
-const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#fff"/></svg>';
+const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#fff"/></svg>';
 
 // A transformed ancestor (an action modal or slide-over) would become the
 // containing block of the position: fixed overlay. The scanner overlay must

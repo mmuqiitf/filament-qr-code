@@ -38,7 +38,9 @@ test('a single scanner field announces a camera scan', async ({ page }) => {
 
     await wrapper.locator('[data-qr-part="scanner.camera-button"]').click();
 
-    await expect(wrapper.locator('[data-qr-part="announcer"]')).toHaveText('Added CAM-SMOKE-42 to Camera', { timeout: 15_000 });
+    await expect(wrapper.locator('[data-qr-part="announcer"]')).toHaveText('Added CAM-SMOKE-42 to Camera', {
+        timeout: 15_000,
+    });
 });
 
 test('a rejectWhen scan is announced as rejected only, never as added first', async ({ page }) => {
@@ -47,8 +49,11 @@ test('a rejectWhen scan is announced as rejected only, never as added first', as
     const announcer = wrapper.locator('[data-qr-part="announcer"]');
     await announcer.evaluate((element) => {
         window.__guardedAnnouncements = [];
-        new MutationObserver(() => window.__guardedAnnouncements.push(element.textContent.trim()))
-            .observe(element, { childList: true, characterData: true, subtree: true });
+        new MutationObserver(() => window.__guardedAnnouncements.push(element.textContent.trim())).observe(element, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+        });
     });
 
     await wrapper.locator('[data-qr-part="scanner.input"]').focus();

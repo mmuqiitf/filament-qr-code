@@ -55,7 +55,15 @@ describe('collector server-notify channel', () => {
         const collector = makeCollector();
         const calls = [];
         // Livewire's $wire answers every property with a callable proxy.
-        collector.$wire = new Proxy({}, { get: (_, name) => (...args) => calls.push([name, ...args]) });
+        collector.$wire = new Proxy(
+            {},
+            {
+                get:
+                    (_, name) =>
+                    (...args) =>
+                        calls.push([name, ...args]),
+            },
+        );
 
         collector.handleDetectedCode('PRD-3');
 
@@ -105,7 +113,9 @@ describe('collector server-notify channel', () => {
 
         await accepted.handleDetectedCode('PRD-1');
 
-        expect(wire.callSchemaComponentMethod).toHaveBeenCalledWith('form.codes', 'checkCollectorItem', { code: 'PRD-1' });
+        expect(wire.callSchemaComponentMethod).toHaveBeenCalledWith('form.codes', 'checkCollectorItem', {
+            code: 'PRD-1',
+        });
         expect(wire.handleCollectorScan).toHaveBeenCalledTimes(1);
         expect(wire.handleCollectorScan).toHaveBeenCalledWith('PRD-1');
         expect(accepted.items).toHaveLength(1);
@@ -130,11 +140,9 @@ describe('collector server-notify channel', () => {
 
         await normalized.handleDetectedCode('010950600013435217261231');
 
-        expect(normalizedWire.callSchemaComponentMethod).toHaveBeenCalledWith(
-            'form.codes',
-            'checkCollectorItem',
-            { code: '010950600013435217261231' },
-        );
+        expect(normalizedWire.callSchemaComponentMethod).toHaveBeenCalledWith('form.codes', 'checkCollectorItem', {
+            code: '010950600013435217261231',
+        });
         expect(normalizedWire.handleCollectorScan).toHaveBeenCalledWith('(01)09506000134352(17)261231');
         expect(normalized.items[0].code).toBe('(01)09506000134352(17)261231');
 
@@ -331,11 +339,11 @@ describe('collector multi-code frames', () => {
         });
         collector.$wire = {
             set: vi.fn(),
-            callSchemaComponentMethod: vi.fn(async (_key, _method, { code }) => (
+            callSchemaComponentMethod: vi.fn(async (_key, _method, { code }) =>
                 code.startsWith('BAD')
                     ? { passes: false, message: `${code} invalid` }
-                    : { passes: true, message: null }
-            )),
+                    : { passes: true, message: null },
+            ),
         };
 
         await collector.handleDetectedFrame(['GOOD-1', 'BAD-2', 'GOOD-3', 'GOOD-4']);

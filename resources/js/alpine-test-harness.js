@@ -71,10 +71,11 @@ export function mountOnMarkup(html, component, { selector = null, respond, curre
     document.body.innerHTML = html;
     const element = selector ? document.querySelector(selector) : document.body.firstElementChild;
     const spy = wire ?? createWireSpy(respond !== undefined ? { respond } : {});
-    const instance = mountComponent(
-        typeof component === 'function' ? component({ element, wire: spy }) : component,
-        { element, wire: spy, currentElement },
-    );
+    const instance = mountComponent(typeof component === 'function' ? component({ element, wire: spy }) : component, {
+        element,
+        wire: spy,
+        currentElement,
+    });
 
     return { component: instance, wire: spy, element };
 }
