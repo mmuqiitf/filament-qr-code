@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `QrScanSequence` `preserveStepFocus()` now falls back to focusing the sequence root (`[data-qr-sequence]`) whenever the active target step has no `<input>` (such as advancing offline from a pending input step into a `repeat()` step or halting on a `repeat()` step), preventing focus from dropping to `document.body` and leaking the next wedge burst to another scanner or collector on the page.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added
