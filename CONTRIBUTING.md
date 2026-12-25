@@ -9,7 +9,7 @@ composer install
 npm install
 ```
 
-Supported PHP is `^8.3`; local development and CI default to PHP `8.5` (`.php-version`). `composer.lock` is gitignored so the library is resolved against both `prefer-lowest` and `prefer-stable` matrices in CI; `package-lock.json` is committed.
+Supported PHP is `^8.4`; local development and CI default to PHP `8.5` (`.php-version`). `composer.lock` is gitignored so the library is resolved against both `prefer-lowest` and `prefer-stable` matrices in CI; `package-lock.json` is committed.
 
 Tests run against sqlite via Orchestra Testbench — no database setup needed. PNG/text-overlay tests need GD (or Imagick) plus system fonts (`fonts-dejavu-core` on Debian); CI installs them.
 
