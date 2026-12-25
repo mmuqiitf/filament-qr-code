@@ -1581,7 +1581,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
             return false;
         },
 
-        preserveStepFocus(callback, { fallbackToRoot = false } = {}) {
+        preserveStepFocus(callback, { fallbackToRoot = true } = {}) {
             const hadFocus = this.hasFocusWithin();
             const result = callback();
 
@@ -1598,9 +1598,7 @@ export default function qrScanSequenceComponent({ fields = [], editable = true, 
                         return;
                     }
 
-                    this.focusCurrentStepInput({
-                        fallbackToRoot: fallbackToRoot || Boolean(this.offlineQueue && this.allStepsCovered()),
-                    });
+                    this.focusCurrentStepInput({ fallbackToRoot });
                 };
 
                 this.$nextTick(() => {

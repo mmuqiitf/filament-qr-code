@@ -1027,4 +1027,39 @@ describe('qrScanSequence counted repeat() offline queue', () => {
         ]);
         expect(sequence.allStepsCovered()).toBe(true);
     });
+
+    it('keeps focus on the sequence root when advancing offline or halting on a repeat step without an input', async () => {
+        const { sequence } = mountQueuedSequence({
+            fields: repeatFields,
+            steps: repeatSteps({ repeat: 2, advance: true }),
+            respond: repeatServer({ repeatLimit: 2, advance: true, rejectCodes: new Set(['BAD-SN']) }),
+            offlineQueue: { key: 'seq-repeat-focus' },
+        });
+        await settle();
+
+        const seqEl = document.getElementById('seq');
+        seqEl.setAttribute('tabindex', '-1');
+        sequence.$nextTick = (callback) => queueMicrotask(callback);
+        seqEl.innerHTML = '<input data-qr-step="po" /><input data-qr-step="box" />';
+        const poInput = seqEl.querySelector('[data-qr-step="po"]');
+        poInput.focus();
+        expect(document.activeElement).toBe(poInput);
+
+        setOnline(false);
+        sequence.processScan('PO-1', 'hardware');
+        poInput.remove();
+        await settle();
+
+        expect(sequence.getCurrentField().key).toBe('serials');
+        expect(document.activeElement).toBe(seqEl);
+
+        sequence.processScan('BAD-SN', 'hardware');
+        await settle();
+        expect(document.activeElement).toBe(seqEl);
+
+        setOnline(true);
+        await pause(600);
+        expect(sequence.haltedScan?.step).toBe('serials');
+        expect(document.activeElement).toBe(seqEl);
+    });
 });
