@@ -274,6 +274,12 @@ class QrColumn extends Column
 
     public function getModalExtension(): string
     {
+        $logo = $this->logoPath === null ? null : $this->evaluate($this->logoPath);
+
+        if (is_string($logo) && $logo !== '') {
+            return 'png';
+        }
+
         $format = $this->evaluate($this->format);
 
         if ($format instanceof QrFormat) {

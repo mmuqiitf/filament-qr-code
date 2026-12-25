@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mmuqiitf\FilamentQrCode\Http\Controllers;
 
+use BaconQrCode\Exception\WriterException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
@@ -16,9 +17,15 @@ class QrImageController
 {
     public function __invoke(Request $request): Response
     {
+        $query = $request->query();
+
+        if (isset($query['ec']) && is_string($query['ec'])) {
+            $query['ec'] = strtoupper($query['ec']);
+        }
+
         // Invalid input is always a 422: an <img> tag cannot follow a
         // validation redirect, and a bad colour must not surface as a 500.
-        $validator = Validator::make($request->query(), [
+        $validator = Validator::make($query, [
             'data' => ['required', 'string', 'max:2000'],
             'size' => ['sometimes', 'integer', 'min:50', 'max:1000'],
             'margin' => ['sometimes', 'integer', 'min:0', 'max:10'],
@@ -54,7 +61,12 @@ class QrImageController
             : (QrFormat::tryFrom($spec->formatValue() ?? 'svg') ?? QrFormat::Svg);
 
         $service = $spec->toService();
-        $service->generate($data);
+
+        try {
+            $service->generate($data);
+        } catch (WriterException $exception) {
+            abort(422, $exception->getMessage());
+        }
 
         return ImageRouteSupport::response($service->getRaw(), $format->getMimeType());
     }

@@ -473,4 +473,24 @@ describe('zxing-wasm decoder adapter contract', () => {
         await singleScanner.stop();
         expect(stopTrack).toHaveBeenCalledTimes(2);
     });
+
+    it('clears the cached prepareZXingModule promise after a transient failure so retries succeed', async () => {
+        const { createZxingWasmDecoderModule } = await import('./zxing-wasm-decoder.js');
+        const prepareZXingModule = vi.fn()
+            .mockRejectedValueOnce(new Error('network blip'))
+            .mockResolvedValueOnce(undefined);
+        const readBarcodes = vi.fn(async () => []);
+
+        const mod = createZxingWasmDecoderModule({
+            readBarcodes,
+            prepareZXingModule,
+            wasmUrl: '/assets/zxing_reader.wasm',
+        });
+
+        const scanner = new mod.Html5Qrcode('reader', {});
+
+        await expect(scanner.scanFile(new Blob(['img']))).rejects.toThrow('network blip');
+        await expect(scanner.scanFile(new Blob(['img']))).rejects.toThrow();
+        expect(prepareZXingModule).toHaveBeenCalledTimes(2);
+    });
 });

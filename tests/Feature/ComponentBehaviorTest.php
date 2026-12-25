@@ -94,6 +94,13 @@ it('exposes a signed lazy modal URL for table columns', function () {
     expect($column->lazyModal(false)->isLazyModal())->toBeFalse();
 });
 
+it('returns png from QrColumn::getModalExtension() when a logo forces PNG rasterization', function () {
+    $column = QrColumn::make('qr')->format('svg')->logo('/tmp/logo.png');
+
+    expect($column->getModalExtension())->toBe('png')
+        ->and(QrColumn::make('qr')->format('svg')->getModalExtension())->toBe('svg');
+});
+
 it('registers package assets exactly once per application container', function () {
     $countScripts = fn (): int => count(array_filter(
         FilamentAsset::getScripts(['mmuqiitf/filament-qr-code']),
