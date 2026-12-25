@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-latest","php":"8.2","laravel":"12.*","testbench":"10.*","dependency-version":"prefer-lowest","coverage":"none"},{"os":"ubuntu-latest","php":"8.3","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-lowest","coverage":"none"},{"os":"ubuntu-latest","php":"8.4","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-stable","coverage":"pcov"},{"os":"ubuntu-latest","php":"8.4","laravel":"12.*","testbench":"10.*","dependency-version":"prefer-stable","coverage":"none"},{"os":"ubuntu-latest","php":"8.6","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-stable","coverage":"none"}]}' || '{"os":["ubuntu-latest"],"php":["8.2","8.3","8.4","8.5","8.6"],"laravel":["12.*","13.*"],"dependency-version":["prefer-lowest","prefer-stable"],"coverage":["none"],"include":[{"laravel":"12.*","testbench":"10.*"},{"laravel":"13.*","testbench":"11.*"}],"exclude":[{"laravel":"13.*","php":"8.2"},{"laravel":"12.*","php":"8.6"}]}') }}
+      matrix: ${{ fromJson(github.event_name == 'pull_request' && '{"include":[{"os":"ubuntu-latest","php":"8.3","laravel":"12.*","testbench":"10.*","dependency-version":"prefer-lowest","coverage":"none"},{"os":"ubuntu-latest","php":"8.3","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-lowest","coverage":"none"},{"os":"ubuntu-latest","php":"8.5","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-stable","coverage":"pcov"},{"os":"ubuntu-latest","php":"8.5","laravel":"12.*","testbench":"10.*","dependency-version":"prefer-stable","coverage":"none"},{"os":"ubuntu-latest","php":"8.6","laravel":"13.*","testbench":"11.*","dependency-version":"prefer-stable","coverage":"none"}]}' || '{"os":["ubuntu-latest"],"php":["8.3","8.4","8.5","8.6"],"laravel":["12.*","13.*"],"dependency-version":["prefer-lowest","prefer-stable"],"coverage":["none"],"include":[{"laravel":"12.*","testbench":"10.*"},{"laravel":"13.*","testbench":"11.*"}],"exclude":[{"laravel":"12.*","php":"8.6"}]}') }}
 
     name: P${{ matrix.php }} - L${{ matrix.laravel }} - ${{ matrix.dependency-version }} - ${{ matrix.coverage == 'pcov' && 'ubuntu-latest (coverage)' || matrix.os }}
 
@@ -36,9 +36,6 @@ jobs:
 
       - name: Install dependencies
         run: |
-          # composer.json pins platform php 8.2 for local installs; CI resolves for the real PHP.
-          composer config --unset platform.php
-          bash .github/scripts/ci-ignore-advisory.sh
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
           # 8.5/8.6 may not yet appear in every dependency's platform constraint.
           if [ "${{ matrix.php }}" = "8.5" ] || [ "${{ matrix.php }}" = "8.6" ]; then
@@ -48,7 +45,7 @@ jobs:
           fi
 
       - name: Show resolved Filament version
-        # prefer-lowest runs the minimum (^5.8.3), prefer-stable the newest 5.x (5.12+ changed hook storage).
+        # prefer-lowest runs the minimum (^5.12.1), prefer-stable the newest 5.x.
         run: composer show filament/schemas | grep -E '^versions'
 
       - name: Execute tests
@@ -63,7 +60,7 @@ jobs:
     # Imagick is optional: PNG rendering, logos and captions fall back to GD.
     # This job proves the package works (and the GD goldens match) without it.
     runs-on: ubuntu-latest
-    name: P8.4 - L13.* - prefer-stable - GD only (no Imagick)
+    name: P8.5 - L13.* - prefer-stable - GD only (no Imagick)
 
     steps:
       - name: Checkout code
@@ -78,7 +75,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, :imagick
           coverage: none
 
@@ -88,8 +85,6 @@ jobs:
 
       - name: Install dependencies
         run: |
-          composer config --unset platform.php
-          bash .github/scripts/ci-ignore-advisory.sh
           composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-interaction --no-update
           composer update --prefer-stable --prefer-dist --no-interaction
 
@@ -100,7 +95,7 @@ jobs:
     # On pull_request, coverage runs inside the P8.4 / L13.* / prefer-stable matrix job.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    name: P8.4 - L13.* - prefer-stable - Coverage
+    name: P8.5 - L13.* - prefer-stable - Coverage
 
     steps:
       - name: Checkout code
@@ -115,14 +110,12 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick
           coverage: pcov
 
       - name: Install dependencies
         run: |
-          composer config --unset platform.php
-          bash .github/scripts/ci-ignore-advisory.sh
           composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-interaction --no-update
           composer update --prefer-stable --prefer-dist --no-interaction
 

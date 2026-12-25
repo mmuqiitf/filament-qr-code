@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-// Filament releases before 5.8.3 carry security advisories, so Composer will
+// Filament releases before 5.12.1 carry security advisories, so Composer will
 // not install them and prefer-lowest CI could never test them. Keep every
 // filament/* constraint and the documented requirement on the same minimum.
-const FILAMENT_MINIMUM = '5.8.3';
+const FILAMENT_MINIMUM = '5.12.1';
 
 it('requires the same tested Filament minimum for every filament package', function () {
     $composer = json_decode((string) file_get_contents(__DIR__.'/../../composer.json'), true, flags: JSON_THROW_ON_ERROR);

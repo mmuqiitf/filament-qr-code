@@ -6,7 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Forms\Components;
 
 use Closure;
 use Filament\Forms\Components\Field;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Components\Attributes\Exposed;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Concerns\HasAnnouncements;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCameraScanning;
@@ -174,7 +174,7 @@ class QrCollector extends Field
      * @param  array<int, mixed>|null  $existing
      * @return array{items: list<string|array{code: string, qty: int}>, added: int, rejected: list<array{row: int, code: string, reason: string}>}
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function importCollectorCsv(string $csv, ?array $existing = null): array
     {
         $hasQuantity = $this->hasQuantity();

@@ -1,5 +1,12 @@
 # Upgrade guide
 
+## Unreleased (from 1.5.2)
+
+- **PHP `^8.3` required.** PHP `8.2` is no longer supported. Local tooling and CI now default to PHP `8.5` (`.php-version`), and `composer.json` no longer pins `config.platform.php`.
+- **Filament `^5.12.1` required.** Every `filament/*` constraint is now `^5.12.1` (was `^5.8.3`) to pick up the November 2026 security fixes; internal Livewire-exposed component methods now use Filament's `#[Exposed]` attribute instead of deprecated `#[ExposedLivewireMethod]`, and package actions/views use `Filament\Support\Icons\Heroicon`.
+- **`tecnickcom/tc-lib-barcode` `^2.18`.** Barcode rendering now uses `^2.18` (and `openspout/openspout` resolves to `4.33.1+` without any CI advisory workaround).
+- **Asset rebuild.** Run `php artisan filament:assets` after updating (`vite` `8.4.6` rebuilt `resources/dist/`).
+
 ## From 1.4.3 to 1.5.0
 
 Run `php artisan filament:assets`. The updated JavaScript, CSS, and Blade views include collector validation parity, bounded `repeat(n)` sequence offline queueing, and Station Listener fallback/focus fixes.

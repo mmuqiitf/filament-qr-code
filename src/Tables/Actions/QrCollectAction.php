@@ -6,6 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Tables\Actions;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCameraScanning;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCodeNormalization;
@@ -42,7 +43,7 @@ class QrCollectAction extends Action
         parent::setUp();
 
         $this->label(__('filament-qr-code::ui.batch_scan_qrcodes'));
-        $this->icon('heroicon-o-qr-code');
+        $this->icon(Heroicon::OutlinedQrCode);
         $this->color('primary');
 
         $this->modalHeading(__('filament-qr-code::ui.batch_qr_scanner'));

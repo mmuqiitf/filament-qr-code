@@ -6,6 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Tables\Actions;
 
 use Filament\Actions\BulkAction;
 use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Livewire\Component;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\Concerns\HasLabelSheet;
@@ -20,7 +21,7 @@ class PrintLabelsBulkAction extends BulkAction
 
         $this->name('print_labels_bulk');
         $this->label(__('filament-qr-code::ui.print_labels_bulk'));
-        $this->icon('heroicon-o-printer');
+        $this->icon(Heroicon::OutlinedPrinter);
         $this->color('gray');
         $this->deselectRecordsAfterCompletion();
 
