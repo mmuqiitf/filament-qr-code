@@ -29,10 +29,12 @@ final readonly class Gs1ScanCheck
     /**
      * @param  array<int|string, string>  $fill  AI => relative state path (PHP turns keys like '10' into ints)
      * @param  list<string>  $require  AIs every scan must carry
+     * @param  bool  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
      */
     public function __construct(
         public array $fill = [],
         public array $require = [],
+        public bool $strict = false,
     ) {}
 
     /**
@@ -43,7 +45,7 @@ final readonly class Gs1ScanCheck
      *
      * @throws InvalidArgumentException
      */
-    public static function from(array $fill, array $require): self
+    public static function from(array $fill, array $require, bool $strict = false): self
     {
         $map = [];
 
@@ -63,7 +65,7 @@ final readonly class Gs1ScanCheck
             $required[] = self::knownAi(is_scalar($ai) ? (string) $ai : '', 'require');
         }
 
-        return new self($map, array_values(array_unique($required)));
+        return new self($map, array_values(array_unique($required)), $strict);
     }
 
     /**
@@ -76,7 +78,7 @@ final readonly class Gs1ScanCheck
         }
 
         try {
-            $elements = Gs1::parse($code);
+            $elements = Gs1::parse($code, strict: $this->strict);
         } catch (InvalidGs1Exception $exception) {
             return self::message($exception);
         }
@@ -138,6 +140,10 @@ final readonly class Gs1ScanCheck
             InvalidGs1Exception::CHARACTER_SET => __('filament-qr-code::ui.gs1_invalid_characters', ['ai' => $ai]),
             InvalidGs1Exception::CHECK_DIGIT => __('filament-qr-code::ui.gs1_invalid_check_digit', ['ai' => $ai]),
             InvalidGs1Exception::DATE => __('filament-qr-code::ui.gs1_invalid_date', ['ai' => $ai]),
+            InvalidGs1Exception::TIME => __('filament-qr-code::ui.gs1_invalid_time', ['ai' => $ai]),
+            InvalidGs1Exception::ISO_CODE => __('filament-qr-code::ui.gs1_invalid_iso_code', ['ai' => $ai]),
+            InvalidGs1Exception::MISSING_REQUIRED_AI => __('filament-qr-code::ui.gs1_missing_required_ai', ['ai' => $ai]),
+            InvalidGs1Exception::EXCLUSIVE_AI => __('filament-qr-code::ui.gs1_exclusive_ai', ['ai' => $ai]),
             default => __('filament-qr-code::ui.gs1_invalid_format', ['ai' => $ai]),
         };
 

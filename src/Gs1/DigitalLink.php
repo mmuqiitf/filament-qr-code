@@ -23,9 +23,11 @@ final class DigitalLink
     /**
      * Read an uncompressed Digital Link URI (http or https, path and/or query).
      *
+     * @param  bool  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
+     *
      * @throws InvalidGs1Exception
      */
-    public static function parse(string $uri): ElementString
+    public static function parse(string $uri, bool $strict = false): ElementString
     {
         $original = $uri;
         $uri = trim($uri);
@@ -55,7 +57,7 @@ final class DigitalLink
         self::assertQualifierOrder($original, $primary, self::pathQualifiers($primary, $parts['path'] ?? ''));
 
         try {
-            return Gs1::build(self::associative($pairs));
+            return Gs1::build(self::associative($pairs), strict: $strict);
         } catch (InvalidGs1Exception $e) {
             throw new InvalidGs1Exception($original, $e->reason, $e, $e->kind, $e->ai);
         }

@@ -28,6 +28,8 @@ class ScannerGs1TestComponent extends Component implements HasForms
 
     public bool $clearOnReject = true;
 
+    public bool $strict = false;
+
     /** @var list<string> */
     public array $require = [];
 
@@ -39,6 +41,7 @@ class ScannerGs1TestComponent extends Component implements HasForms
                     ->gs1(
                         fill: ['01' => 'gtin', '17' => 'expires_at', '10' => 'batch', '3103' => 'net_weight'],
                         require: fn (): array => $this->require,
+                        strict: fn (): bool => $this->strict,
                     )
                     ->clearOnReject(fn (): bool => $this->clearOnReject)
                     ->rejectWhen(function (string $state): bool {
@@ -252,3 +255,19 @@ it('rejects an unknown AI in the fill map or require list up front', function (a
     'fill' => [['0' => 'x'], []],
     'require' => [[], ['9999']],
 ])->throws(InvalidArgumentException::class);
+
+it('rejects strict GS1 time, ISO, and pairing violations only when strict is enabled', function (): void {
+    $permissive = Livewire::test(ScannerGs1TestComponent::class);
+    gs1Scan($permissive, '(10)ABC')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === true);
+
+    $strict = Livewire::test(ScannerGs1TestComponent::class)->set('strict', true);
+    gs1Scan($strict, '(10)ABC')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'AI (10) requires a companion AI');
+    gs1Scan($strict, '(01)09506000134352(7003)2612312400')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'Invalid time in AI (7003)');
+    gs1Scan($strict, '(01)09506000134352(422)999')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'Invalid ISO code in AI (422)');
+    gs1Scan($strict, '(01)09506000134352(3102)000125(3103)001250')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'AI (3102) cannot be combined with the other AIs in this label');
+});

@@ -128,10 +128,11 @@ class QrScanner extends Field
      * @param  array<int|string, string>|Closure  $fill  AI => field, e.g. `['01' => 'gtin', '17' => 'expires_at']` (PHP turns keys such as '17' into ints; both work)
      * @param  list<int|string>|Closure  $require  AIs every scan must carry, e.g. `['01', '17', '10']`
      * @param  bool|Closure  $keepMissing  keep a mapped field's value when an accepted label lacks its AI (default: empty it)
+     * @param  bool|Closure  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
      */
-    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false): static
+    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, bool|Closure $strict = false): static
     {
-        $this->configureGs1($fill, $require, $keepMissing);
+        $this->configureGs1($fill, $require, $keepMissing, $strict);
         $this->registerScanChecksRule();
 
         if ($this->hasRegisteredGs1Hook) {
@@ -178,7 +179,8 @@ class QrScanner extends Field
         }
 
         $this->clearScanError();
-        $this->fillGs1Fields(Gs1::parse($result->code), $this->getGs1ScanCheck());
+        $check = $this->getGs1ScanCheck();
+        $this->fillGs1Fields(Gs1::parse($result->code, strict: $check->strict), $check);
         $this->completeAcceptedScan($result);
     }
 
@@ -187,7 +189,8 @@ class QrScanner extends Field
         $this->clearScanError();
 
         if ($this->isGs1()) {
-            $this->fillGs1Fields(Gs1::parse($result->code), $this->getGs1ScanCheck());
+            $check = $this->getGs1ScanCheck();
+            $this->fillGs1Fields(Gs1::parse($result->code, strict: $check->strict), $check);
         }
 
         $this->isAcceptingScan = true;

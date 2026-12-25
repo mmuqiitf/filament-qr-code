@@ -297,8 +297,9 @@ final class StepEvaluator
         if ($step->isGs1()) {
             $fill = $this->evaluateStepValue($step->getGs1Fill(), $step);
             $require = $this->evaluateStepValue($step->getGs1Require(), $step);
+            $strict = (bool) $this->evaluateStepValue($step->getGs1Strict(), $step);
 
-            return Gs1ScanCheck::from(is_array($fill) ? $fill : [], is_array($require) ? $require : []);
+            return Gs1ScanCheck::from(is_array($fill) ? $fill : [], is_array($require) ? $require : [], $strict);
         }
 
         return $defaultGs1;
@@ -348,7 +349,7 @@ final class StepEvaluator
             : $defaultKeepMissing;
 
         return [
-            'elements' => Gs1::parse($bracketed),
+            'elements' => Gs1::parse($bracketed, strict: $check->strict),
             'check' => $check,
             'keepMissing' => $keepMissing,
         ];

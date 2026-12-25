@@ -25,11 +25,13 @@ trait HasGs1Scan
 
     protected bool|Closure $gs1KeepMissing = false;
 
+    protected bool|Closure $gs1Strict = false;
+
     /**
      * @param  array<int|string, mixed>|Closure  $fill
      * @param  array<int|string, mixed>|Closure  $require
      */
-    protected function configureGs1(array|Closure $fill, array|Closure $require, bool|Closure $keepMissing = false): void
+    protected function configureGs1(array|Closure $fill, array|Closure $require, bool|Closure $keepMissing = false, bool|Closure $strict = false): void
     {
         // Arrays are checked now, so a typo in an AI fails at boot, not at the first scan.
         if (is_array($fill) && is_array($require)) {
@@ -40,6 +42,7 @@ trait HasGs1Scan
         $this->gs1Fill = $fill;
         $this->gs1Require = $require;
         $this->gs1KeepMissing = $keepMissing;
+        $this->gs1Strict = $strict;
     }
 
     /** Whether mapped fields keep their value when an accepted label lacks their AI. */
@@ -59,8 +62,9 @@ trait HasGs1Scan
     {
         $fill = $this->evaluate($this->gs1Fill);
         $require = $this->evaluate($this->gs1Require);
+        $strict = (bool) $this->evaluate($this->gs1Strict);
 
-        return Gs1ScanCheck::from(is_array($fill) ? $fill : [], is_array($require) ? $require : []);
+        return Gs1ScanCheck::from(is_array($fill) ? $fill : [], is_array($require) ? $require : [], $strict);
     }
 
     /**

@@ -36,6 +36,14 @@ class InvalidGs1Exception extends InvalidArgumentException
 
     public const DATE = 'date';
 
+    public const TIME = 'time';
+
+    public const ISO_CODE = 'iso_code';
+
+    public const MISSING_REQUIRED_AI = 'missing_required_ai';
+
+    public const EXCLUSIVE_AI = 'exclusive_ai';
+
     /** Failure for `$value`, with a reason safe to show next to a form field. */
     public function __construct(
         public readonly string $value,

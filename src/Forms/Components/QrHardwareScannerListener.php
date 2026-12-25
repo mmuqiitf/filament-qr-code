@@ -85,14 +85,15 @@ class QrHardwareScannerListener extends Component
      * @param  list<int|string>|Closure  $require  AIs every scan must carry, e.g. `['01', '17', '10']`
      * @param  bool|Closure  $keepMissing  keep a mapped field's value when an accepted label lacks its AI (default: empty it)
      * @param  string|Closure|null  $store  field that receives the normalized bracketed label, by path relative to the listener like `$fill`
+     * @param  bool|Closure  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
      */
-    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, string|Closure|null $store = null): static
+    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, string|Closure|null $store = null, bool|Closure $strict = false): static
     {
         if ($store === '') {
             throw new InvalidArgumentException('gs1(store:) needs a field name.');
         }
 
-        $this->configureGs1($fill, $require, $keepMissing);
+        $this->configureGs1($fill, $require, $keepMissing, $strict);
         $this->gs1Store = $store;
 
         // The browser calls handleGs1Scan() by component key; a stateless component has none by default.
