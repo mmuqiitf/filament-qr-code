@@ -330,8 +330,7 @@ it('checks zxing_reader.wasm publishing and CSP hints based on camera.decoder', 
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('[WARN] Published zxing_reader.wasm is out of date')
-        ->expectsOutputToContain('vendor:publish --tag=filament-qr-code-wasm --force');
+        ->expectsOutputToContain('[WARN] Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
 
     // Opt-in zxing-wasm fails when missing.
     File::delete($publishedWasm);
@@ -339,23 +338,21 @@ it('checks zxing_reader.wasm publishing and CSP hints based on camera.decoder', 
 
     $this->artisan('qr-code:doctor')
         ->assertFailed()
-        ->expectsOutputToContain('[FAIL] zxing_reader.wasm is not published')
-        ->expectsOutputToContain('vendor:publish --tag=filament-qr-code-wasm');
+        ->expectsOutputToContain('[FAIL] zxing_reader.wasm is not published (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm.');
 
     // Opt-in zxing-wasm warns when stale.
     file_put_contents($publishedWasm, 'stale-wasm');
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('[WARN] Published zxing_reader.wasm is out of date');
+        ->expectsOutputToContain('[WARN] Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
 
     // Opt-in zxing-wasm passes when matching and prints the CSP reminder.
     File::copy($packageWasm, $publishedWasm);
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('[PASS] Published zxing_reader.wasm matches the package build.')
-        ->expectsOutputToContain("'wasm-unsafe-eval'");
+        ->expectsOutputToContain("[PASS] Published zxing_reader.wasm matches the package build. Allow 'wasm-unsafe-eval' in your script-src CSP.");
 
     // Custom URL passes without requiring the local file.
     File::delete($publishedWasm);
@@ -363,6 +360,5 @@ it('checks zxing_reader.wasm publishing and CSP hints based on camera.decoder', 
 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
-        ->expectsOutputToContain('[PASS] zxing-wasm decoder configured with custom URL (https://assets.example.test/zxing_reader.wasm).')
-        ->expectsOutputToContain("'wasm-unsafe-eval'");
+        ->expectsOutputToContain("[PASS] zxing-wasm decoder configured with custom URL (https://assets.example.test/zxing_reader.wasm). Allow 'wasm-unsafe-eval' in your script-src CSP.");
 });
