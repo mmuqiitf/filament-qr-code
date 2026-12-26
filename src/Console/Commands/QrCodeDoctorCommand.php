@@ -118,7 +118,7 @@ class QrCodeDoctorCommand extends Command
                     continue;
                 }
 
-                // Vitest co-locates with sources but never ships in the bundle.
+                // Vitest tests live under resources/js/tests and never ship in the bundle.
                 if (str_ends_with($file->getFilename(), '.test.js')) {
                     continue;
                 }
