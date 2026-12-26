@@ -1,25 +1,18 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
 import { inputRouter } from './input-router.js';
-import { findFieldInput, readWireModelPath } from './field-locator.js';
+import { readWireModelPath } from './field-locator.js';
 import { fallbackMessages, messagesFrom } from './messages.js';
 import { announcerMixin, formatMessage } from './announcer.js';
 import {
     emitScanFeedback,
-    ensureScannerInstance,
     extractFrameCodes,
-    loadCameraDevices,
-    persistCameraId,
-    resolveDecoderModule,
     cameraControlsMixin,
-    refreshCameraControls,
-    resolveQrboxFor,
-    stopCameraFeed,
-    startCameraFeed,
     watchPageVisibility,
-    currentCameraRun,
     storageKeyFor,
 } from './qr-camera-core.js';
+import { scannerInputMixin } from './qr-scanner-input.js';
+import { scannerModalMixin } from './qr-scanner-modal.js';
 import { createScanDeduper, normalizeCode, requestScanCheck } from './scan-pipeline.js';
 import { FLASH_CLASSES, flashElement, playOutcomeFeedback } from './feedback.js';
 import {
@@ -100,6 +93,8 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         ...cameraControlsMixin(),
         ...announcerMixin(),
         ...offlineQueueUiMixin(),
+        ...scannerModalMixin({ getStorageKey: () => storageKey }),
+        ...scannerInputMixin(),
         // State
         value: state,
         statePath: statePath,
@@ -205,24 +200,6 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         },
 
         // The documented per-element API: element.qrScanner.
-        controlApi() {
-            return {
-                feed: (code, source) => this.feed(code, source),
-                pause: () => this.pause(),
-                resume: () => this.resumeScanning(),
-                reset: () => this.reset(),
-                setOptions: (changes) => this.setOptions(changes),
-                refresh: () => this.refreshOptions(),
-                getOptions: () => ({ ...this.options }),
-                getState: () => ({
-                    value: this.value,
-                    isPaused: this.isPaused,
-                    isChecking: this.isChecking,
-                    isScanning: this.isScanning,
-                }),
-            };
-        },
-
         identities() {
             return [this.getStatePath(), this.fieldName(), this.options.componentKey].filter(Boolean);
         },
@@ -374,174 +351,13 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             );
         },
 
-        openScannerModal() {
-            this.isModalOpen = true;
-            this.hasError = false;
-            this.errorMessage = '';
-            this.$nextTick(() => {
-                this.loadCamerasAndStart();
-            });
-        },
-
         // In Alpine, $el is the element whose directive called the method (e.g. the hidden file input);
         // $root is the x-data field wrapper.
         fieldElement() {
             return this.$root ?? this.$el;
         },
 
-        closeScannerModal() {
-            this.stopScan().then(() => {
-                this.isModalOpen = false;
-
-                const outcome = this.pendingFlash;
-                this.pendingFlash = null;
-
-                if (outcome) {
-                    this.$nextTick(() => flashElement(this.fieldElement(), FLASH_CLASSES[outcome]));
-                }
-            });
-        },
-
         // The modal overlay hides the field, so flash the panel now and the field once the modal closes.
-        flashTargetFor(outcome, settings) {
-            if (!this.isModalOpen) {
-                return this.fieldElement();
-            }
-
-            if (settings?.flash) {
-                this.pendingFlash = outcome;
-            }
-
-            return this.fieldElement().querySelector('[data-qr-scanner-panel]');
-        },
-
-        async loadCamerasAndStart() {
-            // Closing the modal while devices load bumps the run: skip the start.
-            const run = currentCameraRun(this);
-            let decoder;
-            try {
-                decoder = await resolveDecoderModule(this.options.formats, {
-                    decoder: this.options.decoder,
-                    wasmUrl: this.options.wasmUrl,
-                });
-            } catch {
-                this.hasError = true;
-                this.errorMessage = this.options.decoderFailedMessage;
-                return;
-            }
-
-            if (currentCameraRun(this) !== run) {
-                return;
-            }
-
-            await loadCameraDevices(this, {
-                Html5QrcodeClass: decoder.Html5Qrcode,
-                preferRearCamera: this.options.preferRearCamera,
-                storageKey,
-                requireDevices: true,
-                emptyMessage: this.options.noCamerasMessage,
-                deniedMessage: this.options.cameraUnavailableMessage,
-                insecureMessage: this.options.insecureMessage,
-            });
-
-            if (!this.hasError && currentCameraRun(this) === run) {
-                await this.startScan(run);
-            }
-        },
-
-        currentQrbox() {
-            return resolveQrboxFor(
-                this.scannerElementId,
-                this.options.qrbox,
-                this.options.formats,
-                this.options.scanRegion,
-            );
-        },
-
-        async startScan(run = null) {
-            if (!this.selectedDeviceId) return;
-
-            if (this.isScanning) {
-                await this.stopScan();
-            }
-
-            run ??= currentCameraRun(this);
-
-            let decoder;
-            try {
-                decoder = await resolveDecoderModule(this.options.formats, {
-                    decoder: this.options.decoder,
-                    wasmUrl: this.options.wasmUrl,
-                });
-            } catch {
-                this.hasError = true;
-                this.errorMessage = this.options.decoderFailedMessage;
-                return;
-            }
-
-            if (this.decoderIsStale) {
-                this.html5Qrcode = null;
-                this.decoderIsStale = false;
-            }
-
-            if (!this.html5Qrcode) {
-                const decoderFormats = decoder.Html5QrcodeSupportedFormats;
-                ensureScannerInstance(
-                    this,
-                    this.scannerElementId,
-                    this.options.formats,
-                    decoder.Html5Qrcode,
-                    decoderFormats,
-                );
-            }
-
-            const config = {
-                fps: this.options.fps,
-                qrbox: this.currentQrbox(),
-                ...(this.isMultiCodeCamera()
-                    ? { multiCode: true, onResults: (hits) => this.onCameraDecodeFrame(hits) }
-                    : {}),
-            };
-
-            try {
-                if (
-                    !(await startCameraFeed(
-                        this,
-                        () =>
-                            this.html5Qrcode.start(
-                                this.selectedDeviceId,
-                                config,
-                                (decodedText) => {
-                                    this.onCameraDecode(decodedText);
-                                },
-                                () => {
-                                    // Frame scan error (no QR/barcode detected in frame), silent ignore
-                                },
-                            ),
-                        run,
-                    ))
-                ) {
-                    return;
-                }
-
-                refreshCameraControls(this);
-                persistCameraId(storageKey, this.selectedDeviceId);
-            } catch (err) {
-                console.debug('Scanner camera start failed:', err);
-                this.hasError = true;
-                this.errorMessage = this.options.cameraStartFailedMessage;
-            }
-        },
-
-        async stopScan() {
-            await stopCameraFeed(this, 'camera scanner');
-
-            if (this.decoderIsStale) {
-                this.html5Qrcode = null;
-                this.decoderIsStale = false;
-            }
-        },
-
         async handleScanResult(scannedText, source = 'camera') {
             const code = normalizeCode(sanitizeScannedValue(scannedText), this.options.normalize);
 
@@ -625,122 +441,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
          * Returns undefined when the native Enter is left alone, else whether
          * the form was submitted.
          */
-        async submitTyped(event) {
-            const typed = String(this.value ?? '').trim();
-
-            if (event.defaultPrevented || event.isComposing || !typed) return undefined;
-
-            // Continuous mode has no form to submit: the typed code is one more scan.
-            if (this.isContinuous()) {
-                event.preventDefault();
-                await this.handleScanResult(typed, 'manual');
-
-                return false;
-            }
-
-            // Offline (or scans already waiting) in queue mode: hold the typed code like a scan
-            // instead of a submit that cannot reach the server.
-            if (this.offlineQueue && (this.isOnline === false || this.offlineQueue.size() > 0)) {
-                event.preventDefault();
-                await this.handleScanResult(typed, 'manual');
-
-                return false;
-            }
-
-            if (!this.options.serverCheck || typeof this.$wire?.$commit !== 'function') return undefined;
-
-            event.preventDefault();
-
-            const form = event.target?.form ?? event.target?.closest?.('form') ?? null;
-            let rejected = false;
-            const onRejected = () => {
-                rejected = true;
-            };
-
-            window.addEventListener('qr-scan-rejected', onRejected);
-
-            try {
-                await this.$wire.$commit();
-            } finally {
-                window.removeEventListener('qr-scan-rejected', onRejected);
-            }
-
-            const path = this.getStatePath();
-            const kept = path ? this.$wire.get?.(path) : typed;
-
-            if (rejected || kept === null || kept === undefined || String(kept).trim() === '' || !form) return false;
-
-            form.requestSubmit();
-
-            return true;
-        },
-
         // Continuous mode keeps one burst that arrived during a check; any more are dropped.
-        holdScan(scannedText, source = 'hardware') {
-            const code = sanitizeScannedValue(scannedText);
-
-            if (!this.isContinuous() || this.isPaused || !code) {
-                return false;
-            }
-
-            if (this.queuedScan) {
-                this.dispatchDropped(code, source);
-
-                return true;
-            }
-
-            this.queuedScan = { code, source };
-
-            return true;
-        },
-
-        replayQueuedScan() {
-            if (this.isFrameProcessing || this.isChecking) {
-                return;
-            }
-
-            const queued = this.queuedScan;
-            this.queuedScan = null;
-
-            if (!queued) {
-                return;
-            }
-
-            if (this.isPaused) {
-                this.dispatchDropped(queued.code, queued.source);
-
-                return;
-            }
-
-            this.$nextTick(() => {
-                if (this.isFrameProcessing || this.isChecking) {
-                    if (!this.queuedScan) {
-                        this.queuedScan = queued;
-                    } else {
-                        this.dispatchDropped(queued.code, queued.source);
-                    }
-
-                    return;
-                }
-
-                if (this.isPaused) {
-                    this.dispatchDropped(queued.code, queued.source);
-
-                    return;
-                }
-
-                this.handleScanResult(queued.code, queued.source);
-            });
-        },
-
-        dispatchDropped(code, source) {
-            window.dispatchEvent(
-                new CustomEvent('qr-scan-dropped', {
-                    detail: { value: code, field: this.fieldName(), source },
-                }),
-            );
-        },
-
         fieldName() {
             return this.fieldElement().getAttribute('data-field-name') || null;
         },
@@ -867,24 +568,6 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
             if (!this.isPaused) {
                 this.resumeCamera();
-            }
-        },
-
-        pauseCamera() {
-            try {
-                this.html5Qrcode?.pause?.(true);
-            } catch (error) {
-                console.debug('QR camera pause failed:', error);
-            }
-        },
-
-        resumeCamera() {
-            this.pendingFlash = null;
-
-            try {
-                this.html5Qrcode?.resume?.();
-            } catch (error) {
-                console.debug('QR camera resume failed:', error);
             }
         },
 
@@ -1150,99 +833,6 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             }
 
             this.queueSettled(entry, result);
-        },
-
-        advanceFocus(targetFieldName) {
-            const targetElement = findFieldInput(targetFieldName);
-
-            if (!targetElement) {
-                return;
-            }
-
-            targetElement.focus();
-
-            if (typeof targetElement.select === 'function') {
-                targetElement.select();
-            }
-        },
-
-        async scanFile(event) {
-            const input = event.target;
-            const file = input.files?.[0];
-
-            // Reset so picking the same file again still fires `change`.
-            input.value = '';
-
-            if (!file) return;
-
-            this.hasError = false;
-            this.errorMessage = '';
-
-            let decoder;
-            try {
-                decoder = await resolveDecoderModule(this.options.formats, {
-                    decoder: this.options.decoder,
-                    wasmUrl: this.options.wasmUrl,
-                });
-            } catch {
-                this.hasError = true;
-                this.errorMessage = this.options.decoderFailedMessage;
-                return;
-            }
-
-            if (!this.html5Qrcode) {
-                ensureScannerInstance(
-                    this,
-                    this.scannerElementId,
-                    this.options.formats,
-                    decoder.Html5Qrcode,
-                    decoder.Html5QrcodeSupportedFormats,
-                );
-            }
-
-            // html5-qrcode refuses a file scan on an instance that is
-            // streaming the camera, so pause the feed and let any in-flight
-            // camera start finish cancelling before decoding the file.
-            const resumeCamera = this.isScanning || Boolean(this.cameraStartPromise);
-            await this.stopScan();
-            if (this.cameraStartPromise) {
-                await this.cameraStartPromise;
-            }
-
-            if (!this.html5Qrcode) {
-                ensureScannerInstance(
-                    this,
-                    this.scannerElementId,
-                    this.options.formats,
-                    decoder.Html5Qrcode,
-                    decoder.Html5QrcodeSupportedFormats,
-                );
-            }
-
-            let decodedCodes;
-            try {
-                if (this.isMultiCodeCamera() && typeof this.html5Qrcode.scanFileAll === 'function') {
-                    decodedCodes = await this.html5Qrcode.scanFileAll(file);
-                } else {
-                    decodedCodes = [await this.html5Qrcode.scanFile(file, false)];
-                }
-            } catch (error) {
-                console.debug('QR file scan failed:', error);
-                this.hasError = true;
-                this.errorMessage = this.options.fileScanFailedMessage;
-
-                if (resumeCamera && this.isModalOpen) {
-                    await this.startScan();
-                }
-
-                return;
-            }
-
-            for (const code of decodedCodes) {
-                if (this.isPaused) break;
-                await this.handleScanResult(code, 'upload');
-            }
-            this.closeScannerModal();
         },
     };
 }
