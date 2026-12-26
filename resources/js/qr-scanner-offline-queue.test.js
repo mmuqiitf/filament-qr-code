@@ -254,6 +254,60 @@ describe('qrScanner offline queue: what the operator sees', () => {
         expect(dropped).toEqual([expect.objectContaining({ value: 'F-2', reason: 'discarded' })]);
     });
 
+    it('preserves scanId when retrying ambiguous error or ledger_unavailable failures', async () => {
+        let mode = 'fatal';
+        const { scanner, wire } = mountQueued({
+            respond: (key, method, { code }) => {
+                if (mode === 'fatal') {
+                    return Promise.reject({ status: 422, body: 'validation error' });
+                }
+
+                if (mode === 'ledger') {
+                    return Promise.resolve({
+                        passes: false,
+                        checked: true,
+                        ledger_unavailable: true,
+                        code,
+                        source: 'manual',
+                        message: 'Ledger unavailable',
+                    });
+                }
+
+                return Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null });
+            },
+        });
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('E-1', 'manual');
+        setOnline(true);
+        await settle();
+        await settle();
+
+        const [failedError] = scanner.failedScans;
+        expect(failedError.failureReason).toBe('error');
+
+        mode = 'ledger';
+        scanner.retryFailed(failedError.id);
+        await settle();
+        await settle();
+
+        const [failedLedger] = scanner.failedScans;
+        expect(failedLedger.id).toBe(failedError.id);
+        expect(failedLedger.failureReason).toBe('ledger_unavailable');
+
+        mode = 'ok';
+        scanner.retryFailed(failedLedger.id);
+        await settle();
+        await settle();
+
+        const calls = wire.methodCalls.filter(([, , args]) => args.code === 'E-1');
+        expect(calls).toHaveLength(3);
+        expect(calls[1][2].scanId).toBe(calls[0][2].scanId);
+        expect(calls[2][2].scanId).toBe(calls[0][2].scanId);
+        expect(scanner.failedScans).toEqual([]);
+    });
+
     it('walks through offline, sending and sent', async () => {
         const open = [];
         const { scanner } = mountQueued({

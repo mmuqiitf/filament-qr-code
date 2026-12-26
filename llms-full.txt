@@ -463,7 +463,7 @@ Option reference:
 
   What the operator sees: one quiet text line under the field, with a coloured state dot ("Waiting to send" with a count, "Sending 2 of 3", "All sent", or "Sent" when some were refused), and a quiet "Held, will send automatically" hint on a single field. A scan the server refuses once it is replayed is not beeped at and does not pause a continuous field, because the operator may be gone: it goes behind a red **Failed** link, which opens a list with **Retry** and **Discard**, and the live region announces the whole run once. A retry is sent as a new scan. The failed list is kept in the browser (50 at most) until it is retried or discarded. A 419 (page expired) or 401/403 pauses sending and the line says so, with a **Reload page** or **Retry** link; the held scans are kept. Everything is translated, reachable by keyboard and screen reader, and follows Filament's light and dark colors.
 
-  Submitting the form while scans are still held would save without them. `queueSubmitGuard(QueueSubmitGuard::Block)` (default; or `offlineQueue(submitGuard: ...)`, config `qr-code.scan.queue.submit_guard`) stops that submit and says why, `Warn` asks for confirmation once, and `Off` leaves the form alone. It covers native form submits, not a Livewire action fired from a script. The ledger cache store needs lock support; see [Scan ids](customizing.md#scan-ids-and-exactly-once-side-effects).
+  Submitting the form while scans are still held would save without them. `queueSubmitGuard(QueueSubmitGuard::Block)` (default; or `offlineQueue(submitGuard: ...)`, config `qr-code.scan.queue.submit_guard`) stops that submit and says why, `Warn` asks for confirmation once, and `Off` leaves the form alone. Native form submits are guarded automatically; add `data-qr-guard-submit` (or `data-qr-guard-submit="page"`) to non-submit `wire:click` buttons, or call `window.FilamentQrCode.submitGuard.canSubmit()` / `guardActions({ actions: [...] })` for scripted Livewire calls. The ledger cache store needs lock support; see [Scan ids](customizing.md#scan-ids-and-exactly-once-side-effects).
 - `allowUpload(false)` — hides the image-file fallback.
 - `beepFrequency()` / `beepDuration()` / `vibrateDuration()` — feedback tuning.
 
@@ -1215,7 +1215,7 @@ A scan the server refuses on replay is not beeped at and does not pause a contin
 
 ![A scanner that came back online: "All sent · 2", with the red "Failed · 1" list open showing the refused code BAD-2 "Bad label" and Retry and Discard links](images/offline-queue-failed.png)
 
-Saving the form while scans are still held would save without them, so the submit guard stops it (`queueSubmitGuard()`; `Block` by default, `Warn` asks, `Off` does nothing). In the collect action modal, closing the modal is guarded the same way, and a closed modal stops sending until it opens again.
+Saving the form while scans are still held would save without them, so the submit guard stops it (`queueSubmitGuard()`; `Block` by default, `Warn` asks, `Off` does nothing). To guard non-submit `wire:click` / Alpine buttons as well, add `data-qr-guard-submit` (or `data-qr-guard-submit="page"` outside a `<form>`). For scripted `$wire` calls, use `window.FilamentQrCode.submitGuard.canSubmit(scope)` or `window.FilamentQrCode.submitGuard.guardActions({ actions: ['save'] })` (backed by Livewire v4's `interceptAction`). In the collect action modal, closing the modal is guarded the same way, and a closed modal stops sending until it opens again.
 
 ## Scan ids and the replay ledger
 
@@ -1250,9 +1250,9 @@ Full table: [Reference](reference.md#configuration).
 ## Known caveats
 
 - **Conditional, dynamic optional, closure-counted, and continuous sequences do not queue.** A `QrScanSequence` with `when()`, `optional(Closure)`, `continuous()`, or dynamic `repeat(Closure)` degrades to `block` in queue mode; client-only sequences fall back to `banner`. Offline queueing supports statically linear, static `optional()`, bounded `repeat(int $n)`, and open-ended `repeat()` server-checked sequences.
-- **Retry on the Failed list is a new scan.** It sends the code with a new id, so a host hook runs again for it.
+- **Retry semantics on the Failed list depend on the failure reason.** A confirmed server rejection (`rejected`) retries with a **new** scan id so the server re-checks the code instead of returning the cached rejection (so a host hook runs again for it). Ambiguous or unapplied failures preserve the original scan id to avoid double-applying: `error` preserves both `id` and `queuedAt`, while `ledger_unavailable` and `expired` preserve `id` with a fresh `queuedAt`.
 - **The `qr-collector-item-added` window event is browser-only.** Nothing is queued for it; a host that forwards it to the server should use the hook instead.
-- **The submit guard covers native form submits**, not a Livewire action fired from a script.
+- **Unmarked scripted Livewire actions are only guarded if you opt in.** Native form submits are guarded automatically; add `data-qr-guard-submit` to `wire:click` buttons or call `FilamentQrCode.submitGuard.canSubmit()` / `guardActions({ actions: [...] })` for scripted `$wire` calls.
 - **Held scans live in the browser.** They are tied to the signed-in user, the field and the record, and are lost if the browser storage is cleared. `memory` storage loses them on reload.
 - **The ledger is only as good as its cache store.** An `array` or `null` driver forgets ids between requests, so a retry could apply a scan twice.
 
@@ -2267,6 +2267,7 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | Wedge router | `FilamentQrCode.router.register({ id, element, kind, scope, detection, accept, deliver, hold, ownsFocus })` returns `unregister()` | [scanning.md](scanning.md#your-own-inputs-in-the-hardware-router), [recipes/custom-input.md](recipes/custom-input.md) |
 | Burst detection | `FilamentQrCode.createHardwareScannerHandler({ burstThresholdMs, minFastKeys, terminators, ... })`, `sanitizeScannedValue()` | [reference.md](reference.md#hardware_scanner) |
 | Feedback | `FilamentQrCode.qrFeedback` (beep, vibrate, flash) | [scanning.md](scanning.md#feedback) |
+| Offline submit guard | `FilamentQrCode.submitGuard.canSubmit(scope)`, `guardActions({ actions, scope })`, `[data-qr-guard-submit]` | [offline.md](offline.md#what-the-operator-sees) |
 
 ## Related
 
@@ -5067,6 +5068,7 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 - **`tecnickcom/tc-lib-barcode` `^2.18`.** Barcode rendering now uses `^2.18` (and `openspout/openspout` resolves to `4.33.1+` without any CI advisory workaround).
 - **Opt-in self-hosted `zxing-wasm` decoder.** `html5-qrcode` remains the default non-native fallback (`camera.decoder = 'auto'`), and non-opted-in pages load zero extra bytes. To opt into `zxing-wasm` without npm/Vite setup, run `php artisan vendor:publish --tag=filament-qr-code-wasm`, allow `'wasm-unsafe-eval'` in `script-src` CSP, and set `camera.decoder` to `'zxing-wasm'` or call `->decoder(CameraDecoder::ZxingWasm)` (override the binary URL with `camera.zxing_wasm_url` or `->wasmUrl(...)`). Run `php artisan qr-code:doctor` to verify the published binary.
 - **Offline queue for static `optional()` and open-ended `repeat()` steps.** Server-checked `QrScanSequence` components with static `optional()` or open-ended `repeat()` steps now queue offline in `OfflineMode::Queue` (with an inline **Skip** button for empty static `optional()` steps in queue mode). Sequences with `when()`, `optional(Closure)`, `repeat(Closure)`, or `continuous()` remain in `OfflineMode::Block`.
+- **Livewire-action submit guard & retry ID semantics.** Added declarative `[data-qr-guard-submit]` click interception plus `window.FilamentQrCode.submitGuard.canSubmit(scope)` / `guardActions({ actions, scope })` (Livewire v4 `interceptAction`) for non-form Livewire actions. `Failed`-list retries (and halted sequence retries) now preserve the original `scanId` for `error`, `ledger_unavailable`, and `expired` failures while minting a new `scanId` only for confirmed `rejected` scans.
 - **Asset rebuild.** Run `php artisan filament:assets` after updating (`vite` `8.4.6` rebuilt `resources/dist/`, adding load-on-request `filament-qr-code-zxing.js` and `zxing_reader.wasm`).
 
 ## From 1.4.3 to 1.5.0

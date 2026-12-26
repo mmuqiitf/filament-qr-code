@@ -1,7 +1,7 @@
 import { qrFeedback } from './audio-feedback.js';
 import { sanitizeScannedValue } from './qr-hardware-scanner.js';
 import { createInViewTracker, createScanDeduper, normalizeCode, requestSequenceCheck } from './scan-pipeline.js';
-import { newScanId } from './offline-queue.js';
+import { newScanId, shouldPreserveRetryId } from './offline-queue.js';
 import { createScanQueue } from './scanner-offline-queue.js';
 import { offlineQueueUiMixin } from './queue-ui.js';
 import { inputRouter } from './input-router.js';
@@ -2240,9 +2240,12 @@ export default function qrScanSequenceComponent({
                 () => {
                     if (!this.offlineQueue || !this.haltedScan || this.haltedScan.step !== key) return;
 
+                    const preserveId = shouldPreserveRetryId(this.haltedScan.failure?.reason);
                     const updated = this.offlineQueue.queue.resumeHalted(this.haltedScan.id, {
-                        id: newScanId(),
-                        queuedAt: new Date().toISOString(),
+                        id: preserveId ? this.haltedScan.id : newScanId(),
+                        ...(preserveId && this.haltedScan.failure?.reason === 'error'
+                            ? {}
+                            : { queuedAt: new Date().toISOString() }),
                         enqueuedAt: Date.now(),
                     });
 

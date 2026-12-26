@@ -1,7 +1,7 @@
 import { qrFeedback } from './audio-feedback.js';
 import { formatMessage } from './announcer.js';
 import { messagesFrom } from './messages.js';
-import { newScanId } from './offline-queue.js';
+import { retryPayloadForFailed } from './offline-queue.js';
 import { emitScanFeedback } from './qr-camera-core.js';
 import { registerCloseGuard, registerSubmitGuard } from './submit-guard.js';
 
@@ -198,6 +198,7 @@ export function offlineQueueUiMixin() {
                 code: entry.code,
                 source: entry.source,
                 ...(entry.step ? { step: entry.step } : {}),
+                ...(entry.failure?.reason ? { failureReason: entry.failure.reason } : {}),
                 text: this.failureText(entry),
             }));
 
@@ -388,18 +389,16 @@ export function offlineQueueUiMixin() {
             window.location.reload();
         },
 
-        /** The failed scan goes back in the queue as a new scan: the server remembers the old id's rejection. */
+        /**
+         * Re-enqueue a failed scan: mint a new scanId for confirmed rejections
+         * so checks re-run, and preserve the id for ambiguous/ledger failures.
+         */
         retryFailed(id) {
             const entry = this.offlineQueue?.queue.failed().find((candidate) => candidate.id === id);
 
             if (!entry) return;
 
-            const held = this.holdForQueue({
-                id: newScanId(),
-                code: entry.code,
-                source: entry.source,
-                ...(entry.step ? { step: entry.step } : {}),
-            });
+            const held = this.holdForQueue(retryPayloadForFailed(entry));
 
             if (!held.ok) {
                 this.queueAnnounce(this.offlineQueue.fullMessage);
@@ -407,7 +406,7 @@ export function offlineQueueUiMixin() {
                 return;
             }
 
-            this.offlineQueue.queue.remove(id);
+            this.offlineQueue.queue.removeFailed(id);
             this.refreshQueueView();
             this.focusAfterQueueAction();
         },

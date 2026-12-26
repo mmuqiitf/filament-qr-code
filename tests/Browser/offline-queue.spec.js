@@ -73,7 +73,13 @@ for (const theme of ['light', 'dark']) {
             await waitForFade(part(page, 'queued', 'queue.status'), part(page, 'single', 'queue.status'));
             expect(await axe(page)).toEqual([]);
 
-            // The submit guard stops a save with scans still held.
+            // The submit guard stops both native submits and guarded wire:click actions while scans wait.
+            await page.getByRole('button', { name: 'Publish' }).click();
+            await expect(part(page, 'queued', 'queue.submit-notice')).toContainText(
+                'Scans are still waiting to be sent (4)',
+            );
+            await expect(page.getByTestId('saves')).toHaveText('0');
+
             await page.getByRole('button', { name: 'Save' }).click();
             await expect(part(page, 'queued', 'queue.submit-notice')).toContainText(
                 'Scans are still waiting to be sent (4)',
@@ -134,9 +140,11 @@ for (const theme of ['light', 'dark']) {
             await expect(toggle).toBeHidden();
             await expect(page.locator(':focus')).toBeVisible();
 
-            // The save goes through once nothing is held.
+            // The save and guarded wire:click action both go through once nothing is held.
             await page.getByRole('button', { name: 'Save' }).click();
             await expect(page.getByTestId('saves')).toHaveText('1');
+            await page.getByRole('button', { name: 'Publish' }).click();
+            await expect(page.getByTestId('saves')).toHaveText('2');
         });
 
         test('pauses with a reload prompt when the session expired, and keeps the scans', async ({ page, context }) => {

@@ -42,6 +42,7 @@ Every seam the package offers, in one place. Each row links to the page that sho
 | Wedge router | `FilamentQrCode.router.register({ id, element, kind, scope, detection, accept, deliver, hold, ownsFocus })` returns `unregister()` | [scanning.md](scanning.md#your-own-inputs-in-the-hardware-router), [recipes/custom-input.md](recipes/custom-input.md) |
 | Burst detection | `FilamentQrCode.createHardwareScannerHandler({ burstThresholdMs, minFastKeys, terminators, ... })`, `sanitizeScannedValue()` | [reference.md](reference.md#hardware_scanner) |
 | Feedback | `FilamentQrCode.qrFeedback` (beep, vibrate, flash) | [scanning.md](scanning.md#feedback) |
+| Offline submit guard | `FilamentQrCode.submitGuard.canSubmit(scope)`, `guardActions({ actions, scope })`, `[data-qr-guard-submit]` | [offline.md](offline.md#what-the-operator-sees) |
 
 ## Related
 
