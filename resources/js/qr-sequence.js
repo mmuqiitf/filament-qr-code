@@ -51,6 +51,8 @@ const DEFAULT_OPTIONS = {
     preferRearCamera: true,
     formats: [],
     multiCode: false,
+    decoder: 'auto',
+    wasmUrl: null,
     cooldownMs: 1500,
     statePrefix: 'data',
     componentStatePath: null,
@@ -323,7 +325,7 @@ export default function qrScanSequenceComponent({
                 return;
             }
 
-            this.setOptions({ scanRegion: null, multiCode: false, ...rendered });
+            this.setOptions({ scanRegion: null, multiCode: false, decoder: 'auto', wasmUrl: null, ...rendered });
         },
 
         // Options wait for a running check; the step list waits for the round to end.
@@ -349,7 +351,7 @@ export default function qrScanSequenceComponent({
                     this.setUpOfflineQueue();
                 }
 
-                if (changed.includes('formats')) this.markDecoderStale();
+                if (changed.some((key) => ['formats', 'decoder', 'wasmUrl'].includes(key))) this.markDecoderStale();
                 if (changed.some((key) => ROUTER_OPTIONS.includes(key))) this.registerWithRouter();
 
                 // Only a server-side change of editable() wins over a qr-sequence-editable toggle.
@@ -545,7 +547,10 @@ export default function qrScanSequenceComponent({
         async loadCameras(run = currentCameraRun(this)) {
             let decoder;
             try {
-                decoder = await resolveDecoderModule(this.options.formats);
+                decoder = await resolveDecoderModule(this.options.formats, {
+                    decoder: this.options.decoder,
+                    wasmUrl: this.options.wasmUrl,
+                });
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;
@@ -617,7 +622,10 @@ export default function qrScanSequenceComponent({
 
             let decoder;
             try {
-                decoder = await resolveDecoderModule(this.options.formats);
+                decoder = await resolveDecoderModule(this.options.formats, {
+                    decoder: this.options.decoder,
+                    wasmUrl: this.options.wasmUrl,
+                });
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;

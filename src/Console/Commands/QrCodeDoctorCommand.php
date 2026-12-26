@@ -9,6 +9,7 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
+use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
 use Mmuqiitf\FilamentQrCode\Support\LogoPathGuard;
@@ -32,6 +33,7 @@ class QrCodeDoctorCommand extends Command
         $failures += $this->checkSystemFonts();
         $failures += $this->checkDistFreshness();
         $failures += $this->checkPublishedAssets();
+        $failures += $this->checkZxingWasmAsset();
         $failures += $this->checkSignedRoute();
         $failures += $this->checkConfig();
         $failures += $this->checkSecureContext();
@@ -195,6 +197,12 @@ class QrCodeDoctorCommand extends Command
         $preset = config('qr-code.camera.preset');
         if ($preset !== null && $preset !== '' && ! $preset instanceof ScannerPreset && (! is_string($preset) || ScannerPreset::tryFrom($preset) === null)) {
             $this->warn('  [WARN] qr-code.camera.preset is not a valid ScannerPreset.');
+            $problems++;
+        }
+
+        $decoder = config('qr-code.camera.decoder', CameraDecoder::Auto->value);
+        if ($decoder !== null && $decoder !== '' && ! $decoder instanceof CameraDecoder && (! is_string($decoder) || CameraDecoder::tryFrom($decoder) === null)) {
+            $this->warn('  [WARN] qr-code.camera.decoder must be auto, zxing-wasm, or html5-qrcode.');
             $problems++;
         }
 
@@ -439,6 +447,46 @@ class QrCodeDoctorCommand extends Command
         }
 
         $this->line('  [PASS] Published Filament assets match the package build.');
+
+        return 0;
+    }
+
+    private function checkZxingWasmAsset(): int
+    {
+        $packageWasm = dirname(__DIR__, 3).'/resources/dist/zxing_reader.wasm';
+        $publishedWasm = public_path('vendor/filament-qr-code/zxing_reader.wasm');
+        $decoder = config('qr-code.camera.decoder', CameraDecoder::Auto->value);
+        $usesZxing = $decoder === CameraDecoder::ZxingWasm || $decoder === CameraDecoder::ZxingWasm->value;
+        $configuredUrl = config('qr-code.camera.zxing_wasm_url');
+        $customUrl = is_string($configuredUrl) && trim($configuredUrl) !== '' ? trim($configuredUrl) : null;
+
+        if (! $usesZxing) {
+            if (is_file($publishedWasm) && is_file($packageWasm) && md5_file($publishedWasm) !== md5_file($packageWasm)) {
+                $this->warn('  [WARN] Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
+            }
+
+            return 0;
+        }
+
+        if ($customUrl !== null) {
+            $this->line("  [PASS] zxing-wasm decoder configured with custom URL ({$customUrl}). Allow 'wasm-unsafe-eval' in your script-src CSP.");
+
+            return 0;
+        }
+
+        if (! is_file($publishedWasm)) {
+            $this->error('  [FAIL] zxing_reader.wasm is not published (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm.');
+
+            return 1;
+        }
+
+        if (is_file($packageWasm) && md5_file($publishedWasm) !== md5_file($packageWasm)) {
+            $this->warn('  [WARN] Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
+
+            return 0;
+        }
+
+        $this->line("  [PASS] Published zxing_reader.wasm matches the package build. Allow 'wasm-unsafe-eval' in your script-src CSP.");
 
         return 0;
     }

@@ -382,21 +382,31 @@ async function nativeDetectorCovers(formats) {
     }
 }
 
-export async function defaultDecoderLoader({ formats = [] } = {}) {
+export async function defaultDecoderLoader({ formats = [], decoder = 'auto', wasmUrl = null } = {}) {
     if (await nativeDetectorCovers(formats)) {
         return createNativeDecoderModule(globalThis.BarcodeDetector);
+    }
+
+    if (decoder === 'zxing-wasm') {
+        const { createZxingWasmDecoderModule } = await import('filament-qr-code-zxing');
+
+        return createZxingWasmDecoderModule({ wasmUrl });
     }
 
     return import('html5-qrcode');
 }
 
-export async function resolveDecoderModule(formats = []) {
+export async function resolveDecoderModule(formats = [], options = {}) {
     const list = Array.isArray(formats) ? formats : [];
-    const key = [...list].sort().join(',');
+    const decoder = typeof options?.decoder === 'string' && options.decoder !== '' ? options.decoder : 'auto';
+    const wasmUrl = typeof options?.wasmUrl === 'string' && options.wasmUrl !== '' ? options.wasmUrl : null;
+    const key = `${decoder}|${wasmUrl ?? ''}|${[...list].sort().join(',')}`;
 
     if (!decoderCache.has(key)) {
         const loader = customDecoderLoader ?? defaultDecoderLoader;
-        const pending = Promise.resolve(loader({ formats: list }));
+        const loaderArgs =
+            decoder === 'auto' && wasmUrl === null ? { formats: list } : { formats: list, decoder, wasmUrl };
+        const pending = Promise.resolve(loader(loaderArgs));
         decoderCache.set(key, pending);
         pending.catch(() => decoderCache.delete(key));
     }

@@ -5,7 +5,8 @@
 - **PHP `^8.4` required.** PHP `8.2` and `8.3` are no longer supported. Local tooling and CI now default to PHP `8.5` (`.php-version`), and `composer.json` no longer pins `config.platform.php`.
 - **Filament `^5.12.1` required.** Every `filament/*` constraint is now `^5.12.1` (was `^5.8.3`) to pick up the November 2026 security fixes; internal Livewire-exposed component methods now use Filament's `#[Exposed]` attribute instead of deprecated `#[ExposedLivewireMethod]`, and package actions/views use `Filament\Support\Icons\Heroicon`.
 - **`tecnickcom/tc-lib-barcode` `^2.18`.** Barcode rendering now uses `^2.18` (and `openspout/openspout` resolves to `4.33.1+` without any CI advisory workaround).
-- **Asset rebuild.** Run `php artisan filament:assets` after updating (`vite` `8.4.6` rebuilt `resources/dist/`).
+- **Opt-in self-hosted `zxing-wasm` decoder.** `html5-qrcode` remains the default non-native fallback (`camera.decoder = 'auto'`), and non-opted-in pages load zero extra bytes. To opt into `zxing-wasm` without npm/Vite setup, run `php artisan vendor:publish --tag=filament-qr-code-wasm`, allow `'wasm-unsafe-eval'` in `script-src` CSP, and set `camera.decoder` to `'zxing-wasm'` or call `->decoder(CameraDecoder::ZxingWasm)` (override the binary URL with `camera.zxing_wasm_url` or `->wasmUrl(...)`). Run `php artisan qr-code:doctor` to verify the published binary.
+- **Asset rebuild.** Run `php artisan filament:assets` after updating (`vite` `8.4.6` rebuilt `resources/dist/`, adding load-on-request `filament-qr-code-zxing.js` and `zxing_reader.wasm`).
 
 ## From 1.4.3 to 1.5.0
 

@@ -190,6 +190,16 @@ describe('QrScanner runtime options', () => {
         host.qrScanner.setOptions({ formats: ['ean_13'] });
 
         expect(scanner.html5Qrcode).toBeNull();
+
+        scanner.html5Qrcode = decoder;
+        host.qrScanner.setOptions({ decoder: 'zxing-wasm' });
+
+        expect(scanner.html5Qrcode).toBeNull();
+
+        scanner.html5Qrcode = decoder;
+        host.qrScanner.setOptions({ wasmUrl: '/custom/zxing_reader.wasm' });
+
+        expect(scanner.html5Qrcode).toBeNull();
     });
 
     it('re-registers with the input router when hardware options change', () => {

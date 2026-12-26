@@ -481,7 +481,23 @@ Defaults live in `qr-code.feedback.success` and `qr-code.feedback.error`. `sound
 
 ## Camera decoder, torch and zoom
 
-The camera picks its decoder on first use: the browser's native `BarcodeDetector` when it supports every format the field asks for, otherwise the bundled html5-qrcode. Swap it from page JavaScript before any camera starts:
+The camera picks its decoder on first use: the browser's native `BarcodeDetector` when it supports every format the field asks for, otherwise the configured fallback (`html5-qrcode` by default in `1.x`). To opt into the self-hosted `zxing-wasm` fallback without writing custom JavaScript, publish the `.wasm` binary once and select `CameraDecoder::ZxingWasm`:
+
+```bash
+php artisan vendor:publish --tag=filament-qr-code-wasm
+```
+
+```php
+use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+
+QrScanner::make('sku')
+    ->decoder(CameraDecoder::ZxingWasm);
+```
+
+Set `qr-code.camera.decoder` to `'zxing-wasm'` to make it the default across all camera surfaces, or use `->wasmUrl(...)` / `qr-code.camera.zxing_wasm_url` if you serve `zxing_reader.wasm` from a custom URL. If your app sends a Content Security Policy, allow `'wasm-unsafe-eval'` in `script-src`; `php artisan qr-code:doctor` verifies the published binary and prints the reminder.
+
+You can also swap the loader manually from page JavaScript before any camera starts (`setDecoder()` overrides `->decoder()`):
 
 ```js
 window.FilamentQrCode.qrCameraCore.setDecoder(({ formats }) => myDecoderModule);

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
+use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
@@ -324,4 +325,43 @@ it('evaluates hardware scanner buffer, terminator, and minimum-length options cl
         ->and($custom->shouldPreventFormSubmit())->toBeFalse()
         ->and($custom->getTerminators())->toBe(['Enter'])
         ->and($custom->getMinBarcodeLength())->toBe(5);
+});
+
+it('omits decoder and wasmUrl by default and emits them when opted in', function () {
+    foreach ([QrScanner::make('sku'), QrCollector::make('codes'), QrScanSequence::make(['po']), QrCollectAction::make()] as $surface) {
+        $payload = $surface->getScanPayload();
+        expect(array_key_exists('decoder', $payload))->toBeFalse()
+            ->and(array_key_exists('wasmUrl', $payload))->toBeFalse();
+    }
+
+    $zxing = QrScanner::make('sku')->decoder(CameraDecoder::ZxingWasm)->getScanPayload();
+    expect($zxing['decoder'])->toBe('zxing-wasm')
+        ->and($zxing['wasmUrl'])->toBe(asset('vendor/filament-qr-code/zxing_reader.wasm'));
+
+    $customUrl = QrCollector::make('codes')
+        ->decoder(fn (): string => 'zxing-wasm')
+        ->wasmUrl(fn (): string => '/assets/custom-zxing.wasm')
+        ->getScanPayload();
+    expect($customUrl['decoder'])->toBe('zxing-wasm')
+        ->and($customUrl['wasmUrl'])->toBe('/assets/custom-zxing.wasm');
+
+    $html5 = QrCollectAction::make()->decoder(CameraDecoder::Html5Qrcode)->getScanPayload();
+    expect($html5['decoder'])->toBe('html5-qrcode')
+        ->and(array_key_exists('wasmUrl', $html5))->toBeFalse();
+
+    config()->set('qr-code.camera.decoder', 'zxing-wasm');
+    config()->set('qr-code.camera.zxing_wasm_url', 'https://assets.example.test/zxing_reader.wasm');
+
+    $fromConfig = QrScanSequence::make(['po'])->getScanPayload();
+    expect($fromConfig['decoder'])->toBe('zxing-wasm')
+        ->and($fromConfig['wasmUrl'])->toBe('https://assets.example.test/zxing_reader.wasm');
+
+    $overrideAuto = QrScanner::make('sku')->decoder(CameraDecoder::Auto)->getScanPayload();
+    expect(array_key_exists('decoder', $overrideAuto))->toBeFalse()
+        ->and(array_key_exists('wasmUrl', $overrideAuto))->toBeFalse();
+
+    expect(fn () => QrScanner::make('sku')->decoder('bogus'))
+        ->toThrow(InvalidArgumentException::class, 'Unknown camera decoder [bogus].');
+    expect(fn () => QrScanner::make('sku')->decoder(fn (): string => 'bogus')->getDecoder())
+        ->toThrow(InvalidArgumentException::class, 'Unknown camera decoder [bogus].');
 });

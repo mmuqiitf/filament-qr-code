@@ -112,6 +112,8 @@ QrHardwareScannerListener::make(['sku'])
 | `prefer_rear_camera` | `true`  | rear heuristic; the remembered `localStorage` choice wins. Unused while a preset is set |
 | `controls`           | `true`  | torch / zoom controls, shown only when the running camera reports the capability. Unused while a preset is set |
 | `multi_code`         | `false` | opt in to decoding and handling multiple codes from one camera frame when the active decoder supports it (`multiCode()`) |
+| `decoder`            | `'auto'` | non-native fallback decoder (`CameraDecoder`): `'auto'` (`1.x` default: `html5-qrcode`), `'zxing-wasm'`, or `'html5-qrcode'` (`decoder()`). Native `BarcodeDetector` stays first when it covers the requested formats |
+| `zxing_wasm_url`     | `null`  | optional URL for `zxing_reader.wasm` when `decoder` is `'zxing-wasm'`; `null` uses `asset('vendor/filament-qr-code/zxing_reader.wasm')` (`wasmUrl()`) |
 
 A preset is a whole camera profile. The four keys it replaces apply only when `preset` is `null`. Per-component setters (`->fps()`, `->scanRegion()`, `->qrbox()`, `->formats()`, `->preferRearCamera()`, `->cameraControls()`) override the preset in either call order. `->scanRegion()` draws the box; `->qrbox()` draws it when no region is active. `ScannerPreset::Gs1` does not parse GS1 labels — use `->gs1()` for that. An invalid `scan_region` is ignored at runtime; `qr-code:doctor` warns about it.
 

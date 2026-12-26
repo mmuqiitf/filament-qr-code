@@ -162,6 +162,7 @@ function resolveCropRect(video, qrbox) {
 export function createZxingWasmDecoderModule({
     readBarcodes,
     prepareZXingModule = null,
+    purgeZXingModule = null,
     wasmUrl = null,
     locateFile = null,
     readerOptions = {},
@@ -177,12 +178,18 @@ export function createZxingWasmDecoderModule({
             if (typeof prepareZXingModule === 'function' && (wasmUrl || locateFile)) {
                 const resolver =
                     locateFile ?? ((file, prefix) => (file.endsWith('.wasm') ? wasmUrl : `${prefix}${file}`));
+                const wrappedLocateFile = (file, prefix) => resolver(file, prefix);
+
                 preparedPromise = Promise.resolve(
                     prepareZXingModule({
-                        overrides: { locateFile: resolver },
+                        overrides: { locateFile: wrappedLocateFile },
+                        fireImmediately: true,
                     }),
                 ).catch((error) => {
                     preparedPromise = null;
+                    if (typeof purgeZXingModule === 'function') {
+                        purgeZXingModule();
+                    }
                     throw error;
                 });
             } else {

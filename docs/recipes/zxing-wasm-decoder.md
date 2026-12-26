@@ -1,16 +1,49 @@
 # Recipe: use `zxing-wasm` as an opt-in camera decoder
 
-By default, the package uses the browser's native `BarcodeDetector` when it covers every format a field requests, and falls back to the bundled `html5-qrcode` module (`resources/dist/filament-qr-code-decoder.js`, `495.3 KiB` raw / `115.5 KiB` gzip).
+By default in `1.x`, the package uses the browser's native `BarcodeDetector` when it covers every format a field requests, and falls back to the bundled `html5-qrcode` module (`resources/dist/filament-qr-code-decoder.js`, `496.0 KiB` raw / `117.5 KiB` gzip).
 
-If you want faster Data Matrix, PDF417, 1D barcode, or multi-code-per-frame decoding on browsers without `BarcodeDetector` (especially **iOS Safari**, Firefox, and Linux Chromium), you can plug [`zxing-wasm`](https://github.com/Sec-ant/zxing-wasm) behind `FilamentQrCode.qrCameraCore.setDecoder()` using the package's zero-dependency [`zxing-wasm-decoder.js`](../../resources/js/zxing-wasm-decoder.js) adapter. `zxing-wasm` is not bundled by default.
+If you want faster Data Matrix, PDF417, 1D barcode, or multi-code-per-frame decoding on browsers without `BarcodeDetector` (especially **iOS Safari**, Firefox, and Linux Chromium), publish the bundled `zxing_reader.wasm` binary and opt into `CameraDecoder::ZxingWasm`. The companion JS bundle (`resources/dist/filament-qr-code-zxing.js`, `62.5 KiB` raw / `17.0 KiB` gzip) is registered with `loadedOnRequest()`, so pages that do not opt in download zero extra bytes.
 
-## Install and self-host the `.wasm` binary
+## Built-in opt-in (recommended, zero npm setup)
+
+Publish the WebAssembly binary to `public/vendor/filament-qr-code/zxing_reader.wasm`:
+
+```bash
+php artisan filament:assets
+php artisan vendor:publish --tag=filament-qr-code-wasm
+```
+
+Then opt in per component (`QrScanner`, `QrCollector`, `QrCollectAction`, or `QrScanSequence`) or globally in `config/qr-code.php`:
+
+```php
+use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+
+QrScanner::make('sku')
+    ->decoder(CameraDecoder::ZxingWasm);
+```
+
+```php
+// config/qr-code.php
+'camera' => [
+    'decoder' => 'zxing-wasm', // 'auto' (1.x default), 'zxing-wasm', or 'html5-qrcode'
+    'zxing_wasm_url' => null,  // defaults to asset('vendor/filament-qr-code/zxing_reader.wasm')
+],
+```
+
+Native `BarcodeDetector` remains the zero-download fast path whenever it covers every requested format; `CameraDecoder::ZxingWasm` replaces `html5-qrcode` only when native coverage is missing. To pin a specific field back to `html5-qrcode` when the global config is `'zxing-wasm'`, call `->decoder(CameraDecoder::Html5Qrcode)`. Use `->wasmUrl('/custom/zxing_reader.wasm')` if you serve the binary from a custom path or CDN.
+
+After upgrading the package, re-publish with `--force` and run `php artisan qr-code:doctor` to verify the binary hash and CSP reminder.
+
+## Manual adapter setup (custom `zxing-wasm` build via Vite)
+
+If you prefer managing your own `zxing-wasm` version in your app's Vite build instead of publishing the package copy, install it directly:
 
 ```bash
 npm install zxing-wasm
 ```
 
-By default, `zxing-wasm` fetches `zxing_reader.wasm` from `cdn.jsdelivr.net`. In Laravel + Vite apps, import the `.wasm` URL with Vite's `?url` suffix so Vite copies it into your app's `public/build/assets/` with no CDN dependency and full offline support:
+By default, `zxing-wasm` fetches `zxing_reader.wasm` from `fastly.jsdelivr.net`. In Laravel + Vite apps, import the `.wasm` URL with Vite's `?url` suffix so Vite copies it into your app's `public/build/assets/` with no CDN dependency and full offline support:
 
 ```js
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
@@ -59,7 +92,7 @@ Call `setDecoder(null)` to restore the package default.
 
 ## Asset publishing & Content Security Policy (CSP)
 
-- **`php artisan filament:assets` limitation:** Filament's `AssetsCommand` publishes `Js`, `Css`, `AlpineComponent`, `Font`, and `Theme` assets, and `Filament\Support\Assets\Js` hardcodes a `.js` public extension. Because Filament cannot publish a `.wasm` file directly through `Js::make()`, self-hosting via Vite (`?url`) or a dedicated `public/vendor/` publish tag is required whenever `wasmUrl` is not loaded from a CDN.
+- **`php artisan filament:assets` limitation:** Filament's `AssetsCommand` publishes `Js`, `Css`, `AlpineComponent`, `Font`, and `Theme` assets, and `Filament\Support\Assets\Js` hardcodes a `.js` public extension. Because Filament cannot publish a `.wasm` file directly through `Js::make()`, this package publishes `zxing_reader.wasm` through the dedicated `vendor:publish --tag=filament-qr-code-wasm` tag (`public/vendor/filament-qr-code/zxing_reader.wasm`), or you can self-host via Vite (`?url`) and pass `->wasmUrl(...)`.
 - **CSP requirement (`'wasm-unsafe-eval'`):** Verified in Chromium: a strict policy like `default-src 'self'; script-src 'self'` rejects `WebAssembly.instantiate()` with a `CompileError`. Apps using `zxing-wasm` must allow `'wasm-unsafe-eval'` in `script-src`:
 
 ```http
@@ -106,6 +139,6 @@ Measured with `zxing-wasm@3.1.9` vs bundled `html5-qrcode@2.3.9` in headless Chr
 
 - **1.x decision:** **Stay opt-in (do not replace the default `html5-qrcode` fallback in 1.x).** Shipping `zxing_reader.wasm` as the default fallback would triple the gzipped decoder payload (`420 KiB` vs `115.5 KiB`), require `'wasm-unsafe-eval'` CSP changes on existing apps, and run into `php artisan filament:assets` having no `.wasm` asset publisher.
 - **2.0 recommendation:** **Conditional Go as the non-native fallback (replacing `html5-qrcode`)**, keeping native `BarcodeDetector` as the primary zero-payload path and adopting `zxing-wasm` when:
-  1. The package ships a documented `.wasm` publish path (`vendor:publish` tag or inline/lazy asset helper) alongside `filament:assets`,
+  1. *(Done in 1.6)* The package ships a documented `.wasm` publish path (`vendor:publish --tag=filament-qr-code-wasm`) alongside `filament:assets`,
   2. `2.0` release/upgrade notes explicitly document `script-src 'wasm-unsafe-eval'`, and
-  3. `zxing-wasm-decoder.js` (including `textMode: 'Plain'` and `UPC_A` normalization) serves as the built-in adapter.
+  3. *(Done in 1.6)* `zxing-wasm-decoder.js` (including `textMode: 'Plain'` and `UPC_A` normalization) serves as the built-in opt-in adapter.

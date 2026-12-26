@@ -71,7 +71,7 @@ it('reports which PNG backends are loaded', function () {
 it('fails when the Filament assets are not published', function () {
     $this->artisan('qr-code:doctor')
         ->assertFailed()
-        ->expectsOutputToContain('[FAIL] Filament assets are not published (js/mmuqiitf/filament-qr-code/filament-qr-code-scripts.js, js/mmuqiitf/filament-qr-code/filament-qr-code-decoder.js, css/mmuqiitf/filament-qr-code/filament-qr-code-styles.css): run php artisan filament:assets.');
+        ->expectsOutputToContain('[FAIL] Filament assets are not published (js/mmuqiitf/filament-qr-code/filament-qr-code-scripts.js, js/mmuqiitf/filament-qr-code/filament-qr-code-decoder.js, js/mmuqiitf/filament-qr-code/filament-qr-code-zxing.js, css/mmuqiitf/filament-qr-code/filament-qr-code-styles.css): run php artisan filament:assets.');
 });
 
 it('warns when the published assets are out of date', function () {
@@ -300,4 +300,69 @@ it('only notes a long client queue ttl when queue mode is not the default, and p
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
         ->doesntExpectOutputToContain('qr-code.scan.queue.ttl_minutes (720) is not below');
+});
+
+it('warns on an invalid camera decoder config', function (mixed $decoder) {
+    publishDoctorAssets();
+    config()->set('qr-code.camera.decoder', $decoder);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[WARN] qr-code.camera.decoder must be auto, zxing-wasm, or html5-qrcode.');
+})->with([
+    'unknown string' => ['quagga'],
+    'boolean' => [true],
+]);
+
+it('checks zxing_reader.wasm publishing and CSP hints based on camera.decoder', function () {
+    publishDoctorAssets();
+    $packageWasm = dirname(__DIR__, 2).'/resources/dist/zxing_reader.wasm';
+    $publishedWasm = public_path('vendor/filament-qr-code/zxing_reader.wasm');
+
+    // Default auto mode stays quiet when the wasm file is not published.
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->doesntExpectOutputToContain('zxing_reader.wasm');
+
+    // Default auto mode warns if a stale published wasm exists.
+    File::ensureDirectoryExists(dirname($publishedWasm));
+    file_put_contents($publishedWasm, 'stale-wasm');
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[WARN] Published zxing_reader.wasm is out of date')
+        ->expectsOutputToContain('vendor:publish --tag=filament-qr-code-wasm --force');
+
+    // Opt-in zxing-wasm fails when missing.
+    File::delete($publishedWasm);
+    config()->set('qr-code.camera.decoder', 'zxing-wasm');
+
+    $this->artisan('qr-code:doctor')
+        ->assertFailed()
+        ->expectsOutputToContain('[FAIL] zxing_reader.wasm is not published')
+        ->expectsOutputToContain('vendor:publish --tag=filament-qr-code-wasm');
+
+    // Opt-in zxing-wasm warns when stale.
+    file_put_contents($publishedWasm, 'stale-wasm');
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[WARN] Published zxing_reader.wasm is out of date');
+
+    // Opt-in zxing-wasm passes when matching and prints the CSP reminder.
+    File::copy($packageWasm, $publishedWasm);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[PASS] Published zxing_reader.wasm matches the package build.')
+        ->expectsOutputToContain("'wasm-unsafe-eval'");
+
+    // Custom URL passes without requiring the local file.
+    File::delete($publishedWasm);
+    config()->set('qr-code.camera.zxing_wasm_url', 'https://assets.example.test/zxing_reader.wasm');
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[PASS] zxing-wasm decoder configured with custom URL (https://assets.example.test/zxing_reader.wasm).')
+        ->expectsOutputToContain("'wasm-unsafe-eval'");
 });

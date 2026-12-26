@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
+use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
@@ -42,6 +43,14 @@ trait HasCameraScanning
     protected bool|Closure|null $cameraControls = null;
 
     protected bool|Closure|null $multiCode = null;
+
+    protected CameraDecoder|string|Closure|null $decoder = null;
+
+    protected bool $decoderCustomized = false;
+
+    protected string|Closure|null $wasmUrl = null;
+
+    protected bool $wasmUrlCustomized = false;
 
     protected OfflineMode|string|Closure|null $offline = null;
 
@@ -221,6 +230,83 @@ trait HasCameraScanning
         }
 
         return ConfigValue::bool('qr-code.camera.multi_code', false);
+    }
+
+    /**
+     * Select the non-native camera decoder fallback (config `camera.decoder`).
+     * Native BarcodeDetector stays the fast path when it covers every requested format.
+     */
+    public function decoder(CameraDecoder|string|Closure|null $decoder): static
+    {
+        if (is_string($decoder) && CameraDecoder::tryFrom($decoder) === null) {
+            throw new InvalidArgumentException("Unknown camera decoder [{$decoder}].");
+        }
+
+        $this->decoder = $decoder;
+        $this->decoderCustomized = true;
+
+        return $this;
+    }
+
+    public function getDecoder(): CameraDecoder
+    {
+        $raw = $this->decoderCustomized
+            ? $this->evaluate($this->decoder)
+            : (function_exists('config') ? config('qr-code.camera.decoder', CameraDecoder::Auto->value) : CameraDecoder::Auto->value);
+
+        if ($raw === null || $raw === '') {
+            return CameraDecoder::Auto;
+        }
+
+        if ($raw instanceof CameraDecoder) {
+            return $raw;
+        }
+
+        if (is_string($raw)) {
+            $resolved = CameraDecoder::tryFrom($raw);
+            if ($resolved === null && $this->decoderCustomized) {
+                throw new InvalidArgumentException("Unknown camera decoder [{$raw}].");
+            }
+
+            return $resolved ?? CameraDecoder::Auto;
+        }
+
+        if ($this->decoderCustomized) {
+            throw new InvalidArgumentException('Camera decoder must be a CameraDecoder case, decoder string, or null.');
+        }
+
+        return CameraDecoder::Auto;
+    }
+
+    /**
+     * Override the URL for `zxing_reader.wasm` when `CameraDecoder::ZxingWasm` is active
+     * (config `camera.zxing_wasm_url`). Pass null to use the published default path.
+     */
+    public function wasmUrl(string|Closure|null $url): static
+    {
+        $this->wasmUrl = $url;
+        $this->wasmUrlCustomized = true;
+
+        return $this;
+    }
+
+    public function getZxingWasmUrl(): ?string
+    {
+        $raw = $this->wasmUrlCustomized
+            ? $this->evaluate($this->wasmUrl)
+            : (function_exists('config') ? config('qr-code.camera.zxing_wasm_url') : null);
+
+        if (is_string($raw) && trim($raw) !== '') {
+            return trim($raw);
+        }
+
+        if ($this->getDecoder() !== CameraDecoder::ZxingWasm) {
+            return null;
+        }
+
+        return function_exists('asset')
+            ? asset('vendor/filament-qr-code/zxing_reader.wasm')
+            : '/vendor/filament-qr-code/zxing_reader.wasm';
     }
 
     /**
@@ -540,6 +626,18 @@ trait HasCameraScanning
         if ($this->isMultiCode()) {
             $payload['multiCode'] = true;
             $payload = [...$payload, ...ScanMessages::forMultiCode()];
+        }
+
+        $decoder = $this->getDecoder();
+        if ($decoder !== CameraDecoder::Auto) {
+            $payload['decoder'] = $decoder->value;
+        }
+
+        if ($decoder === CameraDecoder::ZxingWasm || $this->wasmUrlCustomized) {
+            $wasmUrl = $this->getZxingWasmUrl();
+            if ($wasmUrl !== null) {
+                $payload['wasmUrl'] = $wasmUrl;
+            }
         }
 
         return $payload;
