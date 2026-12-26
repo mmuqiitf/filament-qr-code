@@ -25,5 +25,8 @@ jobs:
       - name: Check JS formatting
         run: npm run format:check
 
+      - name: Lint JS
+        run: npm run lint
+
       - name: Run Vitest
         run: npm test

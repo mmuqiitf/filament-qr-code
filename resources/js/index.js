@@ -1,15 +1,15 @@
-import qrScannerComponent from './qr-scanner.js';
-import qrScanSequenceComponent from './qr-sequence.js';
-import qrCollectorComponent from './qr-collector.js';
+import qrScannerComponent from './scanner/qr-scanner.js';
+import qrScanSequenceComponent from './sequence/qr-sequence.js';
+import qrCollectorComponent from './collector/qr-collector.js';
 import {
     createHardwareScannerHandler,
     qrHardwareScannerListenerComponent,
     sanitizeScannedValue,
-} from './qr-hardware-scanner.js';
-import { qrFeedback } from './audio-feedback.js';
-import * as qrCameraCore from './qr-camera-core.js';
-import { createInputRouter, inputRouter } from './input-router.js';
-import { canSubmit, guardActions } from './submit-guard.js';
+} from './hardware/qr-hardware-scanner.js';
+import { qrFeedback } from './camera/audio-feedback.js';
+import * as qrCameraCore from './camera/qr-camera-core.js';
+import { createInputRouter, inputRouter } from './hardware/input-router.js';
+import { canSubmit, guardActions } from './offline/submit-guard.js';
 import '../css/qr-code.css';
 
 export {

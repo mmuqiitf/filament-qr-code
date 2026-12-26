@@ -29,9 +29,8 @@
 /vite.zxing.config.js           export-ignore
 /vitest.config.js            export-ignore
 /workbench                   export-ignore
-/resources/js/*.test.js      export-ignore
 /resources/js/decoder-entry.js export-ignore
 /resources/js/zxing-entry.js   export-ignore
-/resources/js/alpine-test-harness.js export-ignore
+/resources/js/tests            export-ignore
 /bin                         export-ignore
 /docs/images export-ignore
