@@ -8,11 +8,10 @@ use Closure;
 use Filament\Support\Components\Attributes\Exposed;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
-use Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException;
 use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
-use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayRunner;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
 use Mmuqiitf\FilamentQrCode\Support\ScanStep;
 use Mmuqiitf\FilamentQrCode\Support\SequenceScanResult;
@@ -195,9 +194,9 @@ trait HasSequenceActions
             $queuedAt,
             $step,
             $run,
-            fn (array $previousState): array => [
+            fn (array $previousState, string $message): array => [
                 ...(new SequenceScanResult(
-                    scan: ScanResult::reject($code, $input, (string) __('filament-qr-code::ui.scan_replay_expired')),
+                    scan: ScanResult::reject($code, $input, $message),
                     step: $step,
                     nextStep: $step,
                     values: $previousState,
@@ -229,7 +228,7 @@ trait HasSequenceActions
 
     /**
      * @param  Closure(?ScanReplayAttempt): array<string, mixed>  $run
-     * @param  Closure(array<string, mixed>): array<string, mixed>  $stalePayload
+     * @param  Closure(array<string, mixed>, string): array<string, mixed>  $stalePayload
      * @param  Closure(array<string, mixed>): array<string, mixed>  $inFlightPayload
      * @param  Closure(array<string, mixed>, string): array<string, mixed>  $ledgerUnavailablePayload
      * @return array<string, mixed>
@@ -250,23 +249,15 @@ trait HasSequenceActions
         }
 
         $this->scanReplay = $replay;
-        $guard = app(ScanReplayGuard::class);
         [$livewireClass, $livewireId] = $this->livewireIdentity();
-        $scope = $guard->scope($livewireClass ?? static::class, 'sequence:'.$this->getControlKey());
 
         try {
-            /** @var array<string, mixed> */
-            return $guard->run(
-                $replay,
-                $scope,
-                function (ScanReplayAttempt $attempt) use ($guard, $replay, $run, $stalePayload, $inFlightPayload): array {
+            return ScanReplayRunner::run(
+                replay: $replay,
+                livewireClass: $livewireClass ?? static::class,
+                slot: 'sequence:'.$this->getControlKey(),
+                run: function (ScanReplayAttempt $attempt) use ($run, $inFlightPayload): array {
                     $previousState = $this->getSequenceState();
-
-                    if ($guard->isStale($replay)) {
-                        $attempt->dontRemember();
-
-                        return $stalePayload($previousState);
-                    }
 
                     try {
                         return $run($attempt);
@@ -282,27 +273,24 @@ trait HasSequenceActions
                         throw $exception;
                     }
                 },
-                function (array $outcome) use ($step, $replay, $livewireClass, $livewireId): void {
+                stale: fn (string $message): array => $stalePayload($this->getSequenceState(), $message),
+                reapply: function (array $outcome): void {
                     $this->reapplyRecordedSequenceOutcome($outcome);
+                },
+                inFlight: fn (): array => $inFlightPayload($this->getSequenceState()),
+                ledgerUnavailable: fn (string $message): array => $ledgerUnavailablePayload($this->getSequenceState(), $message),
+                deduplicatedEvent: function (array $outcome, ScanReplayContext $replay) use ($step, $livewireClass, $livewireId): ScanReplayDeduplicated {
                     $eventStep = is_string($outcome['step'] ?? null) ? $outcome['step'] : $step;
 
-                    event(new ScanReplayDeduplicated(
+                    return new ScanReplayDeduplicated(
                         $replay->scanId,
                         $outcome,
                         $eventStep,
                         $this->getStepValuePath($eventStep),
                         $livewireClass,
                         $livewireId,
-                    ));
+                    );
                 },
-                fn (): array => $inFlightPayload($this->getSequenceState()),
-            );
-        } catch (ScanLedgerUnavailableException $exception) {
-            report($exception);
-
-            return $ledgerUnavailablePayload(
-                $this->getSequenceState(),
-                (string) __('filament-qr-code::ui.scan_ledger_unavailable'),
             );
         } finally {
             $this->scanReplay = null;
