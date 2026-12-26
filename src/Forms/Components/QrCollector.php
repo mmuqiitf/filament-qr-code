@@ -18,6 +18,7 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasRenderHookScopes;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
+use Mmuqiitf\FilamentQrCode\Support\CollectorCsv;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorItemRules;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorMaxItems;
@@ -144,28 +145,7 @@ class QrCollector extends Field
      */
     public function toCsv(iterable $items): string
     {
-        $hasQuantity = $this->hasQuantity();
-        $lines = [$hasQuantity ? 'code,qty' : 'code'];
-
-        foreach ($items as $item) {
-            if (is_array($item) && array_key_exists('code', $item) && is_scalar($item['code'])) {
-                $code = (string) $item['code'];
-                $qty = isset($item['qty']) && is_numeric($item['qty']) ? max(1, (int) $item['qty']) : 1;
-            } elseif (is_scalar($item)) {
-                $code = (string) $item;
-                $qty = 1;
-            } else {
-                continue;
-            }
-
-            if ($hasQuantity) {
-                $lines[] = $this->escapeCsvCell($code).','.$qty;
-            } else {
-                $lines[] = $this->escapeCsvCell($code);
-            }
-        }
-
-        return implode("\n", $lines)."\n";
+        return CollectorCsv::format($items, $this->hasQuantity());
     }
 
     /**
@@ -178,167 +158,26 @@ class QrCollector extends Field
     public function importCollectorCsv(string $csv, ?array $existing = null): array
     {
         $hasQuantity = $this->hasQuantity();
-        $maxItems = $this->getMaxItems();
-        $allowDuplicates = $this->isDuplicatesAllowed();
-
-        $seed = $existing ?? ($this->currentStateArray());
-        $items = $this->normalizeExistingItems($seed, $hasQuantity);
+        $seed = $existing ?? $this->currentStateArray();
 
         if (! $this->isCsvImportEnabled()) {
             return [
-                'items' => $items,
+                'items' => CollectorCsv::normalizeExistingItems($seed, $hasQuantity),
                 'added' => 0,
                 'rejected' => [],
             ];
         }
 
-        $rows = $this->parseCsvRows($csv);
-
-        if ($rows === []) {
-            return [
-                'items' => $items,
-                'added' => 0,
-                'rejected' => [],
-            ];
-        }
-
-        $codeCol = 0;
-        $qtyCol = $hasQuantity ? 1 : null;
-        $startIndex = 0;
-
-        $header = array_map(fn (string $cell): string => strtolower(trim($cell)), $rows[0]);
-        $foundCodeCol = array_search('code', $header, true);
-
-        if ($foundCodeCol !== false) {
-            $codeCol = (int) $foundCodeCol;
-            $foundQtyCol = array_search('qty', $header, true);
-
-            if ($foundQtyCol === false) {
-                $foundQtyCol = array_search('quantity', $header, true);
-            }
-
-            $qtyCol = $foundQtyCol !== false ? (int) $foundQtyCol : ($hasQuantity ? 1 : null);
-            $startIndex = 1;
-        }
-
-        $added = 0;
-        $rejected = [];
-        $count = count($rows);
-
-        for ($i = $startIndex; $i < $count; $i++) {
-            [$rowNumber, $cols] = [$i + 1, $rows[$i]];
-            $rawCode = (string) ($cols[$codeCol] ?? '');
-
-            if (trim($rawCode) === '') {
-                $rejected[] = [
-                    'row' => $rowNumber,
-                    'code' => '',
-                    'reason' => (string) __('filament-qr-code::ui.scan_empty'),
-                ];
-
-                continue;
-            }
-
-            $check = $this->checkCollectorItem($rawCode);
-
-            if (! $check['passes']) {
-                $rejected[] = [
-                    'row' => $rowNumber,
-                    'code' => $this->applyCodeNormalizer($rawCode),
-                    'reason' => $check['message'] ?? (string) __('filament-qr-code::ui.scan_failed'),
-                ];
-
-                continue;
-            }
-
-            $code = $check['code'] ?? $this->applyCodeNormalizer($rawCode);
-
-            if ($code === '') {
-                $rejected[] = [
-                    'row' => $rowNumber,
-                    'code' => '',
-                    'reason' => (string) __('filament-qr-code::ui.scan_empty'),
-                ];
-
-                continue;
-            }
-
-            if ($hasQuantity) {
-                $rowQty = 1;
-
-                if ($qtyCol !== null && array_key_exists($qtyCol, $cols) && trim($cols[$qtyCol]) !== '') {
-                    $rawQty = trim($cols[$qtyCol]);
-
-                    if (preg_match('/^\d+$/', $rawQty) !== 1 || (int) $rawQty < 1) {
-                        $rejected[] = [
-                            'row' => $rowNumber,
-                            'code' => $code,
-                            'reason' => (string) __('filament-qr-code::ui.csv_invalid_quantity'),
-                        ];
-
-                        continue;
-                    }
-
-                    $rowQty = (int) $rawQty;
-                }
-
-                $existingIndex = $this->findQuantityIndex($items, $code);
-
-                if ($existingIndex !== null) {
-                    /** @var array{code: string, qty: int} $entry */
-                    $entry = $items[$existingIndex];
-                    $entry['qty'] += $rowQty;
-                    $items[$existingIndex] = $entry;
-                    $added++;
-
-                    continue;
-                }
-
-                if ($maxItems !== null && count($items) >= $maxItems) {
-                    $rejected[] = [
-                        'row' => $rowNumber,
-                        'code' => $code,
-                        'reason' => (string) __('filament-qr-code::ui.collector_max_items', ['max' => $maxItems]),
-                    ];
-
-                    continue;
-                }
-
-                $items[] = ['code' => $code, 'qty' => $rowQty];
-                $added++;
-
-                continue;
-            }
-
-            if (! $allowDuplicates && in_array($code, $items, true)) {
-                $rejected[] = [
-                    'row' => $rowNumber,
-                    'code' => $code,
-                    'reason' => (string) __('filament-qr-code::ui.duplicate_codes'),
-                ];
-
-                continue;
-            }
-
-            if ($maxItems !== null && count($items) >= $maxItems) {
-                $rejected[] = [
-                    'row' => $rowNumber,
-                    'code' => $code,
-                    'reason' => (string) __('filament-qr-code::ui.collector_max_items', ['max' => $maxItems]),
-                ];
-
-                continue;
-            }
-
-            $items[] = $code;
-            $added++;
-        }
-
-        return [
-            'items' => array_values($items),
-            'added' => $added,
-            'rejected' => $rejected,
-        ];
+        return CollectorCsv::import(
+            csv: $csv,
+            existing: $seed,
+            hasQuantity: $hasQuantity,
+            allowDuplicates: $this->isDuplicatesAllowed(),
+            maxItems: $this->getMaxItems(),
+            checkItem: fn (string $rawCode): array => $this->checkCollectorItem($rawCode),
+            normalizeFallback: fn (string $rawCode): string => $this->applyCodeNormalizer($rawCode),
+            translate: static fn (string $key, array $replace = []): string => (string) __($key, $replace),
+        );
     }
 
     /** Whether duplicate codes are allowed in non-quantity mode. */
@@ -578,107 +417,5 @@ class QrCollector extends Field
         }
 
         return is_array($state) ? $state : [];
-    }
-
-    /**
-     * @param  array<int|string, mixed>  $seed
-     * @return list<string|array{code: string, qty: int}>
-     */
-    protected function normalizeExistingItems(array $seed, bool $hasQuantity): array
-    {
-        $items = [];
-
-        foreach ($seed as $entry) {
-            if (is_array($entry) && array_key_exists('code', $entry) && is_scalar($entry['code'])) {
-                $code = (string) $entry['code'];
-                $qty = isset($entry['qty']) && is_numeric($entry['qty']) ? max(1, (int) $entry['qty']) : 1;
-            } elseif (is_scalar($entry)) {
-                $code = (string) $entry;
-                $qty = 1;
-            } else {
-                continue;
-            }
-
-            if ($code === '') {
-                continue;
-            }
-
-            if (! $hasQuantity) {
-                $items[] = $code;
-
-                continue;
-            }
-
-            $existingIndex = $this->findQuantityIndex($items, $code);
-
-            if ($existingIndex !== null) {
-                /** @var array{code: string, qty: int} $current */
-                $current = $items[$existingIndex];
-                $current['qty'] += $qty;
-                $items[$existingIndex] = $current;
-            } else {
-                $items[] = ['code' => $code, 'qty' => $qty];
-            }
-        }
-
-        return array_values($items);
-    }
-
-    /**
-     * @param  array<int, string|array{code: string, qty: int}>  $items
-     */
-    protected function findQuantityIndex(array $items, string $code): ?int
-    {
-        foreach ($items as $index => $item) {
-            if (is_array($item) && $item['code'] === $code) {
-                return $index;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @return list<list<string>>
-     */
-    protected function parseCsvRows(string $csv): array
-    {
-        $csv = (string) preg_replace('/^\xEF\xBB\xBF/', '', $csv);
-        $csv = str_replace(["\r\n", "\r"], "\n", $csv);
-        $stream = fopen('php://temp', 'r+');
-
-        if ($stream === false) {
-            return [];
-        }
-
-        try {
-            fwrite($stream, $csv);
-            rewind($stream);
-
-            $rows = [];
-
-            while (($parsed = fgetcsv($stream, 0, ',', '"', '')) !== false) {
-                $cells = array_map(static fn (?string $cell): string => $cell ?? '', $parsed);
-
-                if (count($cells) === 1 && trim($cells[0]) === '') {
-                    continue;
-                }
-
-                $rows[] = $cells;
-            }
-
-            return $rows;
-        } finally {
-            fclose($stream);
-        }
-    }
-
-    protected function escapeCsvCell(string $value): string
-    {
-        if (preg_match('/[",\r\n]/', $value) === 1) {
-            return '"'.str_replace('"', '""', $value).'"';
-        }
-
-        return $value;
     }
 }
