@@ -14,7 +14,7 @@ import {
 import { scannerInputMixin } from './input.js';
 import { scannerModalMixin } from './modal.js';
 import { createScanDeduper, normalizeCode, requestScanCheck } from '../hardware/scan-pipeline.js';
-import { FLASH_CLASSES, flashElement, playOutcomeFeedback } from '../camera/outcome-feedback.js';
+import { playOutcomeFeedback } from '../camera/outcome-feedback.js';
 import {
     changedKeys,
     feedSource,

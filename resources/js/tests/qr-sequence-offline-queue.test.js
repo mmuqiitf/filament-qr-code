@@ -825,7 +825,7 @@ describe('qrScanSequence counted repeat() offline queue', () => {
     it('supports RepeatComplete::Wait with finishWith() and Done button offline', async () => {
         const completed = capture('qr-sequence-completed');
 
-        const { sequence, wire } = mountQueuedSequence({
+        const { sequence } = mountQueuedSequence({
             fields: repeatFields,
             steps: repeatSteps({ repeat: 2, advance: false, finishCode: 'DONE' }),
             respond: repeatServer({ repeatLimit: 2, advance: false, finishCode: 'DONE' }),

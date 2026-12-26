@@ -23,7 +23,14 @@ function mountCollector() {
     );
 }
 
+let debugSpy;
+
+beforeEach(() => {
+    debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+});
+
 afterEach(() => {
+    debugSpy?.mockRestore();
     inputRouter().destroy();
     document.body.innerHTML = '';
 });
@@ -587,7 +594,7 @@ describe('collector queue replay window', () => {
                     : null,
         });
 
-    const replayStale = async (collector, wire) => {
+    const replayStale = async (collector) => {
         setOnline(false);
         await collector.handleDetectedCode('OLD-1');
         const [held] = collector.offlineQueue.queue.pending();

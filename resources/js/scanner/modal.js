@@ -1,5 +1,4 @@
 import { FLASH_CLASSES, flashElement } from '../camera/outcome-feedback.js';
-import { sanitizeScannedValue } from '../hardware/qr-hardware-scanner.js';
 import {
     currentCameraRun,
     ensureScannerInstance,

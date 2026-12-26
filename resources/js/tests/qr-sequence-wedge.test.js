@@ -245,7 +245,7 @@ describe('wedge-driven sequences', () => {
         const events = [];
         window.addEventListener('qr-sequence-step', (event) => events.push(event.detail));
         const { wire, sequence } = mountSequence(
-            (key, method, args) =>
+            (key, method) =>
                 method === 'removeStepCode'
                     ? {
                           passes: true,

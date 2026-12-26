@@ -48,7 +48,7 @@ afterEach(() => {
 
 describe('Enter on a typed scanner value', () => {
     it('does not submit the form when the server rejects the typed value', async () => {
-        const { scanner, form, input, enter } = mountTyped({
+        const { scanner, form, input } = mountTyped({
             commit: (state) => {
                 state['data.label'] = null;
                 window.dispatchEvent(

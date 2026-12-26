@@ -6,12 +6,16 @@
         "build": "vite build && vite build --config vite.decoder.config.js && vite build --config vite.zxing.config.js",
         "format": "prettier --write 'resources/{js,css}/**/*.{js,css}' 'tests/Browser/**/*.js' '*.config.js'",
         "format:check": "prettier --check 'resources/{js,css}/**/*.{js,css}' 'tests/Browser/**/*.js' '*.config.js'",
+        "lint": "eslint 'resources/js/**/*.js'",
         "test": "vitest run",
         "test:browser": "playwright test"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
+        "@eslint/js": "^10.0.1",
         "@playwright/test": "~1.66.1",
+        "eslint": "^10.17.0",
+        "globals": "^17.15.1",
         "happy-dom": "^21.0.4",
         "prettier": "^3.10.3",
         "vite": "^8.4.6",

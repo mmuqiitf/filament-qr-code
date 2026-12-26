@@ -352,7 +352,7 @@ describe('sequence server path', () => {
     it('processes multiCode frames through handleFrameScans with one feedback, step events, and completion', async () => {
         const events = captureEvents('qr-sequence-step', 'qr-sequence-completed');
         const { wire, sequence } = mountSequence(
-            (key, method, args) => ({
+            () => ({
                 ...result({
                     code: 'SN-1',
                     step: 'serial',
