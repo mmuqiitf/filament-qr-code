@@ -74,6 +74,9 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
             Js::make('filament-qr-code-decoder', $dist.'/filament-qr-code-decoder.js')
                 ->module()
                 ->loadedOnRequest(),
+            Js::make('filament-qr-code-zxing', $dist.'/filament-qr-code-zxing.js')
+                ->module()
+                ->loadedOnRequest(),
             Css::make('filament-qr-code-styles', $dist.'/filament-qr-code.css'),
         ];
     }
@@ -118,6 +121,12 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
                 __DIR__.'/../stubs/qr-scan-field.stub' => base_path('stubs/filament-qr-code/qr-scan-field.stub'),
                 __DIR__.'/../stubs/qr-scan-sequence-field.stub' => base_path('stubs/filament-qr-code/qr-scan-sequence-field.stub'),
             ], 'filament-qr-code-stubs');
+
+            // Filament's Js asset publisher hardcodes a .js extension, so the
+            // opt-in zxing-wasm binary uses its own publish tag.
+            $this->publishes([
+                __DIR__.'/../resources/dist/zxing_reader.wasm' => public_path('vendor/filament-qr-code/zxing_reader.wasm'),
+            ], 'filament-qr-code-wasm');
         }
 
         static::registerAssetsOnce();

@@ -36,6 +36,7 @@ use Workbench\App\Filament\Pages\RapidCollectorSmoke;
 use Workbench\App\Filament\Pages\ScanSmoke;
 use Workbench\App\Filament\Pages\SequenceSmoke;
 use Workbench\App\Filament\Pages\TableSmoke;
+use Workbench\App\Filament\Pages\ZxingWasmSmoke;
 
 /**
  * Guest-only panel for the Playwright smoke tests (`npm run test:browser`).
@@ -70,7 +71,7 @@ class WorkbenchPanelProvider extends PanelProvider
             ->path('workbench')
             ->topbar(false)
             ->plugin(FilamentQrCodePlugin::make())
-            ->pages([AnnounceSmoke::class, BarcodeSmoke::class, Gs1Smoke::class, ScanSmoke::class, CollectSmoke::class, CollectorSmoke::class, CollectorQtyCsvSmoke::class, ModalSmoke::class, MultiCodeSmoke::class, RapidCollectorSmoke::class, SequenceSmoke::class, TableSmoke::class, ProductEdit::class, OfflineSmoke::class, OfflineQueueSmoke::class, OfflineCollectorSmoke::class, OfflineSequenceSmoke::class, ListenerSmoke::class, ListenerMultiFormSmoke::class, LabelsSmoke::class])
+            ->pages([AnnounceSmoke::class, BarcodeSmoke::class, Gs1Smoke::class, ScanSmoke::class, CollectSmoke::class, CollectorSmoke::class, CollectorQtyCsvSmoke::class, ModalSmoke::class, MultiCodeSmoke::class, RapidCollectorSmoke::class, SequenceSmoke::class, TableSmoke::class, ProductEdit::class, OfflineSmoke::class, OfflineQueueSmoke::class, OfflineCollectorSmoke::class, OfflineSequenceSmoke::class, ListenerSmoke::class, ListenerMultiFormSmoke::class, LabelsSmoke::class, ZxingWasmSmoke::class])
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

@@ -192,6 +192,12 @@ return [
         // Decode multiple barcodes/QR codes from a single camera frame when the active
         // decoder supports it (native BarcodeDetector or a custom multi-hit decoder).
         'multi_code' => false,
+        // Non-native fallback decoder when BarcodeDetector does not cover the requested
+        // formats: 'auto' (1.x default: html5-qrcode), 'zxing-wasm', or 'html5-qrcode'.
+        'decoder' => 'auto',
+        // Optional URL for zxing_reader.wasm when decoder is 'zxing-wasm'.
+        // null falls back to asset('vendor/filament-qr-code/zxing_reader.wasm').
+        'zxing_wasm_url' => null,
     ],
 
     /*

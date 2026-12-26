@@ -6,6 +6,17 @@ vi.mock('html5-qrcode', () => ({
     marker: 'html5-qrcode',
 }));
 
+const createZxingWasmDecoderModuleMock = vi.fn(({ wasmUrl }) => ({
+    Html5Qrcode: class FakeZxingHtml5Qrcode {},
+    Html5QrcodeSupportedFormats: { QR_CODE: 'QRCode', DATA_MATRIX: 'DataMatrix' },
+    marker: 'zxing-wasm',
+    wasmUrl,
+}));
+
+vi.mock('filament-qr-code-zxing', () => ({
+    createZxingWasmDecoderModule: createZxingWasmDecoderModuleMock,
+}));
+
 import {
     applyTorch,
     applyZoom,
@@ -38,6 +49,7 @@ function fakeDetector(supported = ['qr_code', 'code_128'], detections = [{ rawVa
 
 afterEach(() => {
     setDecoder(null);
+    createZxingWasmDecoderModuleMock.mockClear();
     vi.unstubAllGlobals();
 });
 
@@ -71,6 +83,57 @@ describe('default decoder loader', () => {
 
         expect(again).toBe(qr);
         expect(other.marker).toBe('html5-qrcode');
+    });
+
+    it('resolves zxing-wasm fallback when opted in, keeps native fast path, and isolates cache keys across surfaces', async () => {
+        // Without native BarcodeDetector: zxing-wasm is loaded with the configured wasmUrl.
+        const zxingA = await resolveDecoderModule(['DATA_MATRIX'], {
+            decoder: 'zxing-wasm',
+            wasmUrl: '/vendor/filament-qr-code/zxing_reader.wasm',
+        });
+        const zxingB = await resolveDecoderModule(['DATA_MATRIX'], {
+            decoder: 'zxing-wasm',
+            wasmUrl: '/custom/zxing_reader.wasm',
+        });
+        const auto = await resolveDecoderModule(['DATA_MATRIX'], { decoder: 'auto' });
+        const explicitHtml5 = await resolveDecoderModule(['DATA_MATRIX'], { decoder: 'html5-qrcode' });
+
+        expect(zxingA.marker).toBe('zxing-wasm');
+        expect(zxingA.wasmUrl).toBe('/vendor/filament-qr-code/zxing_reader.wasm');
+        expect(zxingB.wasmUrl).toBe('/custom/zxing_reader.wasm');
+        expect(zxingB).not.toBe(zxingA);
+        expect(auto.marker).toBe('html5-qrcode');
+        expect(explicitHtml5.marker).toBe('html5-qrcode');
+        expect(createZxingWasmDecoderModuleMock).toHaveBeenCalledTimes(2);
+
+        // With native BarcodeDetector covering the format, native wins even when zxing-wasm is requested.
+        setDecoder(null);
+        vi.stubGlobal('BarcodeDetector', fakeDetector(['qr_code']).FakeBarcodeDetector);
+        const nativeWins = await resolveDecoderModule(['QR_CODE'], {
+            decoder: 'zxing-wasm',
+            wasmUrl: '/vendor/filament-qr-code/zxing_reader.wasm',
+        });
+        expect(nativeWins.native).toBe(true);
+        expect(createZxingWasmDecoderModuleMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives setDecoder precedence even when a surface requests zxing-wasm', async () => {
+        const custom = { Html5Qrcode: class {}, Html5QrcodeSupportedFormats: {}, marker: 'custom' };
+        const loader = vi.fn(async () => custom);
+        setDecoder(loader);
+
+        const resolved = await resolveDecoderModule(['QR_CODE'], {
+            decoder: 'zxing-wasm',
+            wasmUrl: '/vendor/filament-qr-code/zxing_reader.wasm',
+        });
+
+        expect(resolved).toBe(custom);
+        expect(loader).toHaveBeenCalledWith({
+            formats: ['QR_CODE'],
+            decoder: 'zxing-wasm',
+            wasmUrl: '/vendor/filament-qr-code/zxing_reader.wasm',
+        });
+        expect(createZxingWasmDecoderModuleMock).not.toHaveBeenCalled();
     });
 });
 
@@ -523,17 +586,21 @@ describe('zxing-wasm decoder adapter contract', () => {
             .fn()
             .mockRejectedValueOnce(new Error('network blip'))
             .mockResolvedValueOnce(undefined);
+        const purgeZXingModule = vi.fn();
         const readBarcodes = vi.fn(async () => []);
 
         const mod = createZxingWasmDecoderModule({
             readBarcodes,
             prepareZXingModule,
+            purgeZXingModule,
             wasmUrl: '/assets/zxing_reader.wasm',
         });
 
         const scanner = new mod.Html5Qrcode('reader', {});
 
         await expect(scanner.scanFile(new Blob(['img']))).rejects.toThrow('network blip');
+        expect(purgeZXingModule).toHaveBeenCalledTimes(1);
+        expect(prepareZXingModule).toHaveBeenNthCalledWith(1, expect.objectContaining({ fireImmediately: true }));
         await expect(scanner.scanFile(new Blob(['img']))).rejects.toThrow();
         expect(prepareZXingModule).toHaveBeenCalledTimes(2);
     });

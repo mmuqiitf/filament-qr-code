@@ -65,6 +65,8 @@ const DEFAULT_OPTIONS = {
     pauseOnReject: false,
     keepCameraOpen: false,
     multiCode: false,
+    decoder: 'auto',
+    wasmUrl: null,
     syncOptions: 'morph',
     gs1: false,
     offline: 'banner',
@@ -268,7 +270,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 return;
             }
 
-            this.setOptions({ scanRegion: null, multiCode: false, ...rendered });
+            this.setOptions({ scanRegion: null, multiCode: false, decoder: 'auto', wasmUrl: null, ...rendered });
         },
 
         // New options wait for a running check; camera options apply on the next camera start.
@@ -299,7 +301,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 this.setUpOfflineQueue();
             }
 
-            if (changed.includes('formats')) {
+            if (changed.some((key) => ['formats', 'decoder', 'wasmUrl'].includes(key))) {
                 this.markDecoderStale();
             }
 
@@ -418,7 +420,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             const run = currentCameraRun(this);
             let decoder;
             try {
-                decoder = await resolveDecoderModule(this.options.formats);
+                decoder = await resolveDecoderModule(this.options.formats, {
+                    decoder: this.options.decoder,
+                    wasmUrl: this.options.wasmUrl,
+                });
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;
@@ -464,7 +469,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
             let decoder;
             try {
-                decoder = await resolveDecoderModule(this.options.formats);
+                decoder = await resolveDecoderModule(this.options.formats, {
+                    decoder: this.options.decoder,
+                    wasmUrl: this.options.wasmUrl,
+                });
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;
@@ -1172,7 +1180,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
             let decoder;
             try {
-                decoder = await resolveDecoderModule(this.options.formats);
+                decoder = await resolveDecoderModule(this.options.formats, {
+                    decoder: this.options.decoder,
+                    wasmUrl: this.options.wasmUrl,
+                });
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;

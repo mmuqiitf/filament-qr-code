@@ -95,6 +95,7 @@ function apiSections(): array
         'Enums' => [
             'Enums\\BarcodeFormat',
             'Enums\\BarcodeType',
+            'Enums\\CameraDecoder',
             'Enums\\ContinuousDisplay',
             'Enums\\HardwareInputScope',
             'Enums\\InvalidSequenceBehavior',

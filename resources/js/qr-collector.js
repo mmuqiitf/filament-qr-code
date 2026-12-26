@@ -98,6 +98,8 @@ export default function qrCollectorComponent({
     cameraControls = true,
     delayBetweenScansMs = 1200,
     multiCode = false,
+    decoder = 'auto',
+    wasmUrl = null,
     cameraStorageKey = null,
     autoStart = false,
     wireScanHandler = false,
@@ -289,9 +291,9 @@ export default function qrCollectorComponent({
         async loadCameras({ start = autoStart } = {}) {
             // A destroy while devices load bumps the run: skip the auto-start.
             const run = currentCameraRun(this);
-            let decoder;
+            let decoderModule;
             try {
-                decoder = await resolveDecoderModule(formats);
+                decoderModule = await resolveDecoderModule(formats, { decoder, wasmUrl });
             } catch {
                 this.hasError = true;
                 this.errorMessage = messages.decoderFailedMessage;
@@ -299,7 +301,7 @@ export default function qrCollectorComponent({
             }
 
             await loadCameraDevices(this, {
-                Html5QrcodeClass: decoder.Html5Qrcode,
+                Html5QrcodeClass: decoderModule.Html5Qrcode,
                 preferRearCamera,
                 storageKey,
                 deniedMessage: messages.cameraUnavailableMessage,
@@ -350,9 +352,9 @@ export default function qrCollectorComponent({
 
             run ??= currentCameraRun(this);
 
-            let decoder;
+            let decoderModule;
             try {
-                decoder = await resolveDecoderModule(formats);
+                decoderModule = await resolveDecoderModule(formats, { decoder, wasmUrl });
             } catch {
                 this.hasError = true;
                 this.errorMessage = messages.decoderFailedMessage;
@@ -362,8 +364,8 @@ export default function qrCollectorComponent({
             await this.waitForViewfinderLayout();
 
             if (!this.html5Qrcode) {
-                const decoderFormats = decoder.Html5QrcodeSupportedFormats;
-                ensureScannerInstance(this, this.elementId, formats, decoder.Html5Qrcode, decoderFormats);
+                const decoderFormats = decoderModule.Html5QrcodeSupportedFormats;
+                ensureScannerInstance(this, this.elementId, formats, decoderModule.Html5Qrcode, decoderFormats);
             }
 
             try {
