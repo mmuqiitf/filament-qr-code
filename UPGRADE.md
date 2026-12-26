@@ -1,6 +1,6 @@
 # Upgrade guide
 
-## Unreleased (from 1.5.2)
+## From 1.5.2 to 1.6.0
 
 - **PHP `^8.4` required.** PHP `8.2` and `8.3` are no longer supported. Local tooling and CI now default to PHP `8.5` (`.php-version`), and `composer.json` no longer pins `config.platform.php`.
 - **Filament `^5.12.1` required.** Every `filament/*` constraint is now `^5.12.1` (was `^5.8.3`) to pick up the November 2026 security fixes; internal Livewire-exposed component methods now use Filament's `#[Exposed]` attribute instead of deprecated `#[ExposedLivewireMethod]`, and package actions/views use `Filament\Support\Icons\Heroicon`.
@@ -8,6 +8,9 @@
 - **Opt-in self-hosted `zxing-wasm` decoder.** `html5-qrcode` remains the default non-native fallback (`camera.decoder = 'auto'`), and non-opted-in pages load zero extra bytes. To opt into `zxing-wasm` without npm/Vite setup, run `php artisan vendor:publish --tag=filament-qr-code-wasm`, allow `'wasm-unsafe-eval'` in `script-src` CSP, and set `camera.decoder` to `'zxing-wasm'` or call `->decoder(CameraDecoder::ZxingWasm)` (override the binary URL with `camera.zxing_wasm_url` or `->wasmUrl(...)`). Run `php artisan qr-code:doctor` to verify the published binary.
 - **Offline queue for static `optional()` and open-ended `repeat()` steps.** Server-checked `QrScanSequence` components with static `optional()` or open-ended `repeat()` steps now queue offline in `OfflineMode::Queue` (with an inline **Skip** button for empty static `optional()` steps in queue mode). Sequences with `when()`, `optional(Closure)`, `repeat(Closure)`, or `continuous()` remain in `OfflineMode::Block`.
 - **Livewire-action submit guard & retry ID semantics.** Added declarative `[data-qr-guard-submit]` click interception plus `window.FilamentQrCode.submitGuard.canSubmit(scope)` / `guardActions({ actions, scope })` (Livewire v4 `interceptAction`) for non-form Livewire actions. `Failed`-list retries (and halted sequence retries) now preserve the original `scanId` for `error`, `ledger_unavailable`, and `expired` failures while minting a new `scanId` only for confirmed `rejected` scans.
+- **Thermal `LabelSheet` presets.** Added single-label thermal roll presets `LabelSheet::thermal4x6()`, `LabelSheet::thermal100x150()`, and `LabelSheet::thermal50x25()`. No PDF dependency or CSS rebuild is required beyond standard asset publishing.
+- **`qr-code:doctor --2.0` strict mode.** Added opt-in `--2.0` flag to fail on settings that tighten in `2.0` (`hardware_scanner.fallback_to_any_input`, `generator.logo_base_paths`, `image_route.ttl`/`throttle`) and print `2.0` migration notes. Default `qr-code:doctor` output is unchanged.
+- **`Support\QrZipArchive::fromFiles()` runtime deprecation.** This already `@deprecated` / `@internal` shim now emits `E_USER_DEPRECATED` pointing to `Rendering\QrZipArchiver::pack()`.
 - **Asset rebuild.** Run `php artisan filament:assets` after updating (`vite` `8.4.6` rebuilt `resources/dist/`, adding load-on-request `filament-qr-code-zxing.js` and `zxing_reader.wasm`).
 
 ## From 1.4.3 to 1.5.0

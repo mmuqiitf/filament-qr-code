@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
+### Added
+
+- Opt-in self-hosted `zxing-wasm` camera decoder path: publish `vendor/filament-qr-code/zxing_reader.wasm` via `php artisan vendor:publish --tag=filament-qr-code-wasm`, select `camera.decoder = 'zxing-wasm'` or `->decoder(CameraDecoder::ZxingWasm)`, and optionally override the URL with `camera.zxing_wasm_url` or `->wasmUrl(...)`. `html5-qrcode` remains the default fallback (`auto`), and `qr-code:doctor` verifies publishing and reminds about `'wasm-unsafe-eval'` in `script-src` CSP (#140).
+- Offline queue support for static `optional()` and open-ended `repeat()` steps on server-checked `QrScanSequence` components, including an inline **Skip** action for empty static `optional()` steps in queue mode (#141). Conditional (`when()`), `optional(Closure)`, `repeat(Closure)`, and `continuous()` sequences remain `OfflineMode::Block`.
+- Livewire-action submit guard for non-form actions: declarative `[data-qr-guard-submit]` interception plus `window.FilamentQrCode.submitGuard.canSubmit(scope)` and `guardActions({ actions, scope })` (Livewire v4 `interceptAction`), along with reason-aware retry IDs that preserve the original `scanId` for `error`, `ledger_unavailable`, and `expired` retries and mint a new `scanId` only for confirmed `rejected` scans (#142).
+- Thermal shipping/barcode roll presets on `LabelSheet`: `thermal4x6()` (101.6 × 152.4 mm), `thermal100x150()` (100 × 150 mm), and `thermal50x25()` (50 × 25 mm) (#146).
+- Opt-in `qr-code:doctor --2.0` strict mode covering every item in `UPGRADE.md` (*Preparing for 2.0*): fails on unhardened `hardware_scanner.fallback_to_any_input`, `generator.logo_base_paths`, and `image_route.ttl`/`throttle` and prints migration notes for `zxing-wasm`, `QrCollector`, and `Support\QrZipArchive` (#146).
+- Minimal ESLint flat config (`eslint.config.js`, wired into `vitest.yml`) (#143) and zero-dependency raw + gzip bundle-size budget check (`.github/scripts/check-bundle-size.mjs`, `npm run check:size`, wired into `build-assets.yml`) (#145).
+
+### Changed
+
+- Raised minimum requirements to PHP `^8.4`, Filament `^5.12.1`, and `tecnickcom/tc-lib-barcode` `^2.18` (dropping PHP `8.3` from the matrix, replacing deprecated `#[ExposedLivewireMethod]` with `#[Exposed]` and icon strings with `Heroicon`), formatted JS/CSS with Prettier, and rebuilt `resources/dist/*` with `vite 8.4.6` (#139).
+- Internal: modularized oversized JS modules under feature directories (`resources/js/{camera,collector,hardware,offline,scanner,sequence,tests}/`) with zero public behavior change (#143).
+- Internal: modularized the largest and highest-churn PHP modules with zero public API breaks — `HasSequenceSteps` (`HasSequenceConfig`, `HasSequenceActions`), `SequenceEngine` (`SequenceCompletion`, `SequenceRepeatTransitions`, `SequenceFrameMatcher`), `QrCollector` (`CollectorCsv`), `HasCameraScanning` (`HasOfflineQueue`), `InteractsWithScans` (`HasScanChecks`), shared `ScanReplayRunner` across scanner/sequence/listener replay surfaces, and `QrCodeDoctorCommand` (`src/Console/Doctor/`) — with updated `mutation.yml` shards (#144).
+- Verified vendored `resources/gs1/gs1-syntax-dictionary.txt` (`2026-01-27`) matches the latest official `gs1/gs1-syntax-dictionary` release.
+
+### Deprecated
+
+- `Support\QrZipArchive::fromFiles()` (`@internal`, `@deprecated`) now emits a runtime `E_USER_DEPRECATED` notice pointing to `Rendering\QrZipArchiver::pack()` ahead of removal in `2.0` (#146).
+
 ## [1.5.2] - 2026-12-25
 
 ### Fixed
@@ -684,7 +706,11 @@ tagged or published; version history starts here.
   and Octane workers previously served pages without the package bundle).
 - Missing font files fall back to GD bitmap fonts instead of throwing.
 
-[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.3...HEAD
+[Unreleased]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.5.2...v1.6.0
+[1.5.2]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.5.1...v1.5.2
+[1.5.1]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.3...v1.5.0
 [1.4.3]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/mmuqiitf/filament-qr-code/compare/v1.4.0...v1.4.1
