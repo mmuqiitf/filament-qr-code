@@ -10,24 +10,18 @@ import { offlineQueueUiMixin } from '../offline/queue-ui.js';
 import { inputRouter } from '../hardware/input-router.js';
 import { announcerMixin, formatMessage } from '../camera/announcer.js';
 import { fallbackMessages } from '../messages.js';
-import {
-    changedKeys,
-    feedSource,
-    listenForControlEvents,
-    observeOptions,
-    readOptionsAttribute,
-} from '../hardware/runtime-control.js';
+import { feedSource, listenForControlEvents, observeOptions } from '../hardware/runtime-control.js';
 import { bindOnlineState, offlineBlockResult, rememberRejection } from '../camera/online-state.js';
 import {
     emitScanFeedback,
     cameraAccessGranted,
     cameraControlsMixin,
     watchPageVisibility,
-    currentCameraRun,
     storageKeyFor,
 } from '../camera/qr-camera-core.js';
 import { sequenceCameraMixin } from './camera.js';
 import { sequenceFocusMixin } from './focus.js';
+import { definedOnly, normalizeValues, sequenceOptionsMixin } from './options.js';
 import { sequenceQueueMixin } from './queue.js';
 
 const DEFAULT_OPTIONS = {
@@ -60,24 +54,6 @@ const DEFAULT_OPTIONS = {
     syncOptions: 'morph',
     offline: 'banner',
 };
-
-const ROUTER_OPTIONS = [
-    'hardwareScanner',
-    'burstThresholdMs',
-    'minFastKeys',
-    'minBarcodeLength',
-    'terminators',
-    'scanTimeoutMs',
-];
-
-function definedOnly(options) {
-    return Object.fromEntries(Object.entries(options ?? {}).filter(([, value]) => value !== undefined));
-}
-
-// PHP sends an empty array for "no values".
-function normalizeValues(values) {
-    return values && typeof values === 'object' && !Array.isArray(values) ? { ...values } : {};
-}
 
 function countCapturedCodes(values) {
     return Object.values(normalizeValues(values)).reduce((total, value) => {
@@ -113,6 +89,7 @@ export default function qrScanSequenceComponent({
         ...announcerMixin(),
         ...offlineQueueUiMixin(),
         ...sequenceFocusMixin(),
+        ...sequenceOptionsMixin(),
         ...sequenceCameraMixin({
             storageKey,
             rejectedFrameCodes,
@@ -300,183 +277,6 @@ export default function qrScanSequenceComponent({
             if (this.options.componentStatePath) {
                 this.$wire.set(this.options.componentStatePath, { ...this.results });
             }
-        },
-
-        setRepeatCount(key, count) {
-            this.options = {
-                ...this.options,
-                steps: this.options.steps.map((step) => (step.key === key ? { ...step, repeat: count ?? null } : step)),
-            };
-
-            if (this.offlineQueue) {
-                this.syncQueueCursor();
-            }
-        },
-
-        refreshOptions() {
-            this.replaceRenderedOptions(readOptionsAttribute(this.$root ?? this.$el));
-        },
-
-        // scanRegion is omitted from the payload when empty, so a full replace must clear it.
-        replaceRenderedOptions(rendered) {
-            if (!rendered) {
-                return;
-            }
-
-            this.setOptions({ scanRegion: null, multiCode: false, decoder: 'auto', wasmUrl: null, ...rendered });
-        },
-
-        // Options wait for a running check; the step list waits for the round to end.
-        setOptions(changes = {}) {
-            this.pendingOptions = { ...(this.pendingOptions ?? {}), ...definedOnly(changes) };
-
-            if (!this.isChecking) this.applyPendingOptions();
-        },
-
-        applyPendingOptions() {
-            while (this.pendingOptions && !this.isChecking) {
-                const changes = this.pendingOptions;
-                this.pendingOptions = null;
-
-                const countWatch = this.watchCurrentRepeatCount();
-                const { fields: nextFields, values: nextValues, editable: nextEditable, ...rest } = changes;
-                const changed = changedKeys(this.options, rest);
-                this.options = { ...this.options, ...rest };
-                if (changed.includes('offline')) this.offlineMode = this.options.offline ?? 'banner';
-
-                if (changed.some((key) => ['offline', 'offlineQueue', 'serverCheck', 'componentKey'].includes(key))) {
-                    this.tearDownOfflineQueue();
-                    this.setUpOfflineQueue();
-                }
-
-                if (changed.some((key) => ['formats', 'decoder', 'wasmUrl'].includes(key))) this.markDecoderStale();
-                if (changed.some((key) => ROUTER_OPTIONS.includes(key))) this.registerWithRouter();
-
-                // Only a server-side change of editable() wins over a qr-sequence-editable toggle.
-                if (nextEditable !== undefined && nextEditable !== this.renderedEditable) {
-                    this.renderedEditable = nextEditable;
-                    this.editable = nextEditable;
-                }
-
-                if (nextFields !== undefined) this.applyFields(nextFields);
-                if (nextValues !== undefined && this.options.serverCheck) this.applyValues(nextValues);
-
-                countWatch();
-            }
-        },
-
-        /**
-         * A live repeat() count (say a quantity input) can drop to the codes
-         * already scanned. The k / n then reads full, so finish the step on the
-         * server, which re-reads the count, like the scan that filled it would.
-         */
-        watchCurrentRepeatCount() {
-            const key = this.isCompleted ? null : this.getCurrentField()?.key;
-
-            if (!key || !this.isRepeating(key) || this.isFilled(key)) return () => {};
-
-            const before = this.stepOptions(key)?.repeat;
-
-            return () => {
-                const options = this.stepOptions(key);
-
-                if (!options?.advance || !options.repeat || options.repeat === before) return;
-                if (!this.options.serverCheck || this.isCompleted || !this.isFilled(key)) return;
-
-                this.finishStep(key);
-            };
-        },
-
-        applyFields(nextFields) {
-            const keysOf = (list) => list.map(({ key }) => key).join('\u0000');
-
-            if (keysOf(nextFields) === keysOf(this.fields)) {
-                this.fields = nextFields;
-
-                return;
-            }
-
-            if (this.isRoundInProgress()) {
-                this.deferredFields = nextFields;
-
-                return;
-            }
-
-            this.fields = nextFields;
-            this.deferredFields = null;
-            this.currentFieldIndex = this.firstEmptyActiveIndex();
-        },
-
-        applyDeferredFields() {
-            if (!this.deferredFields) return;
-
-            this.fields = this.deferredFields;
-            this.deferredFields = null;
-        },
-
-        // A round is in progress once any non-sticky step holds a value.
-        isRoundInProgress() {
-            return Object.keys(this.results).some((key) => !this.isSticky(key));
-        },
-
-        applyValues(nextValues) {
-            const normalized = normalizeValues(nextValues);
-            this.confirmedResults = normalizeValues(normalized);
-
-            if (JSON.stringify(normalized) === JSON.stringify(this.results)) return;
-
-            this.results = normalized;
-
-            if (this.offlineQueue && this.queuedCount > 0) {
-                this.syncQueueCursor();
-
-                return;
-            }
-
-            const current = this.getCurrentField();
-
-            if (!current || !this.isActive(current.key) || this.isFilled(current.key)) {
-                this.currentFieldIndex = this.firstEmptyActiveIndex();
-            }
-        },
-
-        isFilled(key) {
-            const value = this.results[key];
-
-            if (!this.isRepeating(key)) return value !== undefined && value !== null && value !== '';
-
-            const count = Array.isArray(value) ? value.length : 0;
-
-            return count >= (this.stepOptions(key)?.repeat ?? 1);
-        },
-
-        isActive(key) {
-            return this.stepOptions(key)?.active !== false;
-        },
-
-        isStepCompleteLocally(key) {
-            if (!this.isFilled(key)) return false;
-
-            const options = this.stepOptions(key);
-            if (!options?.repeating || options.advance) return true;
-
-            return Boolean(this.finishedRepeatSteps[key]);
-        },
-
-        syncFinishedRepeatStepsFromSeeded() {
-            const next = {};
-            this.fields.forEach(({ key }) => {
-                if (this.isRepeating(key) && this.isFilled(key)) {
-                    next[key] = true;
-                }
-            });
-            this.finishedRepeatSteps = next;
-        },
-
-        firstEmptyActiveIndex() {
-            const index = this.fields.findIndex(({ key }) => this.isActive(key) && !this.isStepCompleteLocally(key));
-
-            return index >= 0 ? index : 0;
         },
 
         registerWithRouter() {
