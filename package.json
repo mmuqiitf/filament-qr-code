@@ -7,6 +7,7 @@
         "format": "prettier --write 'resources/{js,css}/**/*.{js,css}' 'tests/Browser/**/*.js' '*.config.js'",
         "format:check": "prettier --check 'resources/{js,css}/**/*.{js,css}' 'tests/Browser/**/*.js' '*.config.js'",
         "lint": "eslint 'resources/js/**/*.js'",
+        "check:size": "node .github/scripts/check-bundle-size.mjs",
         "test": "vitest run",
         "test:browser": "playwright test"
     },
