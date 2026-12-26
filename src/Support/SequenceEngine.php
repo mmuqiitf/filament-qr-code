@@ -6,7 +6,6 @@ namespace Mmuqiitf\FilamentQrCode\Support;
 
 use Closure;
 use Mmuqiitf\FilamentQrCode\Enums\InvalidSequenceBehavior;
-use Mmuqiitf\FilamentQrCode\Enums\RepeatComplete;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 
@@ -19,7 +18,11 @@ use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
  */
 final class SequenceEngine
 {
-    private const MAX_FRAME_CODES = 50;
+    private readonly SequenceCompletion $completion;
+
+    private readonly SequenceRepeatTransitions $repeats;
+
+    private readonly SequenceFrameMatcher $frameMatcher;
 
     /**
      * @param  array<int, ScanStep>  $steps
@@ -51,7 +54,55 @@ final class SequenceEngine
         private readonly ?Closure $onStepRejected = null,
         private readonly ?Closure $onSequenceCompleted = null,
         private readonly ?object $component = null,
-    ) {}
+    ) {
+        $this->completion = new SequenceCompletion(
+            steps: $this->steps,
+            evaluator: $this->evaluator,
+            invalidBehavior: $this->invalidBehavior,
+            shouldResetAfterSubmit: $this->shouldResetAfterSubmit,
+            isContinuous: $this->isContinuous,
+            validateAllUsing: $this->validateAllUsing,
+            findNextStep: $this->findNextStep(...),
+            firstEmptyStepKey: $this->getFirstEmptyStepKey(...),
+            allRequiredFilled: $this->allRequiredFilled(...),
+            stickyValues: $this->stickyValues(...),
+            onWriteValues: $this->writeValues(...),
+            onStepRejected: $this->rejectStep(...),
+            onSequenceCompleted: $this->onSequenceCompleted,
+        );
+
+        $this->repeats = new SequenceRepeatTransitions(
+            steps: $this->steps,
+            evaluator: $this->evaluator,
+            completion: $this->completion,
+            defaultRepeatComplete: $this->defaultRepeatComplete,
+            defaultFinishCode: $this->defaultFinishCode,
+            repeatOverride: $this->repeatOverride(...),
+            resolveDefaultGs1: $this->resolveDefaultGs1(...),
+            writeValues: $this->writeValues(...),
+            fillGs1ForStep: $this->fillGs1ForStep(...),
+            acceptStep: $this->acceptStep(...),
+            rejectStep: $this->rejectStep(...),
+            component: $this->component,
+        );
+
+        $this->frameMatcher = new SequenceFrameMatcher(
+            steps: $this->steps,
+            evaluator: $this->evaluator,
+            defaultFinishCode: $this->defaultFinishCode,
+            normalizeComponentCode: $this->normalizeComponentCode,
+            findStepIndex: $this->findStepIndex(...),
+            repeatOverride: $this->repeatOverride(...),
+            resolveDefaultGs1: $this->resolveDefaultGs1(...),
+            handleFallbackScan: fn (string $step, string $code, ScanInput $input, array $state): SequenceScanResult => $this->handleScan($step, $code, $input, $state),
+            acceptSingleStep: fn (int $index, ScanResult $result, array $values, array $skipped): SequenceScanResult => $this->acceptSingleStep($index, $result, $values, $skipped),
+            acceptRepeatScan: fn (int $index, ScanResult $result, array $values, array $skipped): SequenceScanResult => $this->repeats->acceptRepeatScan($index, $result, $values, $skipped),
+            finishRepeatStep: fn (int $index, string $code, ScanInput $input, array $values): SequenceScanResult => $this->repeats->finishRepeatStep($index, $code, $input, $values),
+            landPastOptionalSteps: $this->landPastOptionalSteps(...),
+            rejectStep: $this->rejectStep(...),
+            component: $this->component,
+        );
+    }
 
     public function evaluator(): StepEvaluator
     {
@@ -135,7 +186,7 @@ final class SequenceEngine
         $code = $this->evaluator->normalizeStepCode($this->steps[$index], $code, $values, $this->normalizeComponentCode);
 
         if ($this->steps[$index]->isRepeating()) {
-            return $this->handleRepeatScan($index, $code, $input, $values, $deferCompletion);
+            return $this->repeats->handleRepeatScan($index, $code, $input, $values, $deferCompletion);
         }
 
         $result = $this->evaluator->checkStep(
@@ -156,7 +207,7 @@ final class SequenceEngine
                     unset($values[$skippedKey]);
                 }
 
-                return $this->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion);
+                return $this->repeats->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion);
             }
 
             if ($landed !== null) {
@@ -184,25 +235,7 @@ final class SequenceEngine
      */
     public function completeDeferred(array $currentState): SequenceScanResult
     {
-        $values = $this->withoutInactiveSteps($currentState);
-        $lastStep = $this->getLastStepKey();
-
-        if (! $this->allRequiredFilled($values)) {
-            $missing = $this->getFirstEmptyStepKey($values);
-
-            return new SequenceScanResult(
-                scan: ScanResult::accept('', ScanInput::Manual),
-                step: $missing,
-                nextStep: $missing,
-                values: $values,
-            );
-        }
-
-        return $this->completeSequence(
-            ScanResult::accept('', ScanInput::Manual),
-            $lastStep !== '' ? $lastStep : 'sequence',
-            $values,
-        );
+        return $this->completion->completeDeferred($this->withoutInactiveSteps($currentState));
     }
 
     /**
@@ -216,239 +249,7 @@ final class SequenceEngine
      */
     public function handleFrameScans(string $step, array $codes, string|ScanInput $source, array $currentState): array
     {
-        $candidates = array_slice(
-            array_values(array_unique(array_filter(
-                array_map(
-                    static fn (mixed $code): string => is_scalar($code) ? (string) $code : '',
-                    array_slice($codes, 0, self::MAX_FRAME_CODES * 4),
-                ),
-                static fn (string $code): bool => trim($code) !== '',
-            ))),
-            0,
-            self::MAX_FRAME_CODES,
-        );
-
-        if ($candidates === []) {
-            return [...$this->handleScan($step, '', $source, $currentState)->toClient(), 'accepted_steps' => []];
-        }
-
-        $input = $source instanceof ScanInput ? $source : ScanInput::fromClient($source);
-        $values = $this->withoutInactiveSteps($currentState);
-        $entryIndex = $this->findStepIndex($step);
-
-        if ($entryIndex === null || ! $this->evaluator->isStepActive($this->steps[$entryIndex], $values)) {
-            return [...$this->handleScan($step, $candidates[0], $source, $currentState)->toClient(), 'accepted_steps' => []];
-        }
-
-        $remaining = $candidates;
-        $currentStepKey = $step;
-        $acceptedSteps = [];
-        $lastResult = null;
-        $firstRejection = null;
-
-        while ($remaining !== [] && $currentStepKey !== null) {
-            $index = $this->findStepIndex($currentStepKey);
-
-            if ($index === null || ! $this->evaluator->isStepActive($this->steps[$index], $values)) {
-                break;
-            }
-
-            $captureRejection = ! $lastResult instanceof SequenceScanResult;
-            $matched = $this->matchDirectStepCandidate($index, $remaining, $input, $values, $captureRejection, $firstRejection);
-
-            if ($matched === null && $input !== ScanInput::Manual && $this->steps[$index]->isOptional()) {
-                $matched = $this->matchOptionalFrameCandidate($index, $remaining, $input, $values);
-            }
-
-            if ($matched === null) {
-                break;
-            }
-
-            unset($remaining[$matched['pos']]);
-            $remaining = array_values($remaining);
-
-            /** @var SequenceScanResult $stepResult */
-            $stepResult = $matched['sequenceResult'];
-            $lastResult = $stepResult;
-
-            if (! $stepResult->scan->passes) {
-                break;
-            }
-
-            if ($stepResult->step !== null && ! $stepResult->finished) {
-                $acceptedSteps[] = [
-                    'step' => $stepResult->step,
-                    'code' => $stepResult->scan->code,
-                    'skipped' => $stepResult->skipped,
-                ];
-            }
-
-            $values = $stepResult->values;
-            $currentStepKey = $stepResult->nextStep;
-
-            if ($stepResult->completed) {
-                break;
-            }
-        }
-
-        if (! $lastResult instanceof SequenceScanResult) {
-            $rejected = $firstRejection instanceof ScanResult
-                ? $firstRejection
-                : ScanResult::reject(trim($candidates[0]), $input, $this->evaluator->translate('filament-qr-code::ui.scan_rejected'));
-            $this->rejectStep($rejected, $step, $values);
-
-            return [
-                ...(new SequenceScanResult(
-                    scan: $rejected,
-                    step: $step,
-                    nextStep: $step,
-                    values: $values,
-                ))->toClient(),
-                'accepted_steps' => [],
-            ];
-        }
-
-        return [
-            ...$lastResult->toClient(),
-            'accepted_steps' => $acceptedSteps,
-        ];
-    }
-
-    /**
-     * @param  array<int, string>  $remaining
-     * @param  array<string, mixed>  $values
-     * @return array{pos: int, sequenceResult: SequenceScanResult}|null
-     */
-    private function matchDirectStepCandidate(
-        int $index,
-        array $remaining,
-        ScanInput $input,
-        array $values,
-        bool $captureRejection = false,
-        ?ScanResult &$firstRejection = null,
-    ): ?array {
-        $stepObj = $this->steps[$index];
-        $key = $stepObj->getKey();
-        $defaultGs1 = $this->resolveDefaultGs1();
-        $finishCandidate = null;
-
-        foreach ($remaining as $pos => $rawCode) {
-            $normalized = $this->evaluator->normalizeStepCode($stepObj, $rawCode, $values, $this->normalizeComponentCode);
-
-            if ($stepObj->isRepeating()) {
-                $finishCode = $this->evaluator->getFinishCode($stepObj, $this->defaultFinishCode);
-                if ($normalized !== '' && $normalized === $finishCode) {
-                    $finishCandidate ??= ['pos' => $pos, 'code' => $normalized];
-
-                    continue;
-                }
-
-                $check = $this->evaluator->checkRepeatScan(
-                    $stepObj,
-                    $normalized,
-                    $input,
-                    $values,
-                    $this->repeatOverride($key),
-                    $defaultGs1,
-                    $this->component,
-                );
-
-                if ($check->passes) {
-                    return ['pos' => $pos, 'sequenceResult' => $this->acceptRepeatScan($index, $check, $values)];
-                }
-
-                if ($captureRejection && $pos === 0) {
-                    $firstRejection = $check;
-                }
-
-                continue;
-            }
-
-            $check = $this->evaluator->checkStep($stepObj, $normalized, $input, $values, $defaultGs1, $this->component);
-
-            if ($check->passes) {
-                return ['pos' => $pos, 'sequenceResult' => $this->acceptSingleStep($index, $check, $values)];
-            }
-
-            if ($captureRejection && $pos === 0) {
-                $firstRejection = $check;
-            }
-        }
-
-        if ($finishCandidate !== null) {
-            $finished = $this->finishRepeatStep($index, $finishCandidate['code'], $input, $values);
-
-            return ['pos' => $finishCandidate['pos'], 'sequenceResult' => $finished];
-        }
-
-        return null;
-    }
-
-    /**
-     * @param  array<int, string>  $remaining
-     * @param  array<string, mixed>  $values
-     * @return array{pos: int, sequenceResult: SequenceScanResult}|null
-     */
-    private function matchOptionalFrameCandidate(int $index, array $remaining, ScanInput $input, array $values): ?array
-    {
-        $stepObj = $this->steps[$index];
-
-        foreach ($remaining as $pos => $rawCode) {
-            $normalized = $this->evaluator->normalizeStepCode($stepObj, $rawCode, $values, $this->normalizeComponentCode);
-            $landed = $this->landPastOptionalSteps($index, $normalized, $input, $values);
-
-            if ($landed === null) {
-                continue;
-            }
-
-            foreach ($landed['skipped'] as $skippedKey) {
-                unset($values[$skippedKey]);
-            }
-
-            $sequenceResult = $this->steps[$landed['index']]->isRepeating()
-                ? $this->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped'])
-                : $this->acceptSingleStep($landed['index'], $landed['result'], $values, $landed['skipped']);
-
-            return ['pos' => $pos, 'sequenceResult' => $sequenceResult];
-        }
-
-        return null;
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     * @param  list<string>  $skipped
-     */
-    private function acceptSingleStep(int $index, ScanResult $result, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
-    {
-        foreach ($skipped as $skippedKey) {
-            unset($values[$skippedKey]);
-        }
-
-        $step = $this->steps[$index]->getKey();
-        $values[$step] = $result->code;
-        $this->writeValues($values);
-        $this->fillGs1ForStep($this->steps[$index], $result->code);
-        $this->acceptStep($result, $step, $values);
-
-        $nextStep = $this->findNextStep($index, $values);
-
-        if ($nextStep !== null) {
-            return new SequenceScanResult(scan: $result, step: $step, nextStep: $nextStep, values: $values, skipped: $skipped);
-        }
-
-        if ($deferCompletion) {
-            return new SequenceScanResult(
-                scan: $result,
-                step: $step,
-                nextStep: null,
-                values: $values,
-                skipped: $skipped,
-                deferredCompletion: true,
-            );
-        }
-
-        return $this->completeSequence($result, $step, $values, $skipped);
+        return $this->frameMatcher->handle($step, $codes, $source, $currentState);
     }
 
     /**
@@ -468,7 +269,7 @@ final class SequenceEngine
             );
         }
 
-        return $this->finishRepeatStep($index, '', ScanInput::Manual, $values, $deferCompletion);
+        return $this->repeats->finishRepeatStep($index, '', ScanInput::Manual, $values, $deferCompletion);
     }
 
     /**
@@ -482,18 +283,7 @@ final class SequenceEngine
             return $this->rejectStepAction($step, $currentState);
         }
 
-        $codes = $this->evaluator->repeatCodes($currentState, $step);
-        $removed = $codes[$index] ?? '';
-        unset($codes[$index]);
-        $currentState[$step] = array_values($codes);
-
-        if ($currentState[$step] === []) {
-            unset($currentState[$step]);
-        }
-
-        $this->writeValues($currentState);
-
-        return new SequenceScanResult(scan: ScanResult::accept($removed, ScanInput::Manual), step: $step, nextStep: $step, values: $currentState);
+        return $this->repeats->removeCode($step, $index, $currentState);
     }
 
     /**
@@ -644,9 +434,7 @@ final class SequenceEngine
 
     public function getLastStepKey(): string
     {
-        $steps = array_values($this->steps);
-
-        return $steps === [] ? '' : $steps[count($steps) - 1]->getKey();
+        return StepEvaluator::lastStepKey($this->steps);
     }
 
     /**
@@ -684,7 +472,26 @@ final class SequenceEngine
      */
     public function findInvalidStep(array $values): ?array
     {
-        return $this->evaluator->findInvalidStep($this->steps, $values, $this->validateAllUsing);
+        return $this->completion->findInvalidStep($values);
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @param  list<string>  $skipped
+     */
+    private function acceptSingleStep(int $index, ScanResult $result, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
+    {
+        foreach ($skipped as $skippedKey) {
+            unset($values[$skippedKey]);
+        }
+
+        $step = $this->steps[$index]->getKey();
+        $values[$step] = $result->code;
+        $this->writeValues($values);
+        $this->fillGs1ForStep($this->steps[$index], $result->code);
+        $this->acceptStep($result, $step, $values);
+
+        return $this->completion->advanceFrom($index, $result, $step, $values, $skipped, $deferCompletion);
     }
 
     /** @param  array<string, mixed>  $values */
@@ -698,129 +505,6 @@ final class SequenceEngine
             nextStep: $known ? $step : null,
             values: $values,
         );
-    }
-
-    /** @param  array<string, mixed>  $values */
-    private function handleRepeatScan(int $index, string $code, ScanInput $input, array $values, bool $deferCompletion = false): SequenceScanResult
-    {
-        $step = $this->steps[$index];
-        $key = $step->getKey();
-
-        if ($code !== '' && $code === $this->evaluator->getFinishCode($step, $this->defaultFinishCode)) {
-            return $this->finishRepeatStep($index, $code, $input, $values, $deferCompletion);
-        }
-
-        $result = $this->evaluator->checkRepeatScan(
-            $step,
-            $code,
-            $input,
-            $values,
-            $this->repeatOverride($key),
-            $this->resolveDefaultGs1(),
-            $this->component,
-        );
-
-        if (! $result->passes) {
-            $this->rejectStep($result, $key, $values);
-
-            return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values);
-        }
-
-        return $this->acceptRepeatScan($index, $result, $values, deferCompletion: $deferCompletion);
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     * @param  list<string>  $skipped
-     */
-    private function acceptRepeatScan(int $index, ScanResult $result, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
-    {
-        $step = $this->steps[$index];
-        $key = $step->getKey();
-
-        $values[$key] = [...$this->evaluator->repeatCodes($values, $key), $result->code];
-        $this->writeValues($values);
-        $this->fillGs1ForStep($step, $result->code);
-        $this->acceptStep($result, $key, $values);
-
-        $limit = $this->evaluator->getRepeatLimit($step, $values, $this->repeatOverride($key));
-        $isFull = $limit !== null && count($values[$key]) >= $limit;
-
-        if (! $isFull || $this->evaluator->getRepeatComplete($step, $this->defaultRepeatComplete) === RepeatComplete::Wait) {
-            return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values, skipped: $skipped);
-        }
-
-        return $this->advanceFrom($index, $result, $key, $values, $skipped, $deferCompletion);
-    }
-
-    /** @param  array<string, mixed>  $values */
-    private function finishRepeatStep(int $index, string $code, ScanInput $input, array $values, bool $deferCompletion = false): SequenceScanResult
-    {
-        $step = $this->steps[$index];
-        $key = $step->getKey();
-        $limit = $this->evaluator->getRepeatLimit($step, $values, $this->repeatOverride($key));
-        $needed = $limit ?? 1;
-        $count = count($this->evaluator->repeatCodes($values, $key));
-
-        if ($limit !== null && $count > $limit) {
-            $result = ScanResult::reject($code, $input, $this->evaluator->translate('filament-qr-code::ui.repeat_too_many', ['count' => $limit]));
-            $this->rejectStep($result, $key, $values);
-
-            return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values);
-        }
-
-        if ($count < $needed && ! ($step->isOptional() && $count === 0)) {
-            if ($limit !== null && ($failure = $this->findInvalidStep($values)) !== null) {
-                return $this->rejectInvalidSet(ScanResult::accept($code, $input), $key, $values, $failure);
-            }
-
-            $result = ScanResult::reject($code, $input, $this->evaluator->translate('filament-qr-code::ui.repeat_needs_codes', ['count' => $needed]));
-            $this->rejectStep($result, $key, $values);
-
-            return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values);
-        }
-
-        $sequenceResult = $this->advanceFrom($index, ScanResult::accept($code, $input), $key, $values, deferCompletion: $deferCompletion);
-
-        return new SequenceScanResult(
-            scan: $sequenceResult->scan,
-            step: $sequenceResult->step,
-            nextStep: $sequenceResult->nextStep,
-            values: $sequenceResult->values,
-            skipped: $sequenceResult->skipped,
-            completed: $sequenceResult->completed,
-            invalidStep: $sequenceResult->invalidStep,
-            submitted: $sequenceResult->submitted,
-            reset: $sequenceResult->reset,
-            finished: true,
-            deferredCompletion: $sequenceResult->deferredCompletion,
-        );
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     * @param  list<string>  $skipped
-     */
-    private function advanceFrom(int $index, ScanResult $result, string $key, array $values, array $skipped = [], bool $deferCompletion = false): SequenceScanResult
-    {
-        $nextStep = $this->findNextStep($index, $values);
-
-        if ($nextStep !== null) {
-            return new SequenceScanResult(scan: $result, step: $key, nextStep: $nextStep, values: $values, skipped: $skipped);
-        }
-
-        if ($deferCompletion) {
-            return new SequenceScanResult(
-                scan: $result,
-                step: $key,
-                nextStep: null,
-                values: $values,
-                skipped: $skipped,
-                deferredCompletion: true,
-            );
-        }
-
-        return $this->completeSequence($result, $key, $values, $skipped);
     }
 
     /**
@@ -868,85 +552,6 @@ final class SequenceEngine
         }
 
         return null;
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     * @param  list<string>  $skipped
-     */
-    private function completeSequence(ScanResult $result, string $step, array $values, array $skipped = []): SequenceScanResult
-    {
-        if (($failure = $this->findInvalidStep($values)) !== null) {
-            return $this->rejectInvalidSet($result, $step, $values, $failure, $skipped);
-        }
-
-        $submitted = $this->onSequenceCompleted instanceof Closure
-            ? ($this->onSequenceCompleted)($values)
-            : null;
-
-        $reset = ($submitted === true && $this->shouldResetAfterSubmit)
-            || ($submitted !== false && $this->isContinuous);
-
-        if ($reset) {
-            $values = $this->stickyValues($values);
-            $this->writeValues($values);
-        }
-
-        return new SequenceScanResult(
-            scan: $result,
-            step: $step,
-            nextStep: $reset ? $this->getFirstEmptyStepKey($values) : null,
-            values: $values,
-            skipped: $skipped,
-            completed: true,
-            submitted: $submitted,
-            reset: $reset,
-        );
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     * @param  array{0: string, 1: string}  $failure
-     * @param  list<string>  $skipped
-     */
-    private function rejectInvalidSet(ScanResult $result, string $step, array $values, array $failure, array $skipped = []): SequenceScanResult
-    {
-        [$invalidStep, $message] = $failure;
-        $restart = $this->invalidBehavior === InvalidSequenceBehavior::Restart;
-
-        if ($restart) {
-            $values = $this->stickyValues($values);
-            $this->writeValues($values);
-        } elseif ($invalidStep === $step && $result->code !== '' && $this->isRepeatingStep($step)) {
-            $codes = $this->evaluator->repeatCodes($values, $step);
-            $position = array_search($result->code, array_reverse($codes, true), true);
-
-            if ($position !== false) {
-                unset($codes[$position]);
-                $values[$step] = array_values($codes);
-                $this->writeValues($values);
-            }
-        }
-
-        $rejected = ScanResult::reject($result->code, $result->source, $message);
-        $this->rejectStep($rejected, $invalidStep, $values);
-
-        return new SequenceScanResult(
-            scan: $rejected,
-            step: $step,
-            nextStep: $restart ? $this->getFirstEmptyStepKey($values) : $invalidStep,
-            values: $values,
-            skipped: $skipped,
-            invalidStep: $invalidStep,
-            reset: $restart,
-        );
-    }
-
-    private function isRepeatingStep(string $step): bool
-    {
-        $index = $this->findStepIndex($step);
-
-        return $index !== null && $this->steps[$index]->isRepeating();
     }
 
     private function repeatOverride(string $step): ?int

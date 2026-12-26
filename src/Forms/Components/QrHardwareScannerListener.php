@@ -15,14 +15,12 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
-use Mmuqiitf\FilamentQrCode\Exceptions\ScanLedgerUnavailableException;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
 use Mmuqiitf\FilamentQrCode\Support\OfflineQueueOptions;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
-use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
-use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayRunner;
 use Throwable;
 
 class QrHardwareScannerListener extends Component
@@ -130,44 +128,36 @@ class QrHardwareScannerListener extends Component
             return $this->checkGs1Burst($code);
         }
 
-        $guard = app(ScanReplayGuard::class);
-
         $livewire = $this->getLivewire();
-        $scope = $guard->scope($livewire::class, (string) $this->getKey());
 
-        try {
-            /** @var array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
-            return $guard->run(
-                $replay,
-                $scope,
-                function (ScanReplayAttempt $attempt) use ($code, $replay, $guard): array {
-                    if ($guard->isStale($replay)) {
-                        $attempt->dontRemember();
+        /** @var array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
+        return ScanReplayRunner::run(
+            replay: $replay,
+            livewireClass: $livewire::class,
+            slot: (string) $this->getKey(),
+            run: fn (): array => $this->checkGs1Burst($code, $replay),
+            stale: static fn (string $message): array => ['passes' => false, 'code' => $code, 'message' => $message],
+            reapply: function (array $outcome): void {
+                if (($outcome['passes'] ?? false) === true && is_string($outcome['code'] ?? null)) {
+                    $check = $this->getGs1ScanCheck();
+                    $elements = $check->inspect($outcome['code']);
 
-                        return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
+                    if ($elements instanceof ElementString) {
+                        $this->applyGs1Elements($elements, $check);
                     }
-
-                    return $this->checkGs1Burst($code, $replay);
-                },
-                function (array $outcome) use ($replay, $livewire): void {
-                    if (($outcome['passes'] ?? false) === true && is_string($outcome['code'] ?? null)) {
-                        $check = $this->getGs1ScanCheck();
-                        $elements = $check->inspect($outcome['code']);
-
-                        if ($elements instanceof ElementString) {
-                            $this->applyGs1Elements($elements, $check);
-                        }
-                    }
-
-                    event(new ScanReplayDeduplicated($replay->scanId, $outcome, null, null, $livewire::class, $livewire->getId()));
-                },
-                fn (): array => ['passes' => false, 'code' => $code, 'message' => null, 'in_flight' => true],
-            );
-        } catch (ScanLedgerUnavailableException $exception) {
-            report($exception);
-
-            return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_ledger_unavailable'), 'ledger_unavailable' => true];
-        }
+                }
+            },
+            inFlight: static fn (): array => ['passes' => false, 'code' => $code, 'message' => null, 'in_flight' => true],
+            ledgerUnavailable: static fn (string $message): array => ['passes' => false, 'code' => $code, 'message' => $message, 'ledger_unavailable' => true],
+            deduplicatedEvent: static fn (array $outcome, ScanReplayContext $replay): ScanReplayDeduplicated => new ScanReplayDeduplicated(
+                $replay->scanId,
+                $outcome,
+                null,
+                null,
+                $livewire::class,
+                $livewire->getId(),
+            ),
+        );
     }
 
     /** @return array{passes: bool, code: string, message: ?string} */

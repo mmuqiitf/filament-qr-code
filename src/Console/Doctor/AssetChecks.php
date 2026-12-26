@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mmuqiitf\FilamentQrCode\Console\Doctor;
+
+use Filament\Support\Facades\FilamentAsset;
+use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
+
+/**
+ * Package build and published asset checks for qr-code:doctor.
+ *
+ * @internal Not covered by semver; may change in any release.
+ */
+final class AssetChecks
+{
+    public function __construct(
+        private readonly string $packageRoot,
+    ) {}
+
+    public function run(DoctorReport $report): void
+    {
+        $this->distFreshness($report);
+        $this->publishedAssets($report);
+        $this->zxingWasmAsset($report);
+    }
+
+    public function distFreshness(DoctorReport $report): void
+    {
+        $distJs = $this->packageRoot.'/resources/dist/filament-qr-code.js';
+
+        if (! file_exists($distJs)) {
+            $report->fail('resources/dist/filament-qr-code.js is missing: run npm run build.');
+
+            return;
+        }
+
+        $newestSource = 0;
+
+        foreach (['resources/js', 'resources/css'] as $dir) {
+            $full = $this->packageRoot.'/'.$dir;
+
+            if (! is_dir($full)) {
+                continue;
+            }
+
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($full)) as $file) {
+                if (! $file instanceof SplFileInfo || ! $file->isFile()) {
+                    continue;
+                }
+
+                // Vitest tests live under resources/js/tests and never ship in the bundle.
+                if (str_ends_with($file->getFilename(), '.test.js')) {
+                    continue;
+                }
+
+                $newestSource = max($newestSource, $file->getMTime());
+            }
+        }
+
+        if ($newestSource > filemtime($distJs)) {
+            $report->fail('resources/js or resources/css is newer than resources/dist: run npm run build and php artisan filament:assets.');
+
+            return;
+        }
+
+        $report->pass('Compiled assets are newer than sources.');
+    }
+
+    public function publishedAssets(DoctorReport $report): void
+    {
+        $missing = [];
+        $stale = [];
+        $package = ['mmuqiitf/filament-qr-code'];
+
+        foreach ([...FilamentAsset::getScripts($package, withCore: false), ...FilamentAsset::getStyles($package)] as $asset) {
+            $source = $asset->getPath();
+
+            if ($asset->isRemote() || $source === null || ! is_file($source)) {
+                continue;
+            }
+
+            $published = $asset->getPublicPath();
+
+            if (! is_file($published)) {
+                $missing[] = $asset->getRelativePublicPath();
+            } elseif (md5_file($published) !== md5_file($source)) {
+                $stale[] = $asset->getRelativePublicPath();
+            }
+        }
+
+        if ($missing !== []) {
+            $report->fail('Filament assets are not published ('.implode(', ', $missing).'): run php artisan filament:assets.');
+
+            return;
+        }
+
+        if ($stale !== []) {
+            $report->warn('Published assets are out of date ('.implode(', ', $stale).'): run php artisan filament:assets after upgrading.');
+
+            return;
+        }
+
+        $report->pass('Published Filament assets match the package build.');
+    }
+
+    public function zxingWasmAsset(DoctorReport $report): void
+    {
+        $packageWasm = $this->packageRoot.'/resources/dist/zxing_reader.wasm';
+        $publishedWasm = public_path('vendor/filament-qr-code/zxing_reader.wasm');
+        $decoder = config('qr-code.camera.decoder', CameraDecoder::Auto->value);
+        $usesZxing = $decoder === CameraDecoder::ZxingWasm || $decoder === CameraDecoder::ZxingWasm->value;
+        $configuredUrl = config('qr-code.camera.zxing_wasm_url');
+        $customUrl = is_string($configuredUrl) && trim($configuredUrl) !== '' ? trim($configuredUrl) : null;
+
+        if (! $usesZxing) {
+            if (is_file($publishedWasm) && is_file($packageWasm) && md5_file($publishedWasm) !== md5_file($packageWasm)) {
+                $report->warn('Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
+            }
+
+            return;
+        }
+
+        if ($customUrl !== null) {
+            $report->pass("zxing-wasm decoder configured with custom URL ({$customUrl}). Allow 'wasm-unsafe-eval' in your script-src CSP.");
+
+            return;
+        }
+
+        if (! is_file($publishedWasm)) {
+            $report->fail('zxing_reader.wasm is not published (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm.');
+
+            return;
+        }
+
+        if (is_file($packageWasm) && md5_file($publishedWasm) !== md5_file($packageWasm)) {
+            $report->warn('Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
+
+            return;
+        }
+
+        $report->pass("Published zxing_reader.wasm matches the package build. Allow 'wasm-unsafe-eval' in your script-src CSP.");
+    }
+}
