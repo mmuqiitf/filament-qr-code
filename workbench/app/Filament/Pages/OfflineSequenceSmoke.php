@@ -11,9 +11,10 @@ use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
 use Mmuqiitf\FilamentQrCode\Support\ScanStep;
 
 /**
- * queueWhenOffline() on QrScanSequence: linear and counted repeat(n) sequences
- * queue offline and halt on a rejected step until retried, skipped, or discarded;
- * dynamic/optional non-linear sequences block.
+ * queueWhenOffline() on QrScanSequence: linear, static optional(), bounded
+ * repeat(n), and open-ended repeat() sequences queue offline and halt on a
+ * rejected step until retried, skipped, or discarded; dynamic when() / closure
+ * sequences block.
  *
  * @property Schema $form
  */
@@ -32,6 +33,8 @@ class OfflineSequenceSmoke extends Page
 
     public int $repeatSubmissions = 0;
 
+    public int $optionalOpenSubmissions = 0;
+
     public int $saves = 0;
 
     /** @var list<array<string, mixed>> */
@@ -39,6 +42,9 @@ class OfflineSequenceSmoke extends Page
 
     /** @var list<array<string, mixed>> */
     public array $repeatCompleted = [];
+
+    /** @var list<array<string, mixed>> */
+    public array $optionalOpenCompleted = [];
 
     public function mount(): void
     {
@@ -53,6 +59,11 @@ class OfflineSequenceSmoke extends Page
     public function submitRepeat(): void
     {
         $this->repeatSubmissions++;
+    }
+
+    public function submitOptionalOpen(): void
+    {
+        $this->optionalOpenSubmissions++;
     }
 
     public function save(): void
@@ -83,7 +94,7 @@ class OfflineSequenceSmoke extends Page
                     ->statePath('nonlinear')
                     ->steps([
                         ScanStep::make('po')->label('PO')->validateUsing(['regex:/^PO-\d+$/']),
-                        ScanStep::make('lot')->label('Lot')->optional(),
+                        ScanStep::make('lot')->label('Lot')->when(fn (): bool => true),
                         ScanStep::make('serial')->label('Serial'),
                     ])
                     ->queueWhenOffline()
@@ -105,6 +116,24 @@ class OfflineSequenceSmoke extends Page
                     ->autoSubmit(method: 'submitRepeat')
                     ->onCompleted(function (array $values): void {
                         $this->repeatCompleted[] = $values;
+                    })
+                    ->sound(false)
+                    ->vibrate(false),
+                QrScanSequence::make()
+                    ->statePath('optionalOpen')
+                    ->steps([
+                        ScanStep::make('po')->label('PO')->validateUsing(['regex:/^PO-\d+$/']),
+                        ScanStep::make('lot')->label('Lot')->optional()->validateUsing(['regex:/^LOT-\d+$/']),
+                        ScanStep::make('serials')
+                            ->label('Serials')
+                            ->repeat()
+                            ->finishWith('DONE')
+                            ->validateUsing(['regex:/^SN-\d+$/']),
+                    ])
+                    ->queueWhenOffline()
+                    ->autoSubmit(method: 'submitOptionalOpen')
+                    ->onCompleted(function (array $values): void {
+                        $this->optionalOpenCompleted[] = $values;
                     })
                     ->sound(false)
                     ->vibrate(false),

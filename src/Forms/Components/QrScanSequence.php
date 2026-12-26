@@ -446,7 +446,7 @@ class QrScanSequence extends Component implements HasValidationRules
         ];
     }
 
-    /** Linear and bounded repeat(n) server-checked sequences queue offline; dynamic or optional ones block. */
+    /** Linear, static optional(), bounded repeat(n), and open-ended repeat() server-checked sequences queue offline. */
     protected function supportsOfflineQueue(): bool
     {
         return $this->hasServerSequenceWork()

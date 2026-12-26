@@ -386,6 +386,12 @@ final class ScanStep
         return $this->isOptional === true || $this->isOptional instanceof Closure;
     }
 
+    /** @internal */
+    public function hasDynamicOptional(): bool
+    {
+        return $this->isOptional instanceof Closure;
+    }
+
     public function hasChecks(): bool
     {
         return $this->isGs1
