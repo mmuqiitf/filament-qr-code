@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Collection;
+use Mmuqiitf\FilamentQrCode\Rendering\QrZipArchiver;
 use Mmuqiitf\FilamentQrCode\Support\QrZipArchive;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\DownloadQrBulkAction;
 
@@ -12,7 +13,7 @@ it('packs rendered QR binaries into a readable ZIP', function () {
         'qr-2.svg' => '<svg>two</svg>',
     ];
 
-    $archive = QrZipArchive::fromFiles($files);
+    $archive = (new QrZipArchiver)->pack($files);
 
     expect(str_starts_with($archive, "PK\x03\x04"))->toBeTrue();
 
@@ -52,7 +53,7 @@ it('resolves bulk files per record for ZIP export', function () {
 it('keeps directory names out of the zip and suffixes collisions', function () {
     $before = glob(sys_get_temp_dir().'/filament-qr-*') ?: [];
 
-    $archive = QrZipArchive::fromFiles([
+    $archive = (new QrZipArchiver)->pack([
         '../../etc/cron.d/evil.svg' => '<svg>a</svg>',
         'evil.svg' => '<svg>b</svg>',
         'nested name.svg' => '<svg>c</svg>',
@@ -89,4 +90,25 @@ it('suffixes bulk file names that sanitize to the same entry', function () {
     ]));
 
     expect(array_keys($files))->toBe(['BULK-1.svg', 'BULK-1-2.svg']);
+});
+
+it('emits a deprecation notice when using Support\\QrZipArchive', function () {
+    $deprecations = [];
+
+    set_error_handler(function (int $severity, string $message) use (&$deprecations): bool {
+        $deprecations[] = [$severity, $message];
+
+        return true;
+    }, E_USER_DEPRECATED);
+
+    try {
+        $archive = QrZipArchive::fromFiles(['qr.svg' => '<svg/>']);
+    } finally {
+        restore_error_handler();
+    }
+
+    expect(str_starts_with($archive, "PK\x03\x04"))->toBeTrue()
+        ->and($deprecations)->toHaveCount(1)
+        ->and($deprecations[0][0])->toBe(E_USER_DEPRECATED)
+        ->and($deprecations[0][1])->toContain('QrZipArchiver::pack()');
 });

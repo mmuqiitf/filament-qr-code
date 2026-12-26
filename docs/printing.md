@@ -35,7 +35,7 @@ $table
     ]);
 ```
 
-The action opens a print-ready page in a new tab. Use the browser Print dialog (or the Print button on that page) and choose the matching paper size (US Letter for Avery 5160 / 5163, A4 for L7160). The label sheet itself stays light so codes remain scannable; the on-screen Print toolbar follows `prefers-color-scheme`.
+The action opens a print-ready page in a new tab. Use the browser Print dialog (or the Print button on that page) and choose the matching paper size (US Letter for Avery 5160 / 5163, A4 for L7160, or the matching roll size for thermal presets). The label sheet itself stays light so codes remain scannable; the on-screen Print toolbar follows `prefers-color-scheme`.
 
 Rows with no QR or barcode data are skipped. If every selected row is empty, a warning notification is shown and no tab opens.
 
@@ -48,6 +48,9 @@ If you do not call `digitalLink()` or `qrData()`, the QR payload is taken from t
 | `LabelSheet::avery5160()` (the action default) | US Letter | 3 × 10 | 2.625 in × 1 in |
 | `LabelSheet::avery5163()` | US Letter | 2 × 5 | 4 in × 2 in |
 | `LabelSheet::l7160()` | A4 | 3 × 7 | 63.5 mm × 38.1 mm |
+| `LabelSheet::thermal4x6()` | 4×6 in roll | 1 × 1 | 101.6 mm × 152.4 mm |
+| `LabelSheet::thermal100x150()` | 100×150 mm roll | 1 × 1 | 100 mm × 150 mm |
+| `LabelSheet::thermal50x25()` | 50×25 mm roll | 1 × 1 | 50 mm × 25 mm |
 | `LabelSheet::threeAcross()` | any | flowing 3 columns | auto, same grid as the older `.filament-qr-label-sheet` CSS |
 
 A custom sheet is `LabelSheet::make(columns: 2, rows: 4, labelWidth: '80mm', labelHeight: '40mm', pageSize: 'A4', marginTop: '10mm', ...)`. Dimensions are CSS lengths.

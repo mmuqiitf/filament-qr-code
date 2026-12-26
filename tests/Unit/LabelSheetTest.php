@@ -31,6 +31,25 @@ it('defines Avery 5163 and L7160 presets', function (): void {
         ->and(LabelSheet::l7160()->rows)->toBe(7);
 });
 
+it('defines single-label thermal roll presets with matching @page dimensions', function (LabelSheet $sheet, string $pageSize, string $width, string $height): void {
+    expect($sheet->columns)->toBe(1)
+        ->and($sheet->rows)->toBe(1)
+        ->and($sheet->labelsPerPage())->toBe(1)
+        ->and($sheet->pageSize)->toBe($pageSize)
+        ->and($sheet->labelWidth)->toBe($width)
+        ->and($sheet->labelHeight)->toBe($height)
+        ->and($sheet->pageWidth)->toBe($width)
+        ->and($sheet->pageHeight)->toBe($height);
+
+    $document = LabelSheetRenderer::make($sheet)->toDocument([Label::make()->qr('SHIP-1')]);
+
+    expect($document)->toContain("@page { size: {$width} {$height}; margin: 0; }");
+})->with([
+    '4x6 in' => [LabelSheet::thermal4x6(), '4x6', '101.6mm', '152.4mm'],
+    '100x150 mm' => [LabelSheet::thermal100x150(), '100x150', '100mm', '150mm'],
+    '50x25 mm' => [LabelSheet::thermal50x25(), '50x25', '50mm', '25mm'],
+]);
+
 it('keeps a loose three-across sheet for the existing CSS grid', function (): void {
     $sheet = LabelSheet::threeAcross();
 

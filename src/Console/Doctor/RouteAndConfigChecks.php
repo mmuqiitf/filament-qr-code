@@ -110,19 +110,21 @@ final class RouteAndConfigChecks
         }
     }
 
-    public function hardwareFallback(DoctorReport $report): void
+    public function hardwareFallback(DoctorReport $report, bool $strict20 = false): void
     {
         if (config('qr-code.hardware_scanner.fallback_to_any_input') !== false) {
-            $report->warn('hardware_scanner.fallback_to_any_input is on: an unmatched scan can fill the first empty text field in the listener\'s form. Set it to false (planned default in 2.0), call fallbackToAnyInput(false), or use fallbackExcludeSearchAndPassword() to skip search/password inputs.');
+            $message = 'hardware_scanner.fallback_to_any_input is on: an unmatched scan can fill the first empty text field in the listener\'s form. Set it to false (planned default in 2.0), call fallbackToAnyInput(false), or use fallbackExcludeSearchAndPassword() to skip search/password inputs.';
+            $strict20 ? $report->fail($message) : $report->warn($message);
         }
     }
 
-    public function imageRouteHardening(DoctorReport $report): void
+    public function imageRouteHardening(DoctorReport $report, bool $strict20 = false): void
     {
         $basePaths = LogoPathGuard::basePaths();
 
         if ($basePaths === null) {
-            $report->info('qr-code.generator.logo_base_paths is not set: any readable image path can be embedded as a logo. Set it if logo paths can come from user input (2.0 plans to default to storage/app/qr-logos).');
+            $message = 'qr-code.generator.logo_base_paths is not set: any readable image path can be embedded as a logo. Set it if logo paths can come from user input (2.0 plans to default to storage/app/qr-logos).';
+            $strict20 ? $report->fail($message) : $report->info($message);
         } else {
             $missing = array_filter($basePaths, fn (string $path): bool => ! is_dir($path));
 
@@ -131,7 +133,8 @@ final class RouteAndConfigChecks
             }
 
             if ($basePaths === []) {
-                $report->warn('qr-code.generator.logo_base_paths is empty: every logo will be rejected.');
+                $message = 'qr-code.generator.logo_base_paths is empty: every logo will be rejected.';
+                $strict20 ? $report->fail($message) : $report->warn($message);
             } elseif ($missing === []) {
                 $report->pass('Logos restricted to qr-code.generator.logo_base_paths.');
             }
@@ -141,12 +144,28 @@ final class RouteAndConfigChecks
         $throttle = config('qr-code.image_route.throttle');
 
         if ($ttl === null && $throttle === null) {
-            $report->warn('Image route has no ttl or throttle (opt-in hardening: qr-code.image_route; 2.0 plans finite ttl and default throttle).');
+            $message = 'Image route has no ttl or throttle (opt-in hardening: qr-code.image_route; 2.0 plans finite ttl and default throttle).';
+            $strict20 ? $report->fail($message) : $report->warn($message);
         } elseif ($ttl === null) {
-            $report->warn('Image route has no ttl (qr-code.image_route.ttl; 2.0 plans a finite default ttl).');
+            $message = 'Image route has no ttl (qr-code.image_route.ttl; 2.0 plans a finite default ttl).';
+            $strict20 ? $report->fail($message) : $report->warn($message);
         } elseif ($throttle === null) {
-            $report->warn('Image route has no throttle (qr-code.image_route.throttle; 2.0 plans a default throttle).');
+            $message = 'Image route has no throttle (qr-code.image_route.throttle; 2.0 plans a default throttle).';
+            $strict20 ? $report->fail($message) : $report->warn($message);
         }
+    }
+
+    public function readiness20Notes(DoctorReport $report): void
+    {
+        $decoder = config('qr-code.camera.decoder', CameraDecoder::Auto->value);
+        $usesZxing = $decoder === CameraDecoder::ZxingWasm || $decoder === CameraDecoder::ZxingWasm->value;
+
+        if (! $usesZxing) {
+            $report->info("2.0 note: zxing-wasm is a conditional replacement for html5-qrcode as the non-native camera decoder fallback. Opt in with camera.decoder = 'zxing-wasm' (requires php artisan vendor:publish --tag=filament-qr-code-wasm and script-src 'wasm-unsafe-eval').");
+        }
+
+        $report->info('2.0 note: QrCollector will reject invalid codes by default in 2.0 (keepInvalid() stays opt-in).');
+        $report->info('2.0 note: Support\\QrZipArchive is deprecated and scheduled for removal in 2.0; use Rendering\\QrZipArchiver::pack() instead.');
     }
 
     public function imageRouteConfig(DoctorReport $report): void
