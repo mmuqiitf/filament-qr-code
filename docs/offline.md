@@ -43,7 +43,7 @@ A scan the server refuses on replay is not beeped at and does not pause a contin
 
 ![A scanner that came back online: "All sent · 2", with the red "Failed · 1" list open showing the refused code BAD-2 "Bad label" and Retry and Discard links](images/offline-queue-failed.png)
 
-Saving the form while scans are still held would save without them, so the submit guard stops it (`queueSubmitGuard()`; `Block` by default, `Warn` asks, `Off` does nothing). In the collect action modal, closing the modal is guarded the same way, and a closed modal stops sending until it opens again.
+Saving the form while scans are still held would save without them, so the submit guard stops it (`queueSubmitGuard()`; `Block` by default, `Warn` asks, `Off` does nothing). To guard non-submit `wire:click` / Alpine buttons as well, add `data-qr-guard-submit` (or `data-qr-guard-submit="page"` outside a `<form>`). For scripted `$wire` calls, use `window.FilamentQrCode.submitGuard.canSubmit(scope)` or `window.FilamentQrCode.submitGuard.guardActions({ actions: ['save'] })` (backed by Livewire v4's `interceptAction`). In the collect action modal, closing the modal is guarded the same way, and a closed modal stops sending until it opens again.
 
 ## Scan ids and the replay ledger
 
@@ -78,9 +78,9 @@ Full table: [Reference](reference.md#configuration).
 ## Known caveats
 
 - **Conditional, dynamic optional, closure-counted, and continuous sequences do not queue.** A `QrScanSequence` with `when()`, `optional(Closure)`, `continuous()`, or dynamic `repeat(Closure)` degrades to `block` in queue mode; client-only sequences fall back to `banner`. Offline queueing supports statically linear, static `optional()`, bounded `repeat(int $n)`, and open-ended `repeat()` server-checked sequences.
-- **Retry on the Failed list is a new scan.** It sends the code with a new id, so a host hook runs again for it.
+- **Retry semantics on the Failed list depend on the failure reason.** A confirmed server rejection (`rejected`) retries with a **new** scan id so the server re-checks the code instead of returning the cached rejection (so a host hook runs again for it). Ambiguous or unapplied failures preserve the original scan id to avoid double-applying: `error` preserves both `id` and `queuedAt`, while `ledger_unavailable` and `expired` preserve `id` with a fresh `queuedAt`.
 - **The `qr-collector-item-added` window event is browser-only.** Nothing is queued for it; a host that forwards it to the server should use the hook instead.
-- **The submit guard covers native form submits**, not a Livewire action fired from a script.
+- **Unmarked scripted Livewire actions are only guarded if you opt in.** Native form submits are guarded automatically; add `data-qr-guard-submit` to `wire:click` buttons or call `FilamentQrCode.submitGuard.canSubmit()` / `guardActions({ actions: [...] })` for scripted `$wire` calls.
 - **Held scans live in the browser.** They are tied to the signed-in user, the field and the record, and are lost if the browser storage is cleared. `memory` storage loses them on reload.
 - **The ledger is only as good as its cache store.** An `array` or `null` driver forgets ids between requests, so a retry could apply a scan twice.
 

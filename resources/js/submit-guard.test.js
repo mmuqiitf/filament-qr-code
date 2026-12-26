@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE_REQUEST_EVENT, registerCloseGuard, registerSubmitGuard } from './submit-guard.js';
+import {
+    CLOSE_REQUEST_EVENT,
+    canSubmit,
+    guardActions,
+    registerCloseGuard,
+    registerSubmitGuard,
+} from './submit-guard.js';
 
 const unregister = [];
 
@@ -85,6 +91,76 @@ describe('submit guard', () => {
         submit();
 
         expect(submitted).toHaveBeenCalledTimes(1);
+    });
+
+    it('guards declarative [data-qr-guard-submit] clicks, exposes canSubmit(), and cancels matching Livewire actions', () => {
+        const onBlocked = vi.fn();
+        document.body.innerHTML =
+            '<form id="f"><div id="a"></div><button id="wireBtn" type="button" data-qr-guard-submit></button></form><button id="pageBtn" type="button" data-qr-guard-submit="page"></button>';
+        const clicked = vi.fn();
+        document.getElementById('wireBtn').addEventListener('click', clicked);
+        document.getElementById('pageBtn').addEventListener('click', clicked);
+
+        const state = { pending: 2 };
+        unregister.push(
+            registerSubmitGuard({
+                element: document.getElementById('a'),
+                pending: () => state.pending,
+                mode: 'block',
+                message: (count) => `${count} waiting`,
+                onBlocked,
+            }),
+        );
+
+        const formClick = new Event('click', { bubbles: true, cancelable: true });
+        document.getElementById('wireBtn').dispatchEvent(formClick);
+        expect(formClick.defaultPrevented).toBe(true);
+        expect(clicked).not.toHaveBeenCalled();
+
+        const pageClick = new Event('click', { bubbles: true, cancelable: true });
+        document.getElementById('pageBtn').dispatchEvent(pageClick);
+        expect(pageClick.defaultPrevented).toBe(true);
+        expect(clicked).not.toHaveBeenCalled();
+
+        expect(canSubmit(document.getElementById('f'))).toBe(false);
+        expect(onBlocked).toHaveBeenCalledTimes(3);
+
+        // Opt-in Livewire v4 action interceptor cancels named actions but never callSchemaComponentMethod.
+        let handler = null;
+        const stopIntercept = vi.fn();
+        const fakeLivewire = {
+            interceptAction: vi.fn((cb) => {
+                handler = cb;
+
+                return stopIntercept;
+            }),
+        };
+        const stopActions = guardActions({ actions: ['save', 'callSchemaComponentMethod'], livewire: fakeLivewire });
+        unregister.push(stopActions);
+
+        const saveAction = { name: 'save', component: { el: document.getElementById('f') }, cancel: vi.fn() };
+        const replayAction = {
+            name: 'callSchemaComponentMethod',
+            component: { el: document.getElementById('f') },
+            cancel: vi.fn(),
+        };
+        const otherAction = { name: 'noop', component: { el: document.getElementById('f') }, cancel: vi.fn() };
+
+        handler({ action: saveAction });
+        handler({ action: replayAction });
+        handler({ action: otherAction });
+
+        expect(saveAction.cancel).toHaveBeenCalledTimes(1);
+        expect(replayAction.cancel).not.toHaveBeenCalled();
+        expect(otherAction.cancel).not.toHaveBeenCalled();
+
+        state.pending = 0;
+        expect(canSubmit(document.getElementById('f'))).toBe(true);
+        document.getElementById('wireBtn').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        expect(clicked).toHaveBeenCalledTimes(1);
+
+        stopActions();
+        expect(stopIntercept).toHaveBeenCalledTimes(1);
     });
 });
 

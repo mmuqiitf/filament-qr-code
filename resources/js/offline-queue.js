@@ -110,6 +110,42 @@ function writeEntries(storage, key, entries) {
 }
 
 const MAX_FAILED = 50;
+const PRESERVE_ID_REASONS = new Set(['error', 'ledger_unavailable', 'expired']);
+const REFRESH_QUEUED_AT_REASONS = new Set(['rejected', 'ledger_unavailable', 'expired']);
+
+/** Whether retrying a failure reason should preserve the original scanId for ledger safety. */
+export function shouldPreserveRetryId(reason) {
+    return typeof reason === 'string' && PRESERVE_ID_REASONS.has(reason);
+}
+
+/**
+ * Build the retry entry payload for a failed queue item based on its failure reason.
+ *
+ * - `rejected`: new UUID + fresh queuedAt so server checks re-run instead of
+ *   replaying the cached rejection.
+ * - `error`: preserve id + queuedAt (ambiguous outcome; avoids double-apply
+ *   and respects the replay window).
+ * - `ledger_unavailable`: preserve id + fresh queuedAt (original scan never ran).
+ * - `expired`: preserve id + fresh queuedAt (deduplicates if another tab sent
+ *   it, otherwise runs once instead of expiring again).
+ */
+export function retryPayloadForFailed(entry, { now = () => new Date().toISOString() } = {}) {
+    const reason = entry?.failure?.reason ?? 'rejected';
+    const preserveId = shouldPreserveRetryId(reason);
+    const id = preserveId ? entry.id : newScanId();
+    const queuedAt = !preserveId || REFRESH_QUEUED_AT_REASONS.has(reason) || !entry.queuedAt ? now() : entry.queuedAt;
+
+    return {
+        id,
+        code: entry.code,
+        source: entry.source,
+        queuedAt,
+        ...(entry.step ? { step: entry.step } : {}),
+        ...(Array.isArray(entry.codes) ? { codes: entry.codes } : {}),
+        ...(entry.action ? { action: entry.action } : {}),
+        ...(entry.isFinish ? { isFinish: true } : {}),
+    };
+}
 
 const isFailed = (entry) => entry.status === 'failed';
 const isHalted = (entry) => entry.status === 'halted';
@@ -190,6 +226,15 @@ export function createOfflineQueue({
                 storage,
                 key,
                 entries().filter((entry) => entry.id !== id),
+            );
+        },
+
+        /** Remove only a failed entry matching `id` (safe when retrying with the same scanId). */
+        removeFailed(id) {
+            writeEntries(
+                storage,
+                key,
+                entries().filter((entry) => !(entry.id === id && isFailed(entry))),
             );
         },
 

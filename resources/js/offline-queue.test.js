@@ -7,6 +7,8 @@ import {
     memoryStorage,
     resolveStorage,
     retryDelay,
+    retryPayloadForFailed,
+    shouldPreserveRetryId,
 } from './offline-queue.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -130,6 +132,49 @@ describe('failed scans', () => {
 
         expect(queue.failed()).toHaveLength(50);
         expect(queue.failed()[0].id).toBe('s2');
+    });
+
+    it('builds retry payloads by failure reason and removes only the failed copy when preserving id', () => {
+        const base = {
+            id: 'scan-orig-1',
+            code: 'SKU-1',
+            source: 'hardware',
+            queuedAt: '2026-12-26T00:00:00.000Z',
+            step: 'sku',
+        };
+        const now = () => '2026-12-26T05:00:00.000Z';
+
+        expect(shouldPreserveRetryId('rejected')).toBe(false);
+        expect(shouldPreserveRetryId('error')).toBe(true);
+        expect(shouldPreserveRetryId('ledger_unavailable')).toBe(true);
+        expect(shouldPreserveRetryId('expired')).toBe(true);
+
+        const rejectedRetry = retryPayloadForFailed({ ...base, failure: { reason: 'rejected' } }, { now });
+        expect(rejectedRetry.id).not.toBe('scan-orig-1');
+        expect(rejectedRetry.queuedAt).toBe('2026-12-26T05:00:00.000Z');
+        expect(rejectedRetry.step).toBe('sku');
+
+        const errorRetry = retryPayloadForFailed({ ...base, failure: { reason: 'error' } }, { now });
+        expect(errorRetry.id).toBe('scan-orig-1');
+        expect(errorRetry.queuedAt).toBe('2026-12-26T00:00:00.000Z');
+
+        const ledgerRetry = retryPayloadForFailed({ ...base, failure: { reason: 'ledger_unavailable' } }, { now });
+        expect(ledgerRetry.id).toBe('scan-orig-1');
+        expect(ledgerRetry.queuedAt).toBe('2026-12-26T05:00:00.000Z');
+
+        const expiredRetry = retryPayloadForFailed({ ...base, failure: { reason: 'expired' } }, { now });
+        expect(expiredRetry.id).toBe('scan-orig-1');
+        expect(expiredRetry.queuedAt).toBe('2026-12-26T05:00:00.000Z');
+
+        // Preserving id while re-enqueueing must only remove the failed entry, not the new pending one.
+        const { queue } = queueWith();
+        queue.enqueue({ id: 'same-id', code: 'SKU-1' });
+        queue.fail('same-id', { reason: 'error', message: 'boom' });
+        queue.enqueue({ id: 'same-id', code: 'SKU-1' });
+        queue.removeFailed('same-id');
+
+        expect(queue.failed()).toEqual([]);
+        expect(queue.pending().map((entry) => entry.id)).toEqual(['same-id']);
     });
 });
 

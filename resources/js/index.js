@@ -9,6 +9,7 @@ import {
 import { qrFeedback } from './audio-feedback.js';
 import * as qrCameraCore from './qr-camera-core.js';
 import { createInputRouter, inputRouter } from './input-router.js';
+import { canSubmit, guardActions } from './submit-guard.js';
 import '../css/qr-code.css';
 
 export {
@@ -22,6 +23,8 @@ export {
     qrCameraCore,
     createInputRouter,
     inputRouter,
+    canSubmit,
+    guardActions,
 };
 
 // Global registration for Alpine.js
@@ -36,6 +39,10 @@ if (typeof window !== 'undefined') {
         qrFeedback,
         qrCameraCore,
         createInputRouter,
+        submitGuard: {
+            canSubmit,
+            guardActions,
+        },
         // The shared page-wide wedge router: FilamentQrCode.router.register(target).
         get router() {
             return inputRouter();
