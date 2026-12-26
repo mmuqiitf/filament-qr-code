@@ -74,8 +74,9 @@ export function createInputRouter({ win = window, doc = document } = {}) {
             return null;
         }
 
-        const owner = [...targets.values()]
-            .find((target) => typeof target.ownsFocus === 'function' && target.ownsFocus(active));
+        const owner = [...targets.values()].find(
+            (target) => typeof target.ownsFocus === 'function' && target.ownsFocus(active),
+        );
 
         return owner ? { target: owner, element: active } : null;
     };
@@ -84,8 +85,10 @@ export function createInputRouter({ win = window, doc = document } = {}) {
 
     // A candidate inside a page-scope target belongs to that target; one inside a
     // focus-scope target stays with the listener (its scanner handoff path).
-    const insidePageTarget = (element, owner) => [...targets.values()]
-        .some((target) => target !== owner && target.scope === 'page' && target.element.contains(element));
+    const insidePageTarget = (element, owner) =>
+        [...targets.values()].some(
+            (target) => target !== owner && target.scope === 'page' && target.element.contains(element),
+        );
 
     const listeningEntries = (code) => {
         const entries = [];
@@ -122,7 +125,8 @@ export function createInputRouter({ win = window, doc = document } = {}) {
 
         const active = event.target instanceof Element ? event.target : doc.activeElement;
         const isTextEntry = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
-        burstOrigin = isTextEntry && !active.closest('[data-qr-ignore]') ? { element: active, value: active.value } : null;
+        burstOrigin =
+            isTextEntry && !active.closest('[data-qr-ignore]') ? { element: active, value: active.value } : null;
     };
 
     const restoreOrigin = (target, chosen) => {
@@ -157,9 +161,11 @@ export function createInputRouter({ win = window, doc = document } = {}) {
 
         burstCount = burstId;
         restoreOrigin(target, delivered instanceof Element ? delivered : chosen);
-        win.dispatchEvent(new CustomEvent('qr-scan-routed', {
-            detail: { value: code, target: target.name ?? null, kind: target.kind ?? 'field', reason, burstId },
-        }));
+        win.dispatchEvent(
+            new CustomEvent('qr-scan-routed', {
+                detail: { value: code, target: target.name ?? null, kind: target.kind ?? 'field', reason, burstId },
+            }),
+        );
 
         return true;
     };
@@ -168,7 +174,9 @@ export function createInputRouter({ win = window, doc = document } = {}) {
     const holdBurst = (code) => {
         const focused = focusedTarget();
         const candidates = [
-            ...[...targets.values()].filter((target) => typeof target.isModalOpen === 'function' && target.isModalOpen()),
+            ...[...targets.values()].filter(
+                (target) => typeof target.isModalOpen === 'function' && target.isModalOpen(),
+            ),
             ...(focused ? [focused] : []),
             ...byDomOrder([...targets.values()].filter((target) => target.scope === 'page')),
         ];
@@ -190,9 +198,17 @@ export function createInputRouter({ win = window, doc = document } = {}) {
 
             burstCount = burstId;
             restoreOrigin(target, target.element);
-            win.dispatchEvent(new CustomEvent('qr-scan-routed', {
-                detail: { value: code, target: target.name ?? null, kind: target.kind ?? 'field', reason: 'queued', burstId },
-            }));
+            win.dispatchEvent(
+                new CustomEvent('qr-scan-routed', {
+                    detail: {
+                        value: code,
+                        target: target.name ?? null,
+                        kind: target.kind ?? 'field',
+                        reason: 'queued',
+                        burstId,
+                    },
+                }),
+            );
 
             return true;
         }
@@ -201,8 +217,9 @@ export function createInputRouter({ win = window, doc = document } = {}) {
     };
 
     const routeBurst = (code) => {
-        const modalOwner = [...targets.values()]
-            .find((target) => typeof target.isModalOpen === 'function' && target.isModalOpen() && accepts(target, code));
+        const modalOwner = [...targets.values()].find(
+            (target) => typeof target.isModalOpen === 'function' && target.isModalOpen() && accepts(target, code),
+        );
 
         if (modalOwner && deliver(modalOwner, code, 'modal')) {
             return;
@@ -229,8 +246,9 @@ export function createInputRouter({ win = window, doc = document } = {}) {
             }
         }
 
-        const fallback = byDomOrder([...targets.values()].filter((target) => target.fallback === true))
-            .find((target) => accepts(target, code));
+        const fallback = byDomOrder([...targets.values()].filter((target) => target.fallback === true)).find((target) =>
+            accepts(target, code),
+        );
 
         if (fallback && deliver(fallback, code, 'fallback')) {
             return;
@@ -289,9 +307,10 @@ export function createInputRouter({ win = window, doc = document } = {}) {
             return false;
         }
 
-        const freeText = element.tagName === 'TEXTAREA'
-            || element.isContentEditable === true
-            || Boolean(element.closest?.('[contenteditable]:not([contenteditable="false"])'));
+        const freeText =
+            element.tagName === 'TEXTAREA' ||
+            element.isContentEditable === true ||
+            Boolean(element.closest?.('[contenteditable]:not([contenteditable="false"])'));
 
         return freeText && ![...targets.values()].some((target) => target.element?.contains?.(element));
     };

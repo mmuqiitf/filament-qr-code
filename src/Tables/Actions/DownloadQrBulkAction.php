@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode\Tables\Actions;
 use Closure;
 use Filament\Actions\BulkAction;
 use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Mmuqiitf\FilamentQrCode\Concerns\HasQrDownload;
@@ -25,7 +26,7 @@ class DownloadQrBulkAction extends BulkAction
 
         $this->name('download_qr_bulk');
         $this->label(__('filament-qr-code::ui.download_qr_bulk'));
-        $this->icon('heroicon-o-archive-box-arrow-down');
+        $this->icon(Heroicon::OutlinedArchiveBoxArrowDown);
         $this->color('gray');
 
         $this->action(function (Collection $records): ?StreamedResponse {

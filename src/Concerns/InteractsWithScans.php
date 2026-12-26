@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Database\Eloquent\Model;
@@ -101,7 +101,7 @@ trait InteractsWithScans
      *
      * @return array{passes: bool, code: string, source: ?string, message: ?string, record_key: mixed, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array
     {
         $input = ScanInput::fromClient($source);

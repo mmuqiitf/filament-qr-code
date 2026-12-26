@@ -72,10 +72,11 @@ const setHidden = async (value) => {
     await flush();
 };
 
-const setPermissions = (state) => Object.defineProperty(navigator, 'permissions', {
-    configurable: true,
-    value: state === undefined ? undefined : { query: async () => ({ state }) },
-});
+const setPermissions = (state) =>
+    Object.defineProperty(navigator, 'permissions', {
+        configurable: true,
+        value: state === undefined ? undefined : { query: async () => ({ state }) },
+    });
 
 beforeEach(() => {
     hidden = false;
@@ -255,9 +256,8 @@ describe.each(Object.keys(visibilitySubjects))('%s pauses the camera while the p
 });
 
 describe('qrCollector camera start (#35)', () => {
-    const mountCollector = (options = {}) => mountTracked(
-        qrCollectorComponent({ sound: false, vibrate: false, hardwareScanner: false, ...options }),
-    );
+    const mountCollector = (options = {}) =>
+        mountTracked(qrCollectorComponent({ sound: false, vibrate: false, hardwareScanner: false, ...options }));
 
     it('starts the camera once devices load when autoStart is on', async () => {
         const collector = mountCollector({ autoStart: true });
@@ -322,9 +322,15 @@ describe('qrCollector camera start (#35)', () => {
 });
 
 describe('qrScanSequence camera start', () => {
-    const mountSequence = () => mountTracked(
-        qrScanSequenceComponent({ fields: [{ key: 'a', label: 'A' }], sound: false, vibrate: false, hardwareScanner: false }),
-    );
+    const mountSequence = () =>
+        mountTracked(
+            qrScanSequenceComponent({
+                fields: [{ key: 'a', label: 'A' }],
+                sound: false,
+                vibrate: false,
+                hardwareScanner: false,
+            }),
+        );
 
     it('loads cameras on demand when Start is pressed before devices resolved', async () => {
         const sequence = mountSequence();
@@ -367,15 +373,18 @@ describe('qrScanSequence camera start', () => {
             camera.getCameras = vi.fn();
         });
 
-        it.each([['prompt'], ['denied'], [undefined]])('does not ask for the camera when access is %s', async (state) => {
-            setPermissions(state);
-            const sequence = mountSequence();
-            await flush(5);
+        it.each([['prompt'], ['denied'], [undefined]])(
+            'does not ask for the camera when access is %s',
+            async (state) => {
+                setPermissions(state);
+                const sequence = mountSequence();
+                await flush(5);
 
-            expect(camera.getCameras).not.toHaveBeenCalled();
-            expect(sequence.hasError).toBe(false);
-            expect(sequence.errorMessage).toBe('');
-        });
+                expect(camera.getCameras).not.toHaveBeenCalled();
+                expect(sequence.hasError).toBe(false);
+                expect(sequence.errorMessage).toBe('');
+            },
+        );
 
         it('lists the cameras up front when access was already granted', async () => {
             setPermissions('granted');

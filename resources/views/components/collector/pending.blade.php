@@ -11,7 +11,7 @@
                 <span class="fi-qr-collector-pending-qty" x-text="'×' + row.qty"></span>
             @endif
             <span class="fi-qr-collector-pending-state">
-                <x-filament::icon icon="heroicon-m-clock" class="fi-qr-collector-pending-icon" aria-hidden="true" />
+                <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::Clock" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-collector-pending-icon" aria-hidden="true" />
                 <span>{{ __('filament-qr-code::ui.queue_held') }}</span>
             </span>
         </span>

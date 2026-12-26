@@ -6,7 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Forms\Components;
 
 use Closure;
 use Filament\Schemas\Components\Component;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Components\Attributes\Exposed;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Concerns\HasFeedback;
 use Mmuqiitf\FilamentQrCode\Concerns\HasGs1Scan;
@@ -115,7 +115,7 @@ class QrHardwareScannerListener extends Component
      *
      * @return array{passes: bool, code: string, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array
     {
         $code = self::sanitizeScannedValue($code);

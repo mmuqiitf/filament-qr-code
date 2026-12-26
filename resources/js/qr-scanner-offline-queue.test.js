@@ -23,19 +23,30 @@ function setOnline(online) {
 }
 
 function mountQueued({ respond, offlineQueue = {}, ...options } = {}) {
-    const result = mountSkuField(qrScannerComponent({
-        statePath: 'data.sku',
-        sound: false,
-        vibrate: false,
-        hardwareScanner: false,
-        serverCheck: true,
-        componentKey: 'form.sku',
-        cooldownMs: 0,
-        mode: 'continuous',
-        offline: 'queue',
-        offlineQueue: { key: 'k1', maxItems: 200, ttlMinutes: 720, lockSeconds: 120, storage: 'memory', fullMessage: 'Queue full.', ...offlineQueue },
-        ...options,
-    }), { respond });
+    const result = mountSkuField(
+        qrScannerComponent({
+            statePath: 'data.sku',
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            serverCheck: true,
+            componentKey: 'form.sku',
+            cooldownMs: 0,
+            mode: 'continuous',
+            offline: 'queue',
+            offlineQueue: {
+                key: 'k1',
+                maxItems: 200,
+                ttlMinutes: 720,
+                lockSeconds: 120,
+                storage: 'memory',
+                fullMessage: 'Queue full.',
+                ...offlineQueue,
+            },
+            ...options,
+        }),
+        { respond },
+    );
 
     mounted.push(result.scanner);
 
@@ -58,7 +69,8 @@ afterEach(() => {
 describe('qrScanner offline queue', () => {
     it('holds scans made offline as pending and sends them in order, with their ids, once online', async () => {
         const { scanner, wire } = mountQueued({
-            respond: (key, method, { code }) => Promise.resolve({ passes: true, code, source: 'hardware', message: null, record_key: null }),
+            respond: (key, method, { code }) =>
+                Promise.resolve({ passes: true, code, source: 'hardware', message: null, record_key: null }),
         });
         const queued = capture('qr-scan-queued');
         const replayed = capture('qr-scan-replayed');
@@ -80,16 +92,27 @@ describe('qrScanner offline queue', () => {
 
         expect(wire.methodCalls.map(([, , args]) => args.code)).toEqual(['A-1', 'A-2']);
         expect(wire.methodCalls[0][2]).toMatchObject({ scanId: first.scanId, queuedAt: expect.any(String) });
-        expect(replayed.map((event) => [event.value, event.passes])).toEqual([['A-1', true], ['A-2', true]]);
+        expect(replayed.map((event) => [event.value, event.passes])).toEqual([
+            ['A-1', true],
+            ['A-2', true],
+        ]);
         expect(scanner.queuedCount).toBe(0);
     });
 
     it('keeps a scan lost on the way under the same id and retries it', async () => {
         let calls = 0;
         const { scanner, wire } = mountQueued({
-            respond: (key, method, { code }) => (++calls === 1
-                ? Promise.reject({ status: null })
-                : Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null, duplicate: true })),
+            respond: (key, method, { code }) =>
+                ++calls === 1
+                    ? Promise.reject({ status: null })
+                    : Promise.resolve({
+                          passes: true,
+                          code,
+                          source: 'manual',
+                          message: null,
+                          record_key: null,
+                          duplicate: true,
+                      }),
         });
         await settle();
 
@@ -127,7 +150,8 @@ describe('qrScanner offline queue', () => {
     it('leaves banner mode untouched: no queue, no scan id', async () => {
         const { scanner, wire } = mountQueued({
             offline: 'banner',
-            respond: (key, method, { code }) => Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }),
+            respond: (key, method, { code }) =>
+                Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }),
         });
 
         await scanner.handleScanResult('D-1', 'manual');
@@ -140,7 +164,8 @@ describe('qrScanner offline queue', () => {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function rejectedBy(message) {
-    return (key, method, { code }) => Promise.resolve({ passes: false, code, source: 'manual', message, record_key: null });
+    return (key, method, { code }) =>
+        Promise.resolve({ passes: false, code, source: 'manual', message, record_key: null });
 }
 
 describe('qrScanner offline queue: what the operator sees', () => {
@@ -173,13 +198,14 @@ describe('qrScanner offline queue: what the operator sees', () => {
 
     it('does not claim every scan was sent when one was refused', async () => {
         const { scanner } = mountQueued({
-            respond: (key, method, { code }) => Promise.resolve({
-                passes: code !== 'BAD',
-                code,
-                source: 'manual',
-                message: code === 'BAD' ? 'Out of stock' : null,
-                record_key: null,
-            }),
+            respond: (key, method, { code }) =>
+                Promise.resolve({
+                    passes: code !== 'BAD',
+                    code,
+                    source: 'manual',
+                    message: code === 'BAD' ? 'Out of stock' : null,
+                    record_key: null,
+                }),
         });
         await settle();
 
@@ -211,7 +237,8 @@ describe('qrScanner offline queue: what the operator sees', () => {
         expect(scanner.failedScans.map((entry) => entry.code)).toEqual(['F-1', 'F-2']);
 
         const [first, second] = scanner.failedScans;
-        reply = (key, method, { code }) => Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null });
+        reply = (key, method, { code }) =>
+            Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null });
         scanner.retryFailed(first.id);
         await settle();
         await settle();
@@ -230,7 +257,10 @@ describe('qrScanner offline queue: what the operator sees', () => {
     it('walks through offline, sending and sent', async () => {
         const open = [];
         const { scanner } = mountQueued({
-            respond: (key, method, { code }) => new Promise((resolve) => open.push(() => resolve({ passes: true, code, source: 'manual', message: null, record_key: null }))),
+            respond: (key, method, { code }) =>
+                new Promise((resolve) =>
+                    open.push(() => resolve({ passes: true, code, source: 'manual', message: null, record_key: null })),
+                ),
         });
         await settle();
 
@@ -279,9 +309,10 @@ describe('qrScanner offline queue: what the operator sees', () => {
     it('pauses with a prompt when the session expired, and Retry sends the scans again', async () => {
         let expired = true;
         const { scanner, wire } = mountQueued({
-            respond: (key, method, { code }) => (expired
-                ? Promise.reject({ status: 419 })
-                : Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null })),
+            respond: (key, method, { code }) =>
+                expired
+                    ? Promise.reject({ status: 419 })
+                    : Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }),
         });
         const paused = capture('qr-scan-queue-paused');
         await settle();
@@ -316,11 +347,17 @@ describe('qrScanner offline queue: submit guard', () => {
         const submitted = vi.fn((event) => event.preventDefault());
         form.addEventListener('submit', submitted);
 
-        return { submit: () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })), submitted };
+        return {
+            submit: () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+            submitted,
+        };
     }
 
     it('blocks a submit while scans are held, says why, and lets it through once they are sent', async () => {
-        const { scanner } = mountQueued({ respond: (key, method, { code }) => Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }) });
+        const { scanner } = mountQueued({
+            respond: (key, method, { code }) =>
+                Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }),
+        });
         const { submit, submitted } = withForm(scanner);
         await settle();
 
@@ -329,7 +366,9 @@ describe('qrScanner offline queue: submit guard', () => {
         submit();
 
         expect(submitted).not.toHaveBeenCalled();
-        expect(scanner.submitNotice).toBe('Scans are still waiting to be sent (1). Wait until they are sent, then save.');
+        expect(scanner.submitNotice).toBe(
+            'Scans are still waiting to be sent (1). Wait until they are sent, then save.',
+        );
 
         setOnline(true);
         await settle();
@@ -350,12 +389,17 @@ describe('qrScanner offline queue: submit guard', () => {
         await warn.scanner.handleScanResult('W-1', 'manual');
         guarded.submit();
 
-        expect(window.confirm).toHaveBeenCalledWith('Scans are still waiting to be sent (1). Saving now leaves them out. Save anyway?');
+        expect(window.confirm).toHaveBeenCalledWith(
+            'Scans are still waiting to be sent (1). Saving now leaves them out. Save anyway?',
+        );
         expect(guarded.submitted).toHaveBeenCalledTimes(1);
 
         clearDocument();
         window.confirm = vi.fn();
-        const off = mountQueued({ respond: () => new Promise(() => {}), offlineQueue: { submitGuard: 'off', key: 'k2' } });
+        const off = mountQueued({
+            respond: () => new Promise(() => {}),
+            offlineQueue: { submitGuard: 'off', key: 'k2' },
+        });
         const free = withForm(off.scanner);
         await settle();
         await off.scanner.handleScanResult('O-1', 'manual');

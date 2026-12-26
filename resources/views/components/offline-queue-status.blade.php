@@ -45,7 +45,7 @@
         <span class="fi-qr-queue-dot" aria-hidden="true"></span>
         <span>{{ __('filament-qr-code::ui.queue_failed') }}</span>
         <span class="fi-qr-queue-count" x-text="failedScans.length"></span>
-        <x-filament::icon icon="heroicon-m-chevron-down" class="fi-qr-queue-chevron" aria-hidden="true" />
+        <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::ChevronDown" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-queue-chevron" aria-hidden="true" />
     </button>
 
     <ul data-qr-part="queue.failed" class="fi-qr-queue-failed" x-bind:id="$id('qr-queue-failed')" x-show="failedOpen && failedScans.length > 0" x-cloak>
@@ -68,7 +68,7 @@
     </ul>
 
     <p data-qr-part="queue.submit-notice" class="fi-qr-queue-notice" role="alert" x-show="submitNotice !== ''" x-cloak>
-        <x-filament::icon icon="heroicon-m-exclamation-circle" aria-hidden="true" />
+        <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::ExclamationCircle" :size="\Filament\Support\Enums\IconSize::Medium" aria-hidden="true" />
         <span x-text="submitNotice"></span>
     </p>
 </div>

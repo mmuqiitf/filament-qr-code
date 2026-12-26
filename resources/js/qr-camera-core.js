@@ -137,7 +137,7 @@ export function syncReticleToQrbox(viewfinderElement, qrbox) {
     }
 
     const width = typeof qrbox === 'number' ? qrbox : qrbox.width;
-    const height = typeof qrbox === 'number' ? qrbox : (qrbox.height || qrbox.width);
+    const height = typeof qrbox === 'number' ? qrbox : qrbox.height || qrbox.width;
 
     if (width) {
         box.style.width = `${Math.round(width)}px`;
@@ -205,7 +205,10 @@ export function selectPreferredCamera(devices, { preferRear = true, storageKey =
     return devices[0].id;
 }
 
-export function triggerFeedback(feedback, { sound = true, vibrate = true, frequency = 880, duration = 80, vibrateDuration = 100 } = {}) {
+export function triggerFeedback(
+    feedback,
+    { sound = true, vibrate = true, frequency = 880, duration = 80, vibrateDuration = 100 } = {},
+) {
     feedback?.trigger?.({
         sound,
         vibrate,
@@ -261,16 +264,19 @@ export async function cameraAccessGranted(nav = globalThis.navigator) {
  * callers keep only their empty-device policy (`requireDevices`) and
  * user-facing error strings.
  */
-export async function loadCameraDevices(component, {
-    Html5QrcodeClass,
-    preferRearCamera = true,
-    storageKey = null,
-    requireDevices = false,
-    emptyMessage = fallbackMessages.noCamerasMessage,
-    deniedMessage = fallbackMessages.cameraUnavailableMessage,
-    insecureMessage = fallbackMessages.insecureMessage,
-    fixedMessage = false,
-} = {}) {
+export async function loadCameraDevices(
+    component,
+    {
+        Html5QrcodeClass,
+        preferRearCamera = true,
+        storageKey = null,
+        requireDevices = false,
+        emptyMessage = fallbackMessages.noCamerasMessage,
+        deniedMessage = fallbackMessages.cameraUnavailableMessage,
+        insecureMessage = fallbackMessages.insecureMessage,
+        fixedMessage = false,
+    } = {},
+) {
     // Browsers block getUserMedia outside secure contexts with a generic
     // denial — explain the real requirement before the decoder even loads.
     if (typeof window !== 'undefined' && window.isSecureContext === false) {
@@ -470,9 +476,7 @@ export function extractFrameCodes(hits) {
     const seen = new Set();
 
     for (const item of list) {
-        const text = typeof item === 'string'
-            ? item
-            : (item?.decodedText ?? item?.rawValue ?? item?.text ?? '');
+        const text = typeof item === 'string' ? item : (item?.decodedText ?? item?.rawValue ?? item?.text ?? '');
 
         if (typeof text !== 'string' || text === '' || seen.has(text)) {
             continue;
@@ -675,9 +679,7 @@ export function applyZoom(instance, value) {
  * Alpine mixin state shared by the camera components.
  */
 export function refreshCameraControls(component, enabled = component.options?.cameraControls !== false) {
-    const caps = !enabled
-        ? { torch: false, zoom: null }
-        : cameraCapabilitiesFor(component.html5Qrcode);
+    const caps = !enabled ? { torch: false, zoom: null } : cameraCapabilitiesFor(component.html5Qrcode);
     component.cameraCaps = caps;
     component.torchOn = false;
     component.zoomLevel = caps.zoom ? caps.zoom.min : 1;
@@ -734,13 +736,10 @@ export async function stopCameraFeed(component, logLabel = 'scanner') {
  * Replaces the identical `triggerFeedback(qrFeedback, {...})` block
  * previously copied into every decode handler.
  */
-export function emitScanFeedback(feedback, {
-    sound = true,
-    vibrate = true,
-    beepFrequency = 880,
-    beepDurationMs = 80,
-    vibrateDurationMs = 100,
-} = {}) {
+export function emitScanFeedback(
+    feedback,
+    { sound = true, vibrate = true, beepFrequency = 880, beepDurationMs = 80, vibrateDurationMs = 100 } = {},
+) {
     triggerFeedback(feedback, {
         sound,
         vibrate,

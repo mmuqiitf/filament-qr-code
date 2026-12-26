@@ -16,7 +16,9 @@ const open = async (page) => {
     await page.goto('/workbench/offline-sequence-smoke');
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => {
-        Object.keys(localStorage).filter((key) => key.startsWith('fqc:queue:')).forEach((key) => localStorage.removeItem(key));
+        Object.keys(localStorage)
+            .filter((key) => key.startsWith('fqc:queue:'))
+            .forEach((key) => localStorage.removeItem(key));
     });
     await page.reload();
     await page.waitForLoadState('networkidle');
@@ -29,7 +31,10 @@ for (const theme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme: theme });
         });
 
-        test('queues linear steps offline, blocks non-linear sequences, halts on failure with retry/skip/discard, and completes once', async ({ page, context }) => {
+        test('queues linear steps offline, blocks non-linear sequences, halts on failure with retry/skip/discard, and completes once', async ({
+            page,
+            context,
+        }) => {
             await open(page);
             const linear = sequence(page, 0);
             const nonlinear = sequence(page, 1);
@@ -43,7 +48,9 @@ for (const theme of ['light', 'dark']) {
             await context.setOffline(true);
             await expect(part(nonlinear, 'offline.banner')).toBeVisible();
             await nonlinear.evaluate((el) => el.qrScanSequence.feed('PO-1', 'hardware'));
-            await expect(part(nonlinear, 'sequence.status')).toContainText('Scanning is blocked while this page is offline.');
+            await expect(part(nonlinear, 'sequence.status')).toContainText(
+                'Scanning is blocked while this page is offline.',
+            );
 
             await linear.evaluate((el) => el.qrScanSequence.feed('PO-10', 'hardware'));
             await linear.evaluate((el) => el.qrScanSequence.feed('BAD-SKU', 'hardware'));
@@ -75,7 +82,9 @@ for (const theme of ['light', 'dark']) {
             await expect(part(linear, 'sequence.step-halted')).toBeVisible({ timeout: 15_000 });
             await expect(part(linear, 'sequence.step-halted')).toContainText('BAD-SKU');
             await expect(linear.locator('input[data-qr-step="sku"]')).toBeVisible();
-            await expect(part(linear, 'sequence.step').nth(1).locator('[data-qr-part="sequence.step-pending"]')).toHaveCount(0);
+            await expect(
+                part(linear, 'sequence.step').nth(1).locator('[data-qr-part="sequence.step-pending"]'),
+            ).toHaveCount(0);
             await expect(part(linear, 'queue.headline')).toHaveText('Paused on SKU. Retry, skip, or discard.');
             await expect(part(linear, 'queue.badge')).toHaveText('2');
             await expect(page.getByTestId('submissions')).toHaveText('0');
@@ -91,7 +100,10 @@ for (const theme of ['light', 'dark']) {
             await expect(page.getByTestId('submissions')).toHaveText('1', { timeout: 15_000 });
         });
 
-        test('halted Retry stays paused and Skip/Discard resume or drop the batch cleanly', async ({ page, context }) => {
+        test('halted Retry stays paused and Skip/Discard resume or drop the batch cleanly', async ({
+            page,
+            context,
+        }) => {
             await open(page);
             const linear = sequence(page, 0);
 
@@ -126,18 +138,20 @@ for (const theme of ['light', 'dark']) {
             await linear.getByRole('button', { name: 'Skip scan BAD-SKU' }).click();
             await expect(part(linear, 'sequence.step-halted')).toBeHidden({ timeout: 15_000 });
             await expect(linear.locator('input[data-qr-step="sku"]')).toBeFocused();
-            await expect.poll(async () => JSON.parse(await page.getByTestId('receipt').textContent())).toEqual({
-                po: 'PO-10',
-                serial: 'SN-10',
-            });
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('receipt').textContent()))
+                .toEqual({
+                    po: 'PO-10',
+                    serial: 'SN-10',
+                });
             await expect(page.getByTestId('submissions')).toHaveText('0');
 
             // Scanning valid SKU-10 now completes the sequence and calls autoSubmit() once!
             await linear.evaluate((el) => el.qrScanSequence.feed('SKU-10', 'hardware'));
             await expect(page.getByTestId('submissions')).toHaveText('1', { timeout: 15_000 });
-            await expect.poll(async () => JSON.parse(await page.getByTestId('completed').textContent())).toEqual([
-                { po: 'PO-10', sku: 'SKU-10', serial: 'SN-10' },
-            ]);
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('completed').textContent()))
+                .toEqual([{ po: 'PO-10', sku: 'SKU-10', serial: 'SN-10' }]);
             expect(await page.evaluate(() => window.__seqCompleted)).toEqual([
                 { results: { po: 'PO-10', sku: 'SKU-10', serial: 'SN-10' }, submitted: true },
             ]);
@@ -147,7 +161,10 @@ for (const theme of ['light', 'dark']) {
             await expect(page.getByTestId('saves')).toHaveText('1');
         });
 
-        test('discard drops the halted batch and 419 pauses while preserving queued steps', async ({ page, context }) => {
+        test('discard drops the halted batch and 419 pauses while preserving queued steps', async ({
+            page,
+            context,
+        }) => {
             await open(page);
             const linear = sequence(page, 0);
 
@@ -185,17 +202,24 @@ for (const theme of ['light', 'dark']) {
             await expect(part(linear, 'sequence.step-halted')).toBeHidden();
             await expect(part(linear, 'queue.badge')).toBeHidden();
             await expect(linear).not.toHaveAttribute('data-qr-queue-pending', 'true');
-            await expect.poll(async () => JSON.parse(await page.getByTestId('receipt').textContent())).toEqual({ po: 'PO-1' });
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('receipt').textContent()))
+                .toEqual({ po: 'PO-1' });
         });
 
-        test('queues counted repeat(n) with finishWith offline, removes pending items, and halts/skips cleanly', async ({ page, context }) => {
+        test('queues counted repeat(n) with finishWith offline, removes pending items, and halts/skips cleanly', async ({
+            page,
+            context,
+        }) => {
             await open(page);
             const repeat = sequence(page, 2);
             const serialsStep = part(repeat, 'sequence.step').nth(1);
 
             await page.evaluate(() => {
                 window.__repeatCompleted = [];
-                window.addEventListener('qr-sequence-completed', (event) => window.__repeatCompleted.push(event.detail));
+                window.addEventListener('qr-sequence-completed', (event) =>
+                    window.__repeatCompleted.push(event.detail),
+                );
             });
 
             await context.setOffline(true);
@@ -228,9 +252,9 @@ for (const theme of ['light', 'dark']) {
             await expect(part(repeat, 'queue.badge')).toHaveText('5');
             await expect(repeat).not.toHaveAttribute('data-qr-queue-pending', 'true');
             await expect(part(repeat, 'sequence.step-pending')).toHaveCount(0);
-            await expect.poll(async () => JSON.parse(await page.getByTestId('repeat-completed').textContent())).toEqual([
-                { po: 'PO-5', serials: ['SN-1', 'SN-2'], box: 'BOX-5' },
-            ]);
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('repeat-completed').textContent()))
+                .toEqual([{ po: 'PO-5', serials: ['SN-1', 'SN-2'], box: 'BOX-5' }]);
             expect(await page.evaluate(() => window.__repeatCompleted)).toHaveLength(1);
 
             // Reload and test halt + skip inside repeat(n) followed by Done button completion.
@@ -264,11 +288,13 @@ for (const theme of ['light', 'dark']) {
             await repeatHalt.evaluate((el) => el.qrScanSequence.feed('BOX-6', 'hardware'));
 
             await expect(page.getByTestId('repeat-submissions')).toHaveText('1', { timeout: 15_000 });
-            await expect.poll(async () => JSON.parse(await page.getByTestId('repeat-receipt').textContent())).toEqual({
-                po: 'PO-6',
-                serials: ['SN-10', 'SN-11'],
-                box: 'BOX-6',
-            });
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('repeat-receipt').textContent()))
+                .toEqual({
+                    po: 'PO-6',
+                    serials: ['SN-10', 'SN-11'],
+                    box: 'BOX-6',
+                });
         });
     });
 }

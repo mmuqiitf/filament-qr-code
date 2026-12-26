@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Tables\Actions;
 
 use Filament\Actions\Action;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Mmuqiitf\FilamentQrCode\Concerns\HasQrDownload;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -19,7 +20,7 @@ class DownloadQrAction extends Action
 
         $this->name('download_qr');
         $this->label(__('filament-qr-code::ui.download_qr_code'));
-        $this->icon('heroicon-o-arrow-down-tray');
+        $this->icon(Heroicon::OutlinedArrowDownTray);
         $this->color('gray');
 
         $this->action(function (?Model $record): ?StreamedResponse {

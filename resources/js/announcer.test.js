@@ -100,9 +100,16 @@ describe('announcerMixin', () => {
 });
 
 function mountCollector(options = {}) {
-    return mountComponent(qrCollectorComponent({
-        sound: false, vibrate: false, hardwareScanner: false, delayBetweenScansMs: 0, ...options,
-    }), { element: document.body });
+    return mountComponent(
+        qrCollectorComponent({
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            delayBetweenScansMs: 0,
+            ...options,
+        }),
+        { element: document.body },
+    );
 }
 
 // delayBetweenScansMs 0 still releases the processing lock on a timer.
@@ -123,7 +130,9 @@ describe('collector announcements', () => {
 
     it('announces a duplicate as rejected, once while the code stays in view', () => {
         const collector = mountCollector();
-        const rejected = formatMessage(fallbackMessages.rejectedAnnouncement, { reason: fallbackMessages.duplicateMessage });
+        const rejected = formatMessage(fallbackMessages.rejectedAnnouncement, {
+            reason: fallbackMessages.duplicateMessage,
+        });
 
         scan(collector, 'A-1');
         scan(collector, 'A-2');
@@ -139,7 +148,9 @@ describe('collector announcements', () => {
         scan(collector, 'A-1');
         scan(collector, 'A-1');
 
-        expect(collector.announcement).toBe(formatMessage(fallbackMessages.addedAnnouncement, { code: 'A-1', count: 1 }));
+        expect(collector.announcement).toBe(
+            formatMessage(fallbackMessages.addedAnnouncement, { code: 'A-1', count: 1 }),
+        );
     });
 
     it('stays silent when announcements are off', () => {
@@ -152,19 +163,32 @@ describe('collector announcements', () => {
 
     it('reads custom text from the server, falling back to the default on null', async () => {
         const wire = createWireSpy({ respond: (key, method, args) => (args.code === 'A-1' ? 'Box A-1 in' : null) });
-        const collector = mountComponent(qrCollectorComponent({
-            sound: false, vibrate: false, hardwareScanner: false, delayBetweenScansMs: 0,
-            customAnnouncements: true, componentKey: 'form.codes',
-        }), { element: document.body, wire });
+        const collector = mountComponent(
+            qrCollectorComponent({
+                sound: false,
+                vibrate: false,
+                hardwareScanner: false,
+                delayBetweenScansMs: 0,
+                customAnnouncements: true,
+                componentKey: 'form.codes',
+            }),
+            { element: document.body, wire },
+        );
 
         scan(collector, 'A-1');
         await vi.runAllTimersAsync();
         expect(collector.announcement).toBe('Box A-1 in');
-        expect(wire.methodCalls[0]).toEqual(['form.codes', 'announceScan', { code: 'A-1', accepted: true, reason: null, field: null }]);
+        expect(wire.methodCalls[0]).toEqual([
+            'form.codes',
+            'announceScan',
+            { code: 'A-1', accepted: true, reason: null, field: null },
+        ]);
 
         scan(collector, 'A-2');
         await vi.runAllTimersAsync();
-        expect(collector.announcement).toBe(formatMessage(fallbackMessages.addedAnnouncement, { code: 'A-2', count: 2 }));
+        expect(collector.announcement).toBe(
+            formatMessage(fallbackMessages.addedAnnouncement, { code: 'A-2', count: 2 }),
+        );
     });
 
     it('uses the translated decoder error from the payload', async () => {
@@ -176,14 +200,24 @@ describe('collector announcements', () => {
     });
 });
 
-const fields = [{ key: 'po', label: 'PO' }, { key: 'sku', label: 'SKU' }];
+const fields = [
+    { key: 'po', label: 'PO' },
+    { key: 'sku', label: 'SKU' },
+];
 
 function mountSequence(options = {}, respond = null) {
     const wire = createWireSpy({ respond: respond ?? (() => null) });
 
-    return mountComponent(qrScanSequenceComponent({
-        fields, sound: false, vibrate: false, hardwareScanner: false, ...options,
-    }), { element: document.body, wire });
+    return mountComponent(
+        qrScanSequenceComponent({
+            fields,
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            ...options,
+        }),
+        { element: document.body, wire },
+    );
 }
 
 describe('sequence announcements', () => {
@@ -199,9 +233,17 @@ describe('sequence announcements', () => {
     });
 
     it('announces a server rejection with its reason', async () => {
-        const sequence = mountSequence({ serverCheck: true, componentKey: 'form.receipt', rejectedAnnouncement: 'Ditolak: :reason' }, () => ({
-            passes: false, code: 'X', step: 'po', next_step: 'po', message: 'Unknown PO', values: {},
-        }));
+        const sequence = mountSequence(
+            { serverCheck: true, componentKey: 'form.receipt', rejectedAnnouncement: 'Ditolak: :reason' },
+            () => ({
+                passes: false,
+                code: 'X',
+                step: 'po',
+                next_step: 'po',
+                message: 'Unknown PO',
+                values: {},
+            }),
+        );
 
         await sequence.processScan('X', 'hardware');
 
@@ -210,7 +252,12 @@ describe('sequence announcements', () => {
 
     it('announces a server-accepted step', async () => {
         const sequence = mountSequence({ serverCheck: true, componentKey: 'form.receipt' }, (key, method, args) => ({
-            passes: true, code: args.code, step: 'po', next_step: 'sku', values: { po: args.code }, skipped: [],
+            passes: true,
+            code: args.code,
+            step: 'po',
+            next_step: 'sku',
+            values: { po: args.code },
+            skipped: [],
         }));
 
         await sequence.processScan('PO-9', 'hardware');
@@ -227,9 +274,10 @@ describe('sequence announcements', () => {
     });
 
     it('reads custom text for a step from the server', async () => {
-        const sequence = mountSequence({ customAnnouncements: true, componentKey: 'form.receipt' }, (key, method, args) => (
-            method === 'announceScan' ? `Step ${args.field}: ${args.code}` : null
-        ));
+        const sequence = mountSequence(
+            { customAnnouncements: true, componentKey: 'form.receipt' },
+            (key, method, args) => (method === 'announceScan' ? `Step ${args.field}: ${args.code}` : null),
+        );
 
         sequence.processScan('PO-1', 'hardware');
         await vi.runAllTimersAsync();
@@ -273,9 +321,13 @@ describe('rejected scans are never announced as added', () => {
 
     it('sequence: a server rejection is announced once the result is known, as rejected only', async () => {
         let resolve;
-        const sequence = mountSequence({ serverCheck: true, componentKey: 'form.receipt' }, () => new Promise((done) => {
-            resolve = done;
-        }));
+        const sequence = mountSequence(
+            { serverCheck: true, componentKey: 'form.receipt' },
+            () =>
+                new Promise((done) => {
+                    resolve = done;
+                }),
+        );
         const outcomes = recordAnnouncements(sequence);
 
         const pending = sequence.processScan('BAD-1', 'hardware');

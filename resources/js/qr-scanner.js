@@ -22,7 +22,13 @@ import {
 } from './qr-camera-core.js';
 import { createScanDeduper, normalizeCode, requestScanCheck } from './scan-pipeline.js';
 import { FLASH_CLASSES, flashElement, playOutcomeFeedback } from './feedback.js';
-import { changedKeys, feedSource, listenForControlEvents, observeOptions, readOptionsAttribute } from './runtime-control.js';
+import {
+    changedKeys,
+    feedSource,
+    listenForControlEvents,
+    observeOptions,
+    readOptionsAttribute,
+} from './runtime-control.js';
 import { bindOnlineState, offlineBlockResult, rememberRejection } from './online-state.js';
 import { createScanQueue } from './scanner-offline-queue.js';
 import { offlineQueueUiMixin } from './queue-ui.js';
@@ -64,7 +70,16 @@ const DEFAULT_OPTIONS = {
     offline: 'banner',
 };
 
-const ROUTER_OPTIONS = ['hardwareScanner', 'hardwareScope', 'burstThresholdMs', 'minFastKeys', 'minBarcodeLength', 'terminators', 'scanTimeoutMs', 'preventSubmit'];
+const ROUTER_OPTIONS = [
+    'hardwareScanner',
+    'hardwareScope',
+    'burstThresholdMs',
+    'minFastKeys',
+    'minBarcodeLength',
+    'terminators',
+    'scanTimeoutMs',
+    'preventSubmit',
+];
 
 function definedOnly(options) {
     return Object.fromEntries(Object.entries(options ?? {}).filter(([, value]) => value !== undefined));
@@ -115,7 +130,11 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         init() {
             // The view keeps x-data constant and renders options on data-qr-options:
             // a changed x-data would make Alpine re-create the component on morph.
-            const { statePath: renderedStatePath = null, cameraStorageKey = null, ...rendered } = readOptionsAttribute(this.fieldElement()) ?? {};
+            const {
+                statePath: renderedStatePath = null,
+                cameraStorageKey = null,
+                ...rendered
+            } = readOptionsAttribute(this.fieldElement()) ?? {};
             this.options = { ...this.options, ...definedOnly(rendered) };
             this.statePath = this.statePath ?? renderedStatePath;
             bindOnlineState(this);
@@ -147,14 +166,17 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 }
             });
 
-            this.stopListeningForControls = listenForControlEvents({
-                'qr-scanner-feed': ({ code, source }) => this.feed(code, source),
-                'qr-scanner-pause': () => this.pause(),
-                'qr-scanner-resume': () => this.resumeScanning(),
-                'qr-scanner-reset': () => this.reset(),
-                'qr-scanner-refresh': () => this.refreshOptions(),
-                'qr-scanner-set-options': ({ options: changes }) => this.setOptions(changes ?? {}),
-            }, () => this.identities());
+            this.stopListeningForControls = listenForControlEvents(
+                {
+                    'qr-scanner-feed': ({ code, source }) => this.feed(code, source),
+                    'qr-scanner-pause': () => this.pause(),
+                    'qr-scanner-resume': () => this.resumeScanning(),
+                    'qr-scanner-reset': () => this.reset(),
+                    'qr-scanner-refresh': () => this.refreshOptions(),
+                    'qr-scanner-set-options': ({ options: changes }) => this.setOptions(changes ?? {}),
+                },
+                () => this.identities(),
+            );
 
             this.fieldElement().qrScanner = this.controlApi();
         },
@@ -305,7 +327,15 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 return;
             }
 
-            const { burstThresholdMs, minFastKeys, minBarcodeLength, terminators, scanTimeoutMs, preventSubmit, hardwareScope } = this.options;
+            const {
+                burstThresholdMs,
+                minFastKeys,
+                minBarcodeLength,
+                terminators,
+                scanTimeoutMs,
+                preventSubmit,
+                hardwareScope,
+            } = this.options;
 
             this.unregisterTarget = inputRouter().register({
                 id: `${this.scannerElementId}-${Math.random().toString(36).slice(2)}`,
@@ -313,7 +343,14 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 name: this.fieldElement().getAttribute('data-field-name') || null,
                 kind: 'field',
                 scope: hardwareScope === 'page' ? 'page' : 'focus',
-                detection: { burstThresholdMs, minFastKeys, minBarcodeLength, terminators, scanTimeoutMs, preventSubmit },
+                detection: {
+                    burstThresholdMs,
+                    minFastKeys,
+                    minBarcodeLength,
+                    terminators,
+                    scanTimeoutMs,
+                    preventSubmit,
+                },
                 accept: () => !this.isChecking && !this.isFrameProcessing && !this.isPaused,
                 hold: (scannedValue) => this.holdScan(scannedValue, 'hardware'),
                 isModalOpen: () => this.isModalOpen,
@@ -328,7 +365,11 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 return this.statePath;
             }
 
-            return readWireModelPath(this.fieldElement().querySelector('input')) || readWireModelPath(this.fieldElement()) || '';
+            return (
+                readWireModelPath(this.fieldElement().querySelector('input')) ||
+                readWireModelPath(this.fieldElement()) ||
+                ''
+            );
         },
 
         openScannerModal() {
@@ -404,7 +445,12 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         },
 
         currentQrbox() {
-            return resolveQrboxFor(this.scannerElementId, this.options.qrbox, this.options.formats, this.options.scanRegion);
+            return resolveQrboxFor(
+                this.scannerElementId,
+                this.options.qrbox,
+                this.options.formats,
+                this.options.scanRegion,
+            );
         },
 
         async startScan(run = null) {
@@ -437,27 +483,36 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                     this.scannerElementId,
                     this.options.formats,
                     decoder.Html5Qrcode,
-                    decoderFormats
+                    decoderFormats,
                 );
             }
 
             const config = {
                 fps: this.options.fps,
                 qrbox: this.currentQrbox(),
-                ...(this.isMultiCodeCamera() ? { multiCode: true, onResults: (hits) => this.onCameraDecodeFrame(hits) } : {}),
+                ...(this.isMultiCodeCamera()
+                    ? { multiCode: true, onResults: (hits) => this.onCameraDecodeFrame(hits) }
+                    : {}),
             };
 
             try {
-                if (!(await startCameraFeed(this, () => this.html5Qrcode.start(
-                    this.selectedDeviceId,
-                    config,
-                    (decodedText) => {
-                        this.onCameraDecode(decodedText);
-                    },
-                    () => {
-                        // Frame scan error (no QR/barcode detected in frame), silent ignore
-                    }
-                ), run))) {
+                if (
+                    !(await startCameraFeed(
+                        this,
+                        () =>
+                            this.html5Qrcode.start(
+                                this.selectedDeviceId,
+                                config,
+                                (decodedText) => {
+                                    this.onCameraDecode(decodedText);
+                                },
+                                () => {
+                                    // Frame scan error (no QR/barcode detected in frame), silent ignore
+                                },
+                            ),
+                        run,
+                    ))
+                ) {
                     return;
                 }
 
@@ -498,7 +553,9 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             const { serverCheck, componentKey, cooldownMs, mode, scanFailedMessage } = this.options;
 
             if (deduper.isDuplicate(code, cooldownMs, { multi: this.isMultiCodeCamera() })) {
-                window.dispatchEvent(new CustomEvent('qr-scan-duplicate', { detail: { value: code, field, source, mode } }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-duplicate', { detail: { value: code, field, source, mode } }),
+                );
 
                 return { passes: false, ignored: true };
             }
@@ -520,11 +577,20 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             this.isChecking = true;
 
             try {
-                const result = await requestScanCheck(this.$wire, { componentKey, code, source, scanFailedMessage, scanId });
+                const result = await requestScanCheck(this.$wire, {
+                    componentKey,
+                    code,
+                    source,
+                    scanFailedMessage,
+                    scanId,
+                });
 
                 // Lost on the way (or the server is still busy with it): keep it,
                 // under the same id, so a scan that did land is not applied twice.
-                if (this.offlineQueue && (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight)) {
+                if (
+                    this.offlineQueue &&
+                    (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight)
+                ) {
                     return this.queueScan({ id: scanId, code, source, queuedAt: scannedAt }, field, { failed: true });
                 }
 
@@ -660,9 +726,11 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         },
 
         dispatchDropped(code, source) {
-            window.dispatchEvent(new CustomEvent('qr-scan-dropped', {
-                detail: { value: code, field: this.fieldName(), source },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-scan-dropped', {
+                    detail: { value: code, field: this.fieldName(), source },
+                }),
+            );
         },
 
         fieldName() {
@@ -824,9 +892,11 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             this.announceAccepted(code);
 
             const { nextField, mode } = this.options;
-            window.dispatchEvent(new CustomEvent('qr-scanned', {
-                detail: { value: code, field, nextField, source, mode },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-scanned', {
+                    detail: { value: code, field, nextField, source, mode },
+                }),
+            );
             this.announceListenerDelivery(code, source, field);
 
             if (nextField) {
@@ -865,10 +935,16 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             }
 
             const extra = replayed ? { replayed: true } : {};
-            window.dispatchEvent(new CustomEvent('qr-scan-accepted', { detail: { value: code, field, source, recordKey, mode, ...extra } }));
-            window.dispatchEvent(new CustomEvent('qr-scanned', {
-                detail: { value: code, field, nextField, source, recordKey, mode, ...extra },
-            }));
+            window.dispatchEvent(
+                new CustomEvent('qr-scan-accepted', {
+                    detail: { value: code, field, source, recordKey, mode, ...extra },
+                }),
+            );
+            window.dispatchEvent(
+                new CustomEvent('qr-scanned', {
+                    detail: { value: code, field, nextField, source, recordKey, mode, ...extra },
+                }),
+            );
 
             if (replayed) {
                 return;
@@ -883,7 +959,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
         announceAccepted(code) {
             const messages = messagesFrom(this.options);
-            const fallback = formatMessage(messages.fieldAddedAnnouncement, { code, field: this.options.fieldLabel ?? '' });
+            const fallback = formatMessage(messages.fieldAddedAnnouncement, {
+                code,
+                field: this.options.fieldLabel ?? '',
+            });
 
             return this.announceScan(this.options, { code, accepted: true, fallback });
         },
@@ -893,7 +972,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             const reason = message || messages.scanRejectedMessage;
 
             return this.announceScan(this.options, {
-                code, accepted: false, reason, fallback: formatMessage(messages.rejectedAnnouncement, { reason }),
+                code,
+                accepted: false,
+                reason,
+                fallback: formatMessage(messages.rejectedAnnouncement, { reason }),
             });
         },
 
@@ -914,7 +996,11 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             // operator may be gone or busy with the next item: no beep, no pause, no
             // clearing of what is in the field now, and the summary is announced once.
             if (replayed) {
-                window.dispatchEvent(new CustomEvent('qr-scan-rejected', { detail: { value: code, field, source, message, mode, replayed: true } }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-rejected', {
+                        detail: { value: code, field, source, message, mode, replayed: true },
+                    }),
+                );
 
                 return;
             }
@@ -928,7 +1014,12 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             // when the check itself failed.
             this.rejectionReasons = rememberRejection(this.rejectionReasons, message);
 
-            if (this.isContinuous() || (this.options.gs1 && checked === false) || this.offlineMode === 'block' || (this.offlineQueue && checked === false)) {
+            if (
+                this.isContinuous() ||
+                (this.options.gs1 && checked === false) ||
+                this.offlineMode === 'block' ||
+                (this.offlineQueue && checked === false)
+            ) {
                 this.rejectionMessage = message ?? '';
             }
 
@@ -945,23 +1036,26 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
             this.announceRejected(code, message);
 
-            window.dispatchEvent(new CustomEvent('qr-scan-rejected', { detail: { value: code, field, source, message, mode } }));
+            window.dispatchEvent(
+                new CustomEvent('qr-scan-rejected', { detail: { value: code, field, source, message, mode } }),
+            );
         },
 
         setUpOfflineQueue() {
             const { serverCheck, componentKey, scanFailedMessage } = this.options;
 
-            const queue = this.offlineMode === 'queue' && serverCheck
-                ? createScanQueue({
-                    options: this.options,
-                    wire: this.$wire,
-                    componentKey,
-                    scanFailedMessage,
-                    single: () => this.queueSingle(),
-                    ...this.queueHandlers(),
-                    onSettled: (entry, result) => this.settleQueuedScan(entry, result),
-                })
-                : null;
+            const queue =
+                this.offlineMode === 'queue' && serverCheck
+                    ? createScanQueue({
+                          options: this.options,
+                          wire: this.$wire,
+                          componentKey,
+                          scanFailedMessage,
+                          single: () => this.queueSingle(),
+                          ...this.queueHandlers(),
+                          onSettled: (entry, result) => this.settleQueuedScan(entry, result),
+                      })
+                    : null;
 
             if (queue) {
                 this.attachQueue(queue);
@@ -997,7 +1091,15 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
             const held = this.holdForQueue(scan, { failed });
 
             if (!held.ok) {
-                const rejected = { passes: false, code, source, message: this.offlineQueue.fullMessage, recordKey: null, checked: false, failure: null };
+                const rejected = {
+                    passes: false,
+                    code,
+                    source,
+                    message: this.offlineQueue.fullMessage,
+                    recordKey: null,
+                    checked: false,
+                    failure: null,
+                };
                 this.applyRejected(rejected, field);
 
                 return rejected;
@@ -1022,19 +1124,21 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                     this.applyRejected(settled, field, { replayed: true });
                 }
 
-                window.dispatchEvent(new CustomEvent('qr-scan-replayed', {
-                    detail: {
-                        value: settled.code,
-                        field,
-                        source: entry.source,
-                        scanId: entry.id,
-                        queuedAt: entry.queuedAt,
-                        passes: settled.passes === true,
-                        duplicate: settled.duplicate === true,
-                        message: settled.message ?? null,
-                        queued: this.queuedCount,
-                    },
-                }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-replayed', {
+                        detail: {
+                            value: settled.code,
+                            field,
+                            source: entry.source,
+                            scanId: entry.id,
+                            queuedAt: entry.queuedAt,
+                            passes: settled.passes === true,
+                            duplicate: settled.duplicate === true,
+                            message: settled.message ?? null,
+                            queued: this.queuedCount,
+                        },
+                    }),
+                );
             }
 
             this.queueSettled(entry, result);
@@ -1081,7 +1185,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                     this.scannerElementId,
                     this.options.formats,
                     decoder.Html5Qrcode,
-                    decoder.Html5QrcodeSupportedFormats
+                    decoder.Html5QrcodeSupportedFormats,
                 );
             }
 
@@ -1100,7 +1204,7 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                     this.scannerElementId,
                     this.options.formats,
                     decoder.Html5Qrcode,
-                    decoder.Html5QrcodeSupportedFormats
+                    decoder.Html5QrcodeSupportedFormats,
                 );
             }
 

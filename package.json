@@ -4,20 +4,20 @@
     "scripts": {
         "dev": "vite",
         "build": "vite build && vite build --config vite.decoder.config.js",
+        "format": "prettier --write 'resources/{js,css}/**/*.{js,css}' 'tests/Browser/**/*.js' '*.config.js'",
+        "format:check": "prettier --check 'resources/{js,css}/**/*.{js,css}' 'tests/Browser/**/*.js' '*.config.js'",
         "test": "vitest run",
         "test:browser": "playwright test"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
-        "@playwright/test": "~1.66.0",
-        "happy-dom": "^21.0.3",
-        "vite": "^8.4.4",
+        "@playwright/test": "~1.66.1",
+        "happy-dom": "^21.0.4",
+        "prettier": "^3.10.3",
+        "vite": "^8.4.6",
         "vitest": "^5.1.2"
     },
     "dependencies": {
         "html5-qrcode": "^2.3.9"
-    },
-    "allowScripts": {
-        "esbuild@0.25.12": true
     }
 }

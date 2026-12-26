@@ -7,7 +7,7 @@ class QrFeedback {
     }
 
     getAudioContext() {
-        if (!this.audioCtx && (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext))) {
+        if (!this.audioCtx && typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             this.audioCtx = new AudioContextClass();
         }
@@ -30,13 +30,13 @@ class QrFeedback {
             osc.frequency.setValueAtTime(frequency, ctx.currentTime);
 
             gain.gain.setValueAtTime(0.15, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + (durationMs / 1000));
+            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + durationMs / 1000);
 
             osc.connect(gain);
             gain.connect(ctx.destination);
 
             osc.start();
-            osc.stop(ctx.currentTime + (durationMs / 1000));
+            osc.stop(ctx.currentTime + durationMs / 1000);
         } catch (e) {
             console.debug('Audio feedback error:', e);
         }

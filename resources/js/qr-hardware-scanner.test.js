@@ -1,8 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import {
-    createHardwareScannerHandler,
-    sanitizeScannedValue,
-} from './qr-hardware-scanner.js';
+import { createHardwareScannerHandler, sanitizeScannedValue } from './qr-hardware-scanner.js';
 import { qrFeedback } from './audio-feedback.js';
 
 const GLOBAL_KEY = '__filamentQrCodeGlobalHardwareListeners';
@@ -192,7 +189,10 @@ describe('burst timing: scanner speed on average, not a few fast pairs', () => {
 
         // "mirror scratch": rollover pairs at 30 ms among 90-140 ms gaps.
         const gaps = [0, 30, 120, 30, 110, 30, 140, 90, 30, 100, 30, 120, 90, 30];
-        typeTimed(handler, [...'mirror scratch'].map((key, index) => [key, gaps[index]]));
+        typeTimed(
+            handler,
+            [...'mirror scratch'].map((key, index) => [key, gaps[index]]),
+        );
         vi.advanceTimersByTime(300);
         handler.handleKeyDown(keyEvent('Enter'));
 
@@ -206,10 +206,14 @@ describe('burst timing: scanner speed on average, not a few fast pairs', () => {
         const handler = createHardwareScannerHandler({ onScan: (value) => seen.push(value) });
 
         typeTimed(handler, [
-            ['Shift', 0], ['D', 4],
-            ['Shift', 20], ['O', 4],
-            ['Shift', 70], ['N', 4],
-            ['Shift', 20], ['E', 4],
+            ['Shift', 0],
+            ['D', 4],
+            ['Shift', 20],
+            ['O', 4],
+            ['Shift', 70],
+            ['N', 4],
+            ['Shift', 20],
+            ['E', 4],
         ]);
         vi.advanceTimersByTime(20);
 
@@ -223,7 +227,12 @@ describe('burst timing: scanner speed on average, not a few fast pairs', () => {
         const seen = [];
         const handler = createHardwareScannerHandler({ onScan: (value) => seen.push(value) });
 
-        typeTimed(handler, [['D', 0], ['O', 40], ['N', 65], ['E', 35]]);
+        typeTimed(handler, [
+            ['D', 0],
+            ['O', 40],
+            ['N', 65],
+            ['E', 35],
+        ]);
         vi.advanceTimersByTime(40);
 
         expect(handler.handleKeyDown(keyEvent('Enter'))).toBe(true);

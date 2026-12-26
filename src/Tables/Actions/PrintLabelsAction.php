@@ -6,6 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Tables\Actions;
 
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Livewire\Component;
@@ -21,7 +22,7 @@ class PrintLabelsAction extends Action
 
         $this->name('print_labels');
         $this->label(__('filament-qr-code::ui.print_labels'));
-        $this->icon('heroicon-o-printer');
+        $this->icon(Heroicon::OutlinedPrinter);
         $this->color('gray');
 
         $this->action(function (?Model $record, Component $livewire): void {

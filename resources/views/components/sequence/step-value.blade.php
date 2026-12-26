@@ -7,7 +7,7 @@
             >
                 <span class="fi-qr-collector-pending-code" x-text="pendingForStep(f.key)?.code ?? ''"></span>
                 <span class="fi-qr-collector-pending-state">
-                    <x-filament::icon icon="heroicon-m-clock" class="fi-qr-collector-pending-icon" aria-hidden="true" />
+                    <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::Clock" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-collector-pending-icon" aria-hidden="true" />
                     <span>{{ __('filament-qr-code::ui.queue_held') }}</span>
                 </span>
             </div>
@@ -49,7 +49,7 @@
                         class="fi-qr-sequence-repeat-pending"
                         title="{{ __('filament-qr-code::ui.queue_held') }}"
                     >
-                        <x-filament::icon icon="heroicon-m-clock" class="fi-qr-collector-pending-icon" aria-hidden="true" />
+                        <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::Clock" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-collector-pending-icon" aria-hidden="true" />
                         <span x-text="scan.code"></span>
                         <span class="sr-only">{{ __('filament-qr-code::ui.queue_held') }}</span>
                         <button
@@ -67,7 +67,7 @@
                         class="fi-qr-sequence-repeat-pending"
                         title="{{ __('filament-qr-code::ui.queue_held') }}"
                     >
-                        <x-filament::icon icon="heroicon-m-clock" class="fi-qr-collector-pending-icon" aria-hidden="true" />
+                        <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::Clock" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-collector-pending-icon" aria-hidden="true" />
                         <span x-text="pendingFinishForStep(f.key)?.code || '{{ __('filament-qr-code::ui.done') }}'"></span>
                         <span class="sr-only">{{ __('filament-qr-code::ui.queue_held') }}</span>
                         <button

@@ -7,7 +7,8 @@ import { mountComponent } from './alpine-test-harness.js';
 // server rejects (rejectWhen(), gs1()) must not also submit the form, which
 // would bury the reason under required-field errors.
 function mountTyped({ commit, serverCheck = true, mode = 'single' } = {}) {
-    document.body.innerHTML = '<form><div data-field-name="label"><input type="text" wire:model="data.label"></div><button>Go</button></form>';
+    document.body.innerHTML =
+        '<form><div data-field-name="label"><input type="text" wire:model="data.label"></div><button>Go</button></form>';
     const form = document.querySelector('form');
     form.requestSubmit = vi.fn();
     const element = document.querySelector('[data-field-name="label"]');
@@ -19,7 +20,15 @@ function mountTyped({ commit, serverCheck = true, mode = 'single' } = {}) {
         callSchemaComponentMethod: vi.fn(),
     };
     const scanner = mountComponent(
-        qrScannerComponent({ statePath: 'data.label', sound: false, vibrate: false, hardwareScanner: false, serverCheck, componentKey: 'form.label', mode }),
+        qrScannerComponent({
+            statePath: 'data.label',
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            serverCheck,
+            componentKey: 'form.label',
+            mode,
+        }),
         { element, wire },
     );
     const input = element.querySelector('input');
@@ -42,7 +51,11 @@ describe('Enter on a typed scanner value', () => {
         const { scanner, form, input, enter } = mountTyped({
             commit: (state) => {
                 state['data.label'] = null;
-                window.dispatchEvent(new CustomEvent('qr-scan-rejected', { detail: { message: 'Plain product barcode, not a GS1 label' } }));
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-rejected', {
+                        detail: { message: 'Plain product barcode, not a GS1 label' },
+                    }),
+                );
             },
         });
         scanner.value = '8901234567074';
@@ -69,7 +82,11 @@ describe('Enter on a typed scanner value', () => {
     });
 
     it('treats a typed value the server cleared as rejected', async () => {
-        const { scanner, form, input } = mountTyped({ commit: (state) => { state['data.label'] = null; } });
+        const { scanner, form, input } = mountTyped({
+            commit: (state) => {
+                state['data.label'] = null;
+            },
+        });
         scanner.value = 'BAD-1';
 
         await scanner.submitTyped({ ...enterEvent(input), preventDefault: vi.fn() });
@@ -94,18 +111,21 @@ describe('Enter on a typed scanner value', () => {
 });
 
 describe('Enter on a typed value in continuous mode', () => {
-    it.each([[true], [false]])('feeds the typed code as a manual scan and never submits (server checks: %s)', async (serverCheck) => {
-        const { scanner, wire, form, input } = mountTyped({ mode: 'continuous', serverCheck });
-        const handled = vi.spyOn(scanner, 'handleScanResult').mockResolvedValue({ passes: true, code: 'PRD-1001' });
-        scanner.value = ' PRD-1001 ';
-        const preventDefault = vi.fn();
+    it.each([[true], [false]])(
+        'feeds the typed code as a manual scan and never submits (server checks: %s)',
+        async (serverCheck) => {
+            const { scanner, wire, form, input } = mountTyped({ mode: 'continuous', serverCheck });
+            const handled = vi.spyOn(scanner, 'handleScanResult').mockResolvedValue({ passes: true, code: 'PRD-1001' });
+            scanner.value = ' PRD-1001 ';
+            const preventDefault = vi.fn();
 
-        expect(await scanner.submitTyped({ ...enterEvent(input), preventDefault })).toBe(false);
-        expect(preventDefault).toHaveBeenCalled();
-        expect(handled).toHaveBeenCalledWith('PRD-1001', 'manual');
-        expect(wire.$commit).not.toHaveBeenCalled();
-        expect(form.requestSubmit).not.toHaveBeenCalled();
-    });
+            expect(await scanner.submitTyped({ ...enterEvent(input), preventDefault })).toBe(false);
+            expect(preventDefault).toHaveBeenCalled();
+            expect(handled).toHaveBeenCalledWith('PRD-1001', 'manual');
+            expect(wire.$commit).not.toHaveBeenCalled();
+            expect(form.requestSubmit).not.toHaveBeenCalled();
+        },
+    );
 
     it('leaves an empty continuous field alone', async () => {
         const { scanner, input } = mountTyped({ mode: 'continuous' });

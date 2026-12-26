@@ -23,7 +23,10 @@ const installFakeBarcodeDetector = (initialHits) => {
 test('multiCode collector and sequence handle multiple hits per camera frame', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`));
+    page.on(
+        'response',
+        (response) => response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`),
+    );
 
     await page.addInitScript(installFakeCamera, { svg });
     await page.addInitScript(installFakeBarcodeDetector, [
@@ -54,7 +57,9 @@ test('multiCode collector and sequence handle multiple hits per camera frame', a
 
     await expect(page.getByTestId('state')).toContainText('"po":"PO-7"', { timeout: 15_000 });
     await expect(page.getByTestId('state')).toContainText('"sku":"SKU-42"', { timeout: 15_000 });
-    await expect(sequence.locator('[data-qr-part="announcer"]')).toHaveText('Added 2 items (2 total). Sequence complete.');
+    await expect(sequence.locator('[data-qr-part="announcer"]')).toHaveText(
+        'Added 2 items (2 total). Sequence complete.',
+    );
     await expect(sequence.getByRole('button', { name: /^start$/i })).toBeVisible();
 
     expect(errors).toEqual([]);

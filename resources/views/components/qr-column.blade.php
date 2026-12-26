@@ -52,7 +52,7 @@
                             :href="$modalUri"
                             size="sm"
                             color="primary"
-                            icon="heroicon-o-arrow-down-tray"
+                            :icon="\Filament\Support\Icons\Heroicon::OutlinedArrowDownTray"
                             class="w-full"
                             download="qrcode.{{ $getModalExtension() }}"
                         >

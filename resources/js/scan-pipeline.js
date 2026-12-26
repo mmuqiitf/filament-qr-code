@@ -122,9 +122,7 @@ export function normalizeScanResult(result, { code, source, scanFailedMessage, f
 }
 
 async function callQueuedWireCall(wire, { method, quietWhen, invoke, scanId, errorLabel, normalize, fallback }) {
-    const stopIntercepting = scanId
-        ? quietTransientErrors(wire, method, quietWhen)
-        : () => {};
+    const stopIntercepting = scanId ? quietTransientErrors(wire, method, quietWhen) : () => {};
 
     try {
         const result = await invoke();
@@ -169,7 +167,7 @@ export function requestActionItemCheck(
 
     return callQueuedWireCall(wire, {
         method: 'checkCollectActionItem',
-        quietWhen: (params) => scanId ? params?.[2] === scanId : false,
+        quietWhen: (params) => (scanId ? params?.[2] === scanId : false),
         invoke: () => wire.checkCollectActionItem(...args),
         scanId,
         errorLabel: 'QR action item check failed:',
@@ -186,7 +184,10 @@ export function requestActionItemCheck(
  * With a scanId, Livewire's own error modal is skipped for transient
  * failures: the offline queue retries them.
  */
-export function requestScanCheck(wire, { componentKey, code, source, scanFailedMessage, scanId = null, queuedAt = null, method = 'handleScan' }) {
+export function requestScanCheck(
+    wire,
+    { componentKey, code, source, scanFailedMessage, scanId = null, queuedAt = null, method = 'handleScan' },
+) {
     const args = method === 'handleScan' ? { code, source } : { code };
 
     if (scanId) args.scanId = scanId;
@@ -208,7 +209,10 @@ export function requestScanCheck(wire, { componentKey, code, source, scanFailedM
  * Preserves the SequenceScanResult payload alongside queue flags (`checked`, `failure`,
  * `inFlight`, `duplicate`, `ledgerUnavailable`).
  */
-export function requestSequenceCheck(wire, { componentKey, method = 'handleStepScan', args = {}, scanId = null, queuedAt = null, scanFailedMessage }) {
+export function requestSequenceCheck(
+    wire,
+    { componentKey, method = 'handleStepScan', args = {}, scanId = null, queuedAt = null, scanFailedMessage },
+) {
     const payload = { ...args };
 
     if (scanId) payload.scanId = scanId;

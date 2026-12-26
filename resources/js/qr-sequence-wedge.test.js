@@ -9,7 +9,11 @@ vi.mock('./qr-camera-core.js', async (importOriginal) => ({
     resolveDecoderModule: () => Promise.reject(new Error('no decoder in tests')),
 }));
 
-const fields = [{ key: 'po', label: 'PO' }, { key: 'sku', label: 'SKU' }, { key: 'lot', label: 'Lot' }];
+const fields = [
+    { key: 'po', label: 'PO' },
+    { key: 'sku', label: 'SKU' },
+    { key: 'lot', label: 'Lot' },
+];
 const order = ['po', 'sku', 'lot'];
 
 function typeBurst(code) {
@@ -33,27 +37,51 @@ function fakeServer() {
         const next = order.find((candidate) => !values[candidate]) ?? null;
 
         if (next !== null) {
-            return { passes: true, code, source, step, skipped: [], next_step: next, completed: false, reset: false, values: { ...values } };
+            return {
+                passes: true,
+                code,
+                source,
+                step,
+                skipped: [],
+                next_step: next,
+                completed: false,
+                reset: false,
+                values: { ...values },
+            };
         }
 
         values = { po: values.po };
 
-        return { passes: true, code, source, step, skipped: [], next_step: 'sku', completed: true, submitted: null, reset: true, values: { ...values } };
+        return {
+            passes: true,
+            code,
+            source,
+            step,
+            skipped: [],
+            next_step: 'sku',
+            completed: true,
+            submitted: null,
+            reset: true,
+            values: { ...values },
+        };
     };
 }
 
 function mountSequence(respond, options = {}) {
     document.body.innerHTML = '<div id="sequence"></div>';
     const wire = createWireSpy({ respond });
-    const sequence = mountComponent(qrScanSequenceComponent({
-        fields,
-        sound: false,
-        vibrate: false,
-        serverCheck: true,
-        componentKey: 'form.receipt',
-        componentStatePath: 'data.receipt',
-        ...options,
-    }), { element: document.getElementById('sequence'), wire });
+    const sequence = mountComponent(
+        qrScanSequenceComponent({
+            fields,
+            sound: false,
+            vibrate: false,
+            serverCheck: true,
+            componentKey: 'form.receipt',
+            componentStatePath: 'data.receipt',
+            ...options,
+        }),
+        { element: document.getElementById('sequence'), wire },
+    );
 
     return { wire, sequence };
 }
@@ -84,7 +112,11 @@ describe('wedge-driven sequences', () => {
             ['sku', 'SKU-1', 'hardware'],
             ['lot', 'L001', 'hardware'],
         ]);
-        expect(steps.map((detail) => [detail.field, detail.source])).toEqual([['po', 'hardware'], ['sku', 'hardware'], ['lot', 'hardware']]);
+        expect(steps.map((detail) => [detail.field, detail.source])).toEqual([
+            ['po', 'hardware'],
+            ['sku', 'hardware'],
+            ['lot', 'hardware'],
+        ]);
         expect(sequence.results).toEqual({ po: 'PO-1' });
         expect(sequence.getCurrentField().key).toBe('sku');
     });
@@ -112,7 +144,9 @@ describe('wedge-driven sequences', () => {
             pending.push(args);
 
             return pending.length === 1
-                ? new Promise((resolve) => { release = () => resolve(server(key, method, args)); })
+                ? new Promise((resolve) => {
+                      release = () => resolve(server(key, method, args));
+                  })
                 : server(key, method, args);
         });
         const dropped = [];
@@ -127,7 +161,10 @@ describe('wedge-driven sequences', () => {
         await settle();
         await settle();
 
-        expect(wire.methodCalls.map(([, , args]) => [args.step, args.code])).toEqual([['po', 'PO-1'], ['sku', 'SKU-1']]);
+        expect(wire.methodCalls.map(([, , args]) => [args.step, args.code])).toEqual([
+            ['po', 'PO-1'],
+            ['sku', 'SKU-1'],
+        ]);
     });
 
     it('keeps the local path for plain sequences', async () => {
@@ -144,15 +181,41 @@ describe('wedge-driven sequences', () => {
     it('shows repeat progress and finishes a step with the Done control', async () => {
         const events = [];
         window.addEventListener('qr-sequence-completed', (event) => events.push(event.detail));
-        const { wire, sequence } = mountSequence((key, method, args) => (method === 'finishStep'
-            ? { passes: true, code: '', source: 'manual', step: 'sku', skipped: [], next_step: null, completed: true, submitted: true, reset: true, finished: true, values: { po: 'PO-1' } }
-            : { passes: true, code: args.code, source: 'hardware', step: 'sku', skipped: [], next_step: 'sku', completed: false, reset: false, values: { po: 'PO-1', sku: ['A1', args.code] } }), {
-            steps: [
-                { key: 'po', optional: false, sticky: true, repeat: null, repeating: false },
-                { key: 'sku', optional: false, sticky: false, repeat: 3, repeating: true },
-                { key: 'lot', optional: false, sticky: false, repeat: null, repeating: false },
-            ],
-        });
+        const { wire, sequence } = mountSequence(
+            (key, method, args) =>
+                method === 'finishStep'
+                    ? {
+                          passes: true,
+                          code: '',
+                          source: 'manual',
+                          step: 'sku',
+                          skipped: [],
+                          next_step: null,
+                          completed: true,
+                          submitted: true,
+                          reset: true,
+                          finished: true,
+                          values: { po: 'PO-1' },
+                      }
+                    : {
+                          passes: true,
+                          code: args.code,
+                          source: 'hardware',
+                          step: 'sku',
+                          skipped: [],
+                          next_step: 'sku',
+                          completed: false,
+                          reset: false,
+                          values: { po: 'PO-1', sku: ['A1', args.code] },
+                      },
+            {
+                steps: [
+                    { key: 'po', optional: false, sticky: true, repeat: null, repeating: false },
+                    { key: 'sku', optional: false, sticky: false, repeat: 3, repeating: true },
+                    { key: 'lot', optional: false, sticky: false, repeat: null, repeating: false },
+                ],
+            },
+        );
         sequence.results = { po: 'PO-1', sku: ['A1'] };
         sequence.setCurrentField(1);
 
@@ -181,14 +244,38 @@ describe('wedge-driven sequences', () => {
     it('removes a collected code and clears a sticky step without step events', async () => {
         const events = [];
         window.addEventListener('qr-sequence-step', (event) => events.push(event.detail));
-        const { wire, sequence } = mountSequence((key, method, args) => (method === 'removeStepCode'
-            ? { passes: true, code: 'A1', source: 'manual', step: 'sku', skipped: [], next_step: 'sku', completed: false, reset: false, values: { po: 'PO-1', sku: ['A2'] } }
-            : { passes: true, code: '', source: 'manual', step: 'po', skipped: [], next_step: 'po', completed: false, reset: false, values: { sku: ['A2'] } }), {
-            steps: [
-                { key: 'po', optional: false, sticky: true, repeat: null, repeating: false },
-                { key: 'sku', optional: false, sticky: false, repeat: 3, repeating: true },
-            ],
-        });
+        const { wire, sequence } = mountSequence(
+            (key, method, args) =>
+                method === 'removeStepCode'
+                    ? {
+                          passes: true,
+                          code: 'A1',
+                          source: 'manual',
+                          step: 'sku',
+                          skipped: [],
+                          next_step: 'sku',
+                          completed: false,
+                          reset: false,
+                          values: { po: 'PO-1', sku: ['A2'] },
+                      }
+                    : {
+                          passes: true,
+                          code: '',
+                          source: 'manual',
+                          step: 'po',
+                          skipped: [],
+                          next_step: 'po',
+                          completed: false,
+                          reset: false,
+                          values: { sku: ['A2'] },
+                      },
+            {
+                steps: [
+                    { key: 'po', optional: false, sticky: true, repeat: null, repeating: false },
+                    { key: 'sku', optional: false, sticky: false, repeat: 3, repeating: true },
+                ],
+            },
+        );
         sequence.results = { po: 'PO-1', sku: ['A1', 'A2'] };
         sequence.setCurrentField(2);
 

@@ -5,7 +5,8 @@
  * component mounts without one. A Pest test keeps them equal to the en file.
  */
 export const fallbackMessages = Object.freeze({
-    insecureMessage: 'Camera needs a secure context: serve this page over https or open it on localhost, then allow camera access.',
+    insecureMessage:
+        'Camera needs a secure context: serve this page over https or open it on localhost, then allow camera access.',
     fileScanFailedMessage: 'No barcode or QR code found in the selected image.',
     decoderFailedMessage: 'Failed to load the camera decoder.',
     cameraUnavailableMessage: 'Camera access denied or unavailable.',
@@ -44,7 +45,8 @@ export const fallbackMessages = Object.freeze({
     queueSubmitBlockedMessage: 'Scans are still waiting to be sent (:count). Wait until they are sent, then save.',
     queueSubmitWarnMessage: 'Scans are still waiting to be sent (:count). Saving now leaves them out. Save anyway?',
     queueCloseBlockedMessage: 'Scans are still waiting to be sent (:count). Keep this open until they are sent.',
-    queueCloseWarnMessage: 'Scans are still waiting to be sent (:count). Closing now stops sending them until you open this again. Close anyway?',
+    queueCloseWarnMessage:
+        'Scans are still waiting to be sent (:count). Closing now stops sending them until you open this again. Close anyway?',
     repeatFullMessage: 'This step already has :count codes.',
     repeatNeedsCodesMessage: 'Scan at least :count code(s) before finishing this step.',
     maxItemsMessage: 'Maximum of :max items reached.',
@@ -55,9 +57,11 @@ export const fallbackMessages = Object.freeze({
 
 /** The payload's messages over the fallbacks; undefined or empty values fall back. */
 export function messagesFrom(options = {}) {
-    return Object.fromEntries(Object.entries(fallbackMessages).map(([name, fallback]) => {
-        const value = options[name];
+    return Object.fromEntries(
+        Object.entries(fallbackMessages).map(([name, fallback]) => {
+            const value = options[name];
 
-        return [name, typeof value === 'string' && value !== '' ? value : fallback];
-    }));
+            return [name, typeof value === 'string' && value !== '' ? value : fallback];
+        }),
+    );
 }

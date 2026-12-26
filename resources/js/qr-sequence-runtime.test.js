@@ -9,25 +9,63 @@ vi.mock('./qr-camera-core.js', async (importOriginal) => ({
     resolveDecoderModule: () => Promise.reject(new Error('no decoder in tests')),
 }));
 
-const fields = [{ key: 'po', label: 'PO' }, { key: 'sku', label: 'SKU' }, { key: 'serials', label: 'Serials' }];
+const fields = [
+    { key: 'po', label: 'PO' },
+    { key: 'sku', label: 'SKU' },
+    { key: 'serials', label: 'Serials' },
+];
 
 const steps = (repeat = 2, overrides = {}) => [
     { key: 'po', optional: false, sticky: true, repeating: false, repeat: null, active: true, ...(overrides.po ?? {}) },
-    { key: 'sku', optional: false, sticky: false, repeating: false, repeat: null, active: true, ...(overrides.sku ?? {}) },
-    { key: 'serials', optional: false, sticky: false, repeating: true, repeat, active: true, ...(overrides.serials ?? {}) },
+    {
+        key: 'sku',
+        optional: false,
+        sticky: false,
+        repeating: false,
+        repeat: null,
+        active: true,
+        ...(overrides.sku ?? {}),
+    },
+    {
+        key: 'serials',
+        optional: false,
+        sticky: false,
+        repeating: true,
+        repeat,
+        active: true,
+        ...(overrides.serials ?? {}),
+    },
 ];
 
 const basePayload = (overrides = {}) => ({
-    fields, steps: steps(), values: {}, sound: false, vibrate: false, hardwareScanner: false,
-    serverCheck: true, componentKey: 'form.receipt', componentStatePath: 'data.receipt', syncOptions: 'morph',
+    fields,
+    steps: steps(),
+    values: {},
+    sound: false,
+    vibrate: false,
+    hardwareScanner: false,
+    serverCheck: true,
+    componentKey: 'form.receipt',
+    componentStatePath: 'data.receipt',
+    syncOptions: 'morph',
     ...overrides,
 });
 
 function result(overrides) {
     return {
-        passes: true, code: '', source: 'hardware', message: null, record_key: null,
-        step: null, skipped: [], next_step: null, completed: false, invalid_step: null,
-        submitted: null, reset: false, values: {},
+        passes: true,
+        code: '',
+        source: 'hardware',
+        message: null,
+        record_key: null,
+        step: null,
+        skipped: [],
+        next_step: null,
+        completed: false,
+        invalid_step: null,
+        submitted: null,
+        reset: false,
+        values: {},
         ...overrides,
     };
 }
@@ -46,7 +84,8 @@ function mountSequence({ respond = () => Promise.resolve(result({})), payload = 
     const sequence = mountComponent(qrScanSequenceComponent(payload), { element, wire });
     mounted.push(sequence);
 
-    const rerender = (changes) => host.setAttribute('data-qr-options', JSON.stringify(basePayload({ ...payload, ...changes })));
+    const rerender = (changes) =>
+        host.setAttribute('data-qr-options', JSON.stringify(basePayload({ ...payload, ...changes })));
 
     return { sequence, wire, host, element, rerender };
 }
@@ -71,7 +110,9 @@ describe('QrScanSequence runtime options', () => {
     });
 
     it('changing quantity updates repeat k/n', async () => {
-        const { sequence, rerender } = mountSequence({ payload: basePayload({ values: { po: 'PO-1', sku: 'PRD-1', serials: ['SN-1'] } }) });
+        const { sequence, rerender } = mountSequence({
+            payload: basePayload({ values: { po: 'PO-1', sku: 'PRD-1', serials: ['SN-1'] } }),
+        });
 
         expect(sequence.stepProgress('serials')).toBe('1 / 2');
 
@@ -84,7 +125,8 @@ describe('QrScanSequence runtime options', () => {
     it('finishes the current repeat step when a live count drops to its codes', async () => {
         const values = { po: 'PO-1', sku: 'PRD-1', serials: ['SN-1', 'SN-2'] };
         const { sequence, wire, rerender } = mountSequence({
-            respond: () => Promise.resolve(result({ step: 'serials', next_step: 'po', completed: true, finished: true, values })),
+            respond: () =>
+                Promise.resolve(result({ step: 'serials', next_step: 'po', completed: true, finished: true, values })),
             payload: basePayload({ steps: steps(3, { serials: { advance: true } }), values }),
         });
 
@@ -99,7 +141,9 @@ describe('QrScanSequence runtime options', () => {
 
     it('leaves a waiting repeat step for the operator to finish', async () => {
         const values = { po: 'PO-1', sku: 'PRD-1', serials: ['SN-1', 'SN-2'] };
-        const { wire, rerender } = mountSequence({ payload: basePayload({ steps: steps(3, { serials: { advance: false } }), values }) });
+        const { wire, rerender } = mountSequence({
+            payload: basePayload({ steps: steps(3, { serials: { advance: false } }), values }),
+        });
 
         rerender({ steps: steps(2, { serials: { advance: false } }), values });
         await flush();
@@ -110,7 +154,10 @@ describe('QrScanSequence runtime options', () => {
     it('does not finish a repeat step again when the count is unchanged', async () => {
         const values = { po: 'PO-1', sku: 'PRD-1', serials: ['SN-1', 'SN-2', 'SN-3'] };
         const { wire, rerender } = mountSequence({
-            respond: () => Promise.resolve(result({ passes: false, step: 'serials', next_step: 'serials', message: 'Too many', values })),
+            respond: () =>
+                Promise.resolve(
+                    result({ passes: false, step: 'serials', next_step: 'serials', message: 'Too many', values }),
+                ),
             payload: basePayload({ steps: steps(4, { serials: { advance: true } }), values }),
         });
 
@@ -141,7 +188,9 @@ describe('QrScanSequence runtime options', () => {
     });
 
     it('keeps the step structure until the round completes or resets', async () => {
-        const { sequence, rerender, element } = mountSequence({ payload: basePayload({ values: { po: 'PO-1', sku: 'PRD-1' } }) });
+        const { sequence, rerender, element } = mountSequence({
+            payload: basePayload({ values: { po: 'PO-1', sku: 'PRD-1' } }),
+        });
         const longer = [...fields, { key: 'box', label: 'Box' }];
 
         rerender({ fields: longer, values: { po: 'PO-1', sku: 'PRD-1' } });
@@ -166,9 +215,10 @@ describe('QrScanSequence runtime options', () => {
     it('waits for a running check before applying options', async () => {
         let finish;
         const { sequence, element } = mountSequence({
-            respond: () => new Promise((resolve) => {
-                finish = resolve;
-            }),
+            respond: () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
         });
 
         const running = sequence.processScan('PO-1', 'hardware');
@@ -210,12 +260,19 @@ describe('QrScanSequence runtime options', () => {
 describe('QrScanSequence control API', () => {
     it('feeds, moves, pauses and resets through the element', async () => {
         const { sequence, wire, element } = mountSequence({
-            respond: (key, method, args) => Promise.resolve(result({ step: args.step, code: args.code, next_step: 'sku', values: { po: args.code } })),
+            respond: (key, method, args) =>
+                Promise.resolve(
+                    result({ step: args.step, code: args.code, next_step: 'sku', values: { po: args.code } }),
+                ),
         });
         const api = element.qrScanSequence;
 
         await api.feed('PO-1');
-        expect(wire.methodCalls.at(-1)).toEqual(['form.receipt', 'handleStepScan', { step: 'po', code: 'PO-1', source: 'hardware' }]);
+        expect(wire.methodCalls.at(-1)).toEqual([
+            'form.receipt',
+            'handleStepScan',
+            { step: 'po', code: 'PO-1', source: 'hardware' },
+        ]);
 
         api.goToStep('serials');
         expect(api.getState().currentStep).toBe('serials');
@@ -232,7 +289,10 @@ describe('QrScanSequence control API', () => {
 
     it('answers window events aimed at its key or state path', async () => {
         const { sequence, wire } = mountSequence({
-            respond: (key, method, args) => Promise.resolve(result({ step: args.step, code: args.code, next_step: 'sku', values: { po: args.code } })),
+            respond: (key, method, args) =>
+                Promise.resolve(
+                    result({ step: args.step, code: args.code, next_step: 'sku', values: { po: args.code } }),
+                ),
         });
 
         window.dispatchEvent(new CustomEvent('qr-sequence-go-to', { detail: { field: 'form.receipt', step: 'sku' } }));
@@ -241,14 +301,18 @@ describe('QrScanSequence control API', () => {
         window.dispatchEvent(new CustomEvent('qr-sequence-go-to', { detail: { field: 'form.other', step: 'po' } }));
         expect(sequence.getCurrentField().key).toBe('sku');
 
-        window.dispatchEvent(new CustomEvent('qr-sequence-reset', { detail: { field: 'data.receipt', values: { po: 'PO-1' } } }));
+        window.dispatchEvent(
+            new CustomEvent('qr-sequence-reset', { detail: { field: 'data.receipt', values: { po: 'PO-1' } } }),
+        );
         expect(sequence.results).toEqual({ po: 'PO-1' });
 
         window.dispatchEvent(new CustomEvent('qr-sequence-feed', { detail: { field: 'form.receipt', code: 'PRD-1' } }));
         await flush();
         expect(wire.methodCalls.at(-1)[2]).toMatchObject({ step: 'sku', code: 'PRD-1' });
 
-        window.dispatchEvent(new CustomEvent('qr-sequence-set-repeat', { detail: { field: 'form.receipt', step: 'serials', count: 9 } }));
+        window.dispatchEvent(
+            new CustomEvent('qr-sequence-set-repeat', { detail: { field: 'form.receipt', step: 'serials', count: 9 } }),
+        );
         expect(sequence.stepProgress('serials')).toBe('0 / 9');
 
         window.dispatchEvent(new CustomEvent('qr-sequence-pause', { detail: {} }));
@@ -302,9 +366,12 @@ describe('QrScanSequence control API', () => {
         await flush();
         let finishLoad;
         sequence.selectedDeviceId = null;
-        sequence.loadCameras = vi.fn(() => new Promise((resolve) => {
-            finishLoad ??= resolve;
-        }));
+        sequence.loadCameras = vi.fn(
+            () =>
+                new Promise((resolve) => {
+                    finishLoad ??= resolve;
+                }),
+        );
         const startSpy = vi.spyOn(sequence, 'currentQrbox');
 
         const pending = sequence.startScanner();

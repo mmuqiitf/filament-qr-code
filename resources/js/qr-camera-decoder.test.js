@@ -121,7 +121,10 @@ describe('native decoder module', () => {
     });
 
     it('decodes a file with scanFile', async () => {
-        vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
+        vi.stubGlobal(
+            'createImageBitmap',
+            vi.fn(async () => ({ close: vi.fn() })),
+        );
         const { FakeBarcodeDetector } = fakeDetector();
         const module = createNativeDecoderModule(FakeBarcodeDetector);
         const instance = new module.Html5Qrcode('reader', { formatsToSupport: ['QR_CODE'] });
@@ -130,7 +133,10 @@ describe('native decoder module', () => {
     });
 
     it('rejects scanFile when nothing is detected', async () => {
-        vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
+        vi.stubGlobal(
+            'createImageBitmap',
+            vi.fn(async () => ({ close: vi.fn() })),
+        );
         const { FakeBarcodeDetector } = fakeDetector(['qr_code'], []);
         const module = createNativeDecoderModule(FakeBarcodeDetector);
         const instance = new module.Html5Qrcode('reader', {});
@@ -188,11 +194,7 @@ describe('native decoder module', () => {
         await multiScanner.start('cam-1', { fps: 10, multiCode: true, onResults }, vi.fn(), vi.fn());
         await rafCallback(200);
         expect(onResults).toHaveBeenCalledTimes(1);
-        expect(onResults.mock.calls[0][0].map((item) => item.decodedText)).toEqual([
-            'TOP-LEFT',
-            'TOP-RIGHT',
-            'BOTTOM',
-        ]);
+        expect(onResults.mock.calls[0][0].map((item) => item.decodedText)).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
 
         // Empty frames still fire onResults([]) in multiCode so callers can clear in-view state.
         const originalDetect = FakeBarcodeDetector.prototype.detect;
@@ -204,7 +206,10 @@ describe('native decoder module', () => {
 
         // scanFileAll returns all unique sorted values.
         FakeBarcodeDetector.prototype.detect = originalDetect;
-        vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
+        vi.stubGlobal(
+            'createImageBitmap',
+            vi.fn(async () => ({ close: vi.fn() })),
+        );
         expect(await multiScanner.scanFileAll(new Blob(['x']))).toEqual(['TOP-LEFT', 'TOP-RIGHT', 'BOTTOM']);
     });
 
@@ -248,10 +253,17 @@ describe('camera capabilities', () => {
     it('reports nothing when capabilities are missing or throw', () => {
         expect(cameraCapabilitiesFor(null)).toEqual({ torch: false, zoom: null });
         expect(cameraCapabilitiesFor({})).toEqual({ torch: false, zoom: null });
-        expect(cameraCapabilitiesFor({ getRunningTrackCapabilities: () => { throw new Error('idle'); } }))
-            .toEqual({ torch: false, zoom: null });
-        expect(cameraCapabilitiesFor({ getRunningTrackCapabilities: () => ({ zoom: { min: 1, max: 1 } }) }))
-            .toEqual({ torch: false, zoom: null });
+        expect(
+            cameraCapabilitiesFor({
+                getRunningTrackCapabilities: () => {
+                    throw new Error('idle');
+                },
+            }),
+        ).toEqual({ torch: false, zoom: null });
+        expect(cameraCapabilitiesFor({ getRunningTrackCapabilities: () => ({ zoom: { min: 1, max: 1 } }) })).toEqual({
+            torch: false,
+            zoom: null,
+        });
     });
 
     it('applies torch and zoom as advanced constraints', async () => {
@@ -266,7 +278,11 @@ describe('camera capabilities', () => {
     });
 
     it('returns false when constraints are rejected', async () => {
-        const instance = { applyVideoConstraints: vi.fn(async () => { throw new Error('nope'); }) };
+        const instance = {
+            applyVideoConstraints: vi.fn(async () => {
+                throw new Error('nope');
+            }),
+        };
 
         expect(await applyTorch(instance, true)).toBe(false);
         expect(await applyZoom({}, 2)).toBe(false);
@@ -341,9 +357,7 @@ describe('zxing-wasm decoder adapter contract', () => {
 
     it('normalizes 13-digit leading-zero UPCA or UPC_A-only EAN13 results back to 12-digit UPC-A', async () => {
         const { createZxingWasmDecoderModule } = await import('./zxing-wasm-decoder.js');
-        const readBarcodes = vi.fn(async () => [
-            { isValid: true, format: 'EAN13', text: '0012345678905' },
-        ]);
+        const readBarcodes = vi.fn(async () => [{ isValid: true, format: 'EAN13', text: '0012345678905' }]);
 
         const modUpcOnly = createZxingWasmDecoderModule({ readBarcodes });
         const upcScanner = new modUpcOnly.Html5Qrcode('reader', {
@@ -370,25 +384,45 @@ describe('zxing-wasm decoder adapter contract', () => {
                 isValid: true,
                 format: 'QRCode',
                 text: 'BOTTOM',
-                position: { topLeft: { x: 20, y: 200 }, topRight: { x: 60, y: 200 }, bottomRight: { x: 60, y: 240 }, bottomLeft: { x: 20, y: 240 } },
+                position: {
+                    topLeft: { x: 20, y: 200 },
+                    topRight: { x: 60, y: 200 },
+                    bottomRight: { x: 60, y: 240 },
+                    bottomLeft: { x: 20, y: 240 },
+                },
             },
             {
                 isValid: true,
                 format: 'DataMatrix',
                 text: 'TOP-RIGHT',
-                position: { topLeft: { x: 180, y: 20 }, topRight: { x: 260, y: 20 }, bottomRight: { x: 260, y: 100 }, bottomLeft: { x: 180, y: 100 } },
+                position: {
+                    topLeft: { x: 180, y: 20 },
+                    topRight: { x: 260, y: 20 },
+                    bottomRight: { x: 260, y: 100 },
+                    bottomLeft: { x: 180, y: 100 },
+                },
             },
             {
                 isValid: true,
                 format: 'Code128',
                 text: 'TOP-LEFT',
-                position: { topLeft: { x: 15, y: 18 }, topRight: { x: 55, y: 18 }, bottomRight: { x: 55, y: 48 }, bottomLeft: { x: 15, y: 48 } },
+                position: {
+                    topLeft: { x: 15, y: 18 },
+                    topRight: { x: 55, y: 18 },
+                    bottomRight: { x: 55, y: 48 },
+                    bottomLeft: { x: 15, y: 48 },
+                },
             },
             {
                 isValid: true,
                 format: 'Code128',
                 text: 'TOP-LEFT',
-                position: { topLeft: { x: 16, y: 19 }, topRight: { x: 56, y: 19 }, bottomRight: { x: 56, y: 49 }, bottomLeft: { x: 16, y: 49 } },
+                position: {
+                    topLeft: { x: 16, y: 19 },
+                    topRight: { x: 56, y: 19 },
+                    bottomRight: { x: 56, y: 49 },
+                    bottomLeft: { x: 16, y: 49 },
+                },
             },
             { isValid: false, format: 'QRCode', text: 'INVALID' },
         ];
@@ -396,7 +430,11 @@ describe('zxing-wasm decoder adapter contract', () => {
         const mod = createZxingWasmDecoderModule({ readBarcodes });
 
         const drawImage = vi.fn();
-        const getImageData = vi.fn((_x, _y, width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }));
+        const getImageData = vi.fn((_x, _y, width, height) => ({
+            width,
+            height,
+            data: new Uint8ClampedArray(width * height * 4),
+        }));
         const stopTrack = vi.fn();
         const applyConstraints = vi.fn(async () => undefined);
 
@@ -450,7 +488,12 @@ describe('zxing-wasm decoder adapter contract', () => {
         // Multi-code mode crops qrbox (160x120 -> 320x240 intrinsic centered at 160,120) and sorts hits.
         const onResults = vi.fn();
         const scanner = new mod.Html5Qrcode('reader', {});
-        await scanner.start('cam-1', { fps: 10, qrbox: { width: 160, height: 120 }, multiCode: true, onResults }, vi.fn(), vi.fn());
+        await scanner.start(
+            'cam-1',
+            { fps: 10, qrbox: { width: 160, height: 120 }, multiCode: true, onResults },
+            vi.fn(),
+            vi.fn(),
+        );
         expect(cameraCapabilitiesFor(scanner)).toEqual({ torch: true, zoom: { min: 1, max: 4, step: 0.5 } });
         expect(await applyTorch(scanner, true)).toBe(true);
         expect(applyConstraints).toHaveBeenCalledWith({ advanced: [{ torch: true }] });
@@ -476,7 +519,8 @@ describe('zxing-wasm decoder adapter contract', () => {
 
     it('clears the cached prepareZXingModule promise after a transient failure so retries succeed', async () => {
         const { createZxingWasmDecoderModule } = await import('./zxing-wasm-decoder.js');
-        const prepareZXingModule = vi.fn()
+        const prepareZXingModule = vi
+            .fn()
             .mockRejectedValueOnce(new Error('network blip'))
             .mockResolvedValueOnce(undefined);
         const readBarcodes = vi.fn(async () => []);

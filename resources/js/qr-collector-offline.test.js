@@ -9,15 +9,18 @@ function mountCollector() {
     const host = document.createElement('div');
     document.body.appendChild(host);
 
-    return mountComponent(qrCollectorComponent({
-        state: [],
-        hardwareScanner: true,
-        sound: false,
-        vibrate: false,
-        delayBetweenScansMs: 0,
-        offline: 'block',
-        offlineBlockedMessage: 'Scanning is blocked while this page is offline.',
-    }), { element: host });
+    return mountComponent(
+        qrCollectorComponent({
+            state: [],
+            hardwareScanner: true,
+            sound: false,
+            vibrate: false,
+            delayBetweenScansMs: 0,
+            offline: 'block',
+            offlineBlockedMessage: 'Scanning is blocked while this page is offline.',
+        }),
+        { element: host },
+    );
 }
 
 afterEach(() => {
@@ -103,21 +106,34 @@ function mountQueuedCollector({ wire = collectorWire(), offlineQueue = {}, ...op
     const host = document.createElement('div');
     document.body.appendChild(host);
 
-    const collector = mountComponent(qrCollectorComponent({
-        state: [],
-        statePath: 'data.codes',
-        hardwareScanner: false,
-        sound: false,
-        vibrate: false,
-        delayBetweenScansMs: 0,
-        hasItemRules: true,
-        componentKey: 'form.codes',
-        offline: 'queue',
-        offlineQueue: { key: 'col', maxItems: 200, ttlMinutes: 720, lockSeconds: 120, storage: 'memory', fullMessage: 'Queue full.', submitGuard: 'block' },
-        duplicateMessage: 'Duplicate codes are not allowed.',
-        ...options,
-        ...(Object.keys(offlineQueue).length ? { offlineQueue: { key: 'col', storage: 'memory', fullMessage: 'Queue full.', ...offlineQueue } } : {}),
-    }), { element: host, wire });
+    const collector = mountComponent(
+        qrCollectorComponent({
+            state: [],
+            statePath: 'data.codes',
+            hardwareScanner: false,
+            sound: false,
+            vibrate: false,
+            delayBetweenScansMs: 0,
+            hasItemRules: true,
+            componentKey: 'form.codes',
+            offline: 'queue',
+            offlineQueue: {
+                key: 'col',
+                maxItems: 200,
+                ttlMinutes: 720,
+                lockSeconds: 120,
+                storage: 'memory',
+                fullMessage: 'Queue full.',
+                submitGuard: 'block',
+            },
+            duplicateMessage: 'Duplicate codes are not allowed.',
+            ...options,
+            ...(Object.keys(offlineQueue).length
+                ? { offlineQueue: { key: 'col', storage: 'memory', fullMessage: 'Queue full.', ...offlineQueue } }
+                : {}),
+        }),
+        { element: host, wire },
+    );
 
     queueMounts.push(collector);
 
@@ -162,7 +178,10 @@ describe('collector offline queue', () => {
 
     it('puts a replayed rejection on the failed list with its reason instead of the list', async () => {
         const { collector } = mountQueuedCollector({
-            wire: collectorWire({ check: ({ code }) => (code === 'BAD' ? { passes: false, message: 'Unknown SKU.' } : { passes: true, message: null }) }),
+            wire: collectorWire({
+                check: ({ code }) =>
+                    code === 'BAD' ? { passes: false, message: 'Unknown SKU.' } : { passes: true, message: null },
+            }),
         });
         await settle();
 
@@ -196,7 +215,9 @@ describe('collector offline queue', () => {
         await settle(8);
 
         expect(collector.items.map((item) => item.code)).toEqual(['(01)09506000134352']);
-        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['RAW-2', 'Duplicate codes are not allowed.']]);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([
+            ['RAW-2', 'Duplicate codes are not allowed.'],
+        ]);
         expect(collector.rejectionReasons).toEqual([]);
     });
 
@@ -235,7 +256,9 @@ describe('collector offline queue', () => {
         await settle(10);
 
         expect(collector.items.map((item) => item.code)).toEqual(['M-1']);
-        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([['M-3', 'Maximum of 1 items reached.']]);
+        expect(collector.failedScans.map((entry) => [entry.code, entry.text])).toEqual([
+            ['M-3', 'Maximum of 1 items reached.'],
+        ]);
     });
 
     it('notifies the host hook with the scan id, and retries only the hook when it was lost after the check', async () => {
@@ -299,9 +322,10 @@ describe('collector offline queue', () => {
             release = resolve;
         });
         const wire = collectorWire({
-            hook: () => gate.then(() => {
-                throw { status: null };
-            }),
+            hook: () =>
+                gate.then(() => {
+                    throw { status: null };
+                }),
         });
         const { collector } = mountQueuedCollector({ wire, wireScanHandler: true });
         await settle();
@@ -412,18 +436,27 @@ describe('collector offline queue', () => {
             modal.appendChild(host);
             document.body.appendChild(modal);
 
-            const collector = mountComponent(qrCollectorComponent({
-                state: [],
-                statePath: null,
-                hardwareScanner: false,
-                sound: false,
-                vibrate: false,
-                delayBetweenScansMs: 0,
-                hasItemRules: true,
-                componentKey: 'collect',
-                offline: 'queue',
-                offlineQueue: { key: 'modal', storage: 'memory', fullMessage: 'Queue full.', submitGuard: 'warn', ...offlineQueue },
-            }), { element: host, wire });
+            const collector = mountComponent(
+                qrCollectorComponent({
+                    state: [],
+                    statePath: null,
+                    hardwareScanner: false,
+                    sound: false,
+                    vibrate: false,
+                    delayBetweenScansMs: 0,
+                    hasItemRules: true,
+                    componentKey: 'collect',
+                    offline: 'queue',
+                    offlineQueue: {
+                        key: 'modal',
+                        storage: 'memory',
+                        fullMessage: 'Queue full.',
+                        submitGuard: 'warn',
+                        ...offlineQueue,
+                    },
+                }),
+                { element: host, wire },
+            );
             queueMounts.push(collector);
 
             return { collector, wire };
@@ -431,7 +464,8 @@ describe('collector offline queue', () => {
 
         afterEach(() => vi.useRealTimers());
 
-        const modalEvent = (type) => window.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: { id: 'collect' } }));
+        const modalEvent = (type) =>
+            window.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: { id: 'collect' } }));
 
         it('does not replay once it is closed, until it opens again', async () => {
             const { collector, wire } = mountModalCollector({ open: true });
@@ -487,10 +521,24 @@ describe('collector offline queue', () => {
         it('does not replay scans stored before the page loaded into a modal that starts closed', async () => {
             const storage = resolveStorage('local');
             const key = `${QUEUE_PREFIX}modal-stored:${tabId()}`;
-            storage.setItem(key, JSON.stringify([{ id: 'stored-1', code: 'OLD-1', source: 'camera', queuedAt: new Date().toISOString(), enqueuedAt: Date.now() }]));
+            storage.setItem(
+                key,
+                JSON.stringify([
+                    {
+                        id: 'stored-1',
+                        code: 'OLD-1',
+                        source: 'camera',
+                        queuedAt: new Date().toISOString(),
+                        enqueuedAt: Date.now(),
+                    },
+                ]),
+            );
 
             try {
-                const { wire } = mountModalCollector({ open: false, offlineQueue: { key: 'modal-stored', storage: 'local' } });
+                const { wire } = mountModalCollector({
+                    open: false,
+                    offlineQueue: { key: 'modal-stored', storage: 'local' },
+                });
                 await settle(8);
 
                 expect(wire.checks).toEqual([]);
@@ -531,17 +579,21 @@ describe('collector queue replay window', () => {
     const expired = 'This scan was held back too long ago and was not applied. Scan it again.';
 
     // The server refuses the hook for a stale queuedAt (CollectorHookReplayWindow).
-    const staleWire = () => collectorWire({
-        hook: (code, scanId, queuedAt) => (queuedAt && Date.parse(queuedAt) < Date.now() - 24 * 60 * 60 * 1000
-            ? { passes: false, message: expired }
-            : null),
-    });
+    const staleWire = () =>
+        collectorWire({
+            hook: (code, scanId, queuedAt) =>
+                queuedAt && Date.parse(queuedAt) < Date.now() - 24 * 60 * 60 * 1000
+                    ? { passes: false, message: expired }
+                    : null,
+        });
 
     const replayStale = async (collector, wire) => {
         setOnline(false);
         await collector.handleDetectedCode('OLD-1');
         const [held] = collector.offlineQueue.queue.pending();
-        collector.offlineQueue.queue.update(held.id, { queuedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString() });
+        collector.offlineQueue.queue.update(held.id, {
+            queuedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+        });
         setOnline(true);
         await settle(8);
 
@@ -564,7 +616,12 @@ describe('collector queue replay window', () => {
 
     it('does the same in the collect action modal', async () => {
         const wire = staleWire();
-        const { collector } = mountQueuedCollector({ wire, wireScanHandler: true, hasItemRules: false, statePath: null });
+        const { collector } = mountQueuedCollector({
+            wire,
+            wireScanHandler: true,
+            hasItemRules: false,
+            statePath: null,
+        });
         await settle();
 
         const held = await replayStale(collector, wire);
@@ -830,9 +887,10 @@ describe('collector parity and replay race fixes', () => {
 
     it('keeps flagged invalid scans when keepInvalid is dynamic without calling host hooks or failed summary announcements', async () => {
         const wire = collectorWire({
-            check: ({ code }) => code.startsWith('OK')
-                ? { passes: true, message: null, code }
-                : { passes: false, keep: true, code, message: 'Bad item.' },
+            check: ({ code }) =>
+                code.startsWith('OK')
+                    ? { passes: true, message: null, code }
+                    : { passes: false, keep: true, code, message: 'Bad item.' },
         });
         const addedEvents = [];
         const onAdded = (event) => addedEvents.push(event.detail);
@@ -842,19 +900,22 @@ describe('collector parity and replay race fixes', () => {
             // Non-queued mode + wireScanHandler false, started without static keepInvalid flag (closure toggle)
             const host = document.createElement('div');
             document.body.appendChild(host);
-            const live = mountComponent(qrCollectorComponent({
-                state: [],
-                statePath: 'data.codes',
-                hardwareScanner: false,
-                sound: false,
-                vibrate: false,
-                delayBetweenScansMs: 0,
-                hasItemRules: true,
-                quantity: true,
-                componentKey: 'form.codes',
-                duplicateMessage: 'Duplicate codes are not allowed.',
-                scanFailedMessage: 'Invalid.',
-            }), { element: host, wire });
+            const live = mountComponent(
+                qrCollectorComponent({
+                    state: [],
+                    statePath: 'data.codes',
+                    hardwareScanner: false,
+                    sound: false,
+                    vibrate: false,
+                    delayBetweenScansMs: 0,
+                    hasItemRules: true,
+                    quantity: true,
+                    componentKey: 'form.codes',
+                    duplicateMessage: 'Duplicate codes are not allowed.',
+                    scanFailedMessage: 'Invalid.',
+                }),
+                { element: host, wire },
+            );
             queueMounts.push(live);
 
             await live.handleDetectedCode('BAD-LIVE');
@@ -867,27 +928,36 @@ describe('collector parity and replay race fixes', () => {
             const hostValid = document.createElement('div');
             document.body.appendChild(hostValid);
             const qtyWire = collectorWire({
-                check: ({ code }) => qtyWire.checks.length === 1
-                    ? { passes: false, keep: true, code, message: 'Needs label.' }
-                    : { passes: true, message: null, code },
+                check: ({ code }) =>
+                    qtyWire.checks.length === 1
+                        ? { passes: false, keep: true, code, message: 'Needs label.' }
+                        : { passes: true, message: null, code },
             });
-            const qtyCollector = mountComponent(qrCollectorComponent({
-                state: [],
-                statePath: 'data.codes',
-                hardwareScanner: false,
-                sound: false,
-                vibrate: false,
-                delayBetweenScansMs: 0,
-                hasItemRules: true,
-                quantity: true,
-                componentKey: 'form.qty',
-                duplicateMessage: 'Duplicate codes are not allowed.',
-                scanFailedMessage: 'Invalid.',
-            }), { element: hostValid, wire: qtyWire });
+            const qtyCollector = mountComponent(
+                qrCollectorComponent({
+                    state: [],
+                    statePath: 'data.codes',
+                    hardwareScanner: false,
+                    sound: false,
+                    vibrate: false,
+                    delayBetweenScansMs: 0,
+                    hasItemRules: true,
+                    quantity: true,
+                    componentKey: 'form.qty',
+                    duplicateMessage: 'Duplicate codes are not allowed.',
+                    scanFailedMessage: 'Invalid.',
+                }),
+                { element: hostValid, wire: qtyWire },
+            );
             queueMounts.push(qtyCollector);
 
             await qtyCollector.handleDetectedCode('QTY-1');
-            expect(qtyCollector.items[0]).toMatchObject({ code: 'QTY-1', qty: 1, invalid: true, error: 'Needs label.' });
+            expect(qtyCollector.items[0]).toMatchObject({
+                code: 'QTY-1',
+                qty: 1,
+                invalid: true,
+                error: 'Needs label.',
+            });
             await qtyCollector.handleDetectedCode('QTY-1');
             expect(qtyCollector.items[0].invalid).toBeUndefined();
             expect(qtyCollector.items[0].error).toBeUndefined();
@@ -912,7 +982,9 @@ describe('collector parity and replay race fixes', () => {
             expect(collector.queuedCount).toBe(0);
             expect(collector.failedScans).toEqual([]);
             expect(collector.queueFailedRun).toBe(0);
-            expect(collector.items.map((i) => ({ code: i.code, invalid: Boolean(i.invalid), error: i.error ?? null }))).toEqual([
+            expect(
+                collector.items.map((i) => ({ code: i.code, invalid: Boolean(i.invalid), error: i.error ?? null })),
+            ).toEqual([
                 { code: 'OK-1', invalid: false, error: null },
                 { code: 'BAD-OFF', invalid: true, error: 'Bad item.' },
                 { code: 'BAD-ON', invalid: true, error: 'Bad item.' },

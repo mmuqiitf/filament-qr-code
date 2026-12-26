@@ -5,12 +5,14 @@ import { installFakeCamera } from './fake-camera.js';
 const svg = readFileSync(new URL('./fixtures/camera-qr.svg', import.meta.url), 'utf8');
 const blank = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
 
-const insideModal = (page, fieldName) => page.evaluate(
-    (name) => !!document.activeElement?.closest(`[data-field-name="${name}"] [data-qr-part="scanner.modal"]`),
-    fieldName,
-);
+const insideModal = (page, fieldName) =>
+    page.evaluate(
+        (name) => !!document.activeElement?.closest(`[data-field-name="${name}"] [data-qr-part="scanner.modal"]`),
+        fieldName,
+    );
 
-const focusedPart = (page) => page.evaluate(() => document.activeElement?.closest('[data-qr-part]')?.dataset.qrPart ?? null);
+const focusedPart = (page) =>
+    page.evaluate(() => document.activeElement?.closest('[data-qr-part]')?.dataset.qrPart ?? null);
 
 // Keyboard only: reach the camera button with Tab from the field's input, open with Enter.
 const openWithKeyboard = async (page, fieldName) => {
@@ -38,7 +40,19 @@ test('Tab and Shift+Tab stay inside the open scanner dialog', async ({ page }) =
     await openWithKeyboard(page, 'camera');
     await expect.poll(() => insideModal(page, 'camera')).toBe(true);
 
-    for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    for (const key of [
+        'Tab',
+        'Tab',
+        'Tab',
+        'Tab',
+        'Tab',
+        'Shift+Tab',
+        'Shift+Tab',
+        'Shift+Tab',
+        'Shift+Tab',
+        'Shift+Tab',
+        'Shift+Tab',
+    ]) {
         await page.keyboard.press(key);
         expect(await insideModal(page, 'camera'), `focus left the dialog after ${key}`).toBe(true);
     }
@@ -60,7 +74,9 @@ test('the close button closes the scanner from the keyboard and restores focus',
     await page.addInitScript(installFakeCamera, { svg: blank });
     await page.goto('/workbench/scan-smoke');
     const field = await openWithKeyboard(page, 'camera');
-    const close = field.locator('[data-qr-part="scanner.modal"] button[aria-label], [data-qr-part="scanner.modal"] button').first();
+    const close = field
+        .locator('[data-qr-part="scanner.modal"] button[aria-label], [data-qr-part="scanner.modal"] button')
+        .first();
     await close.focus();
     await page.keyboard.press('Enter');
 
@@ -92,7 +108,9 @@ test('scan from image is reachable and operable from the keyboard', async ({ pag
     // Visually hidden (not display:none, which would drop it from the tab order), and its label shows focus.
     const box = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
     expect(box.width).toBeLessThanOrEqual(1);
-    const outline = await field.locator('[data-qr-part="scanner.modal-actions"] label').evaluate((label) => getComputedStyle(label).outlineStyle);
+    const outline = await field
+        .locator('[data-qr-part="scanner.modal-actions"] label')
+        .evaluate((label) => getComputedStyle(label).outlineStyle);
     expect(outline).not.toBe('none');
 
     const chooser = page.waitForEvent('filechooser');

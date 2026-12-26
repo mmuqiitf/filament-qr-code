@@ -28,9 +28,12 @@ const slowCameraAndTrackStreams = () => {
 const cameraRequests = (page) => page.evaluate(() => window.__cameraRequests);
 const pendingCameraRequests = (page) => page.evaluate(() => window.__pendingCameraRequests);
 const streamCount = (page) => page.evaluate(() => window.__streams.length);
-const liveTracks = (page) => page.evaluate(
-    () => window.__streams.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
-);
+const liveTracks = (page) =>
+    page.evaluate(
+        () =>
+            window.__streams.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live')
+                .length,
+    );
 
 const prepare = async (page) => {
     await page.addInitScript(installFakeCamera, { svg });

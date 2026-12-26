@@ -37,14 +37,21 @@ afterEach(() => {
 
 describe('router migration', () => {
     it('listener and collector on one page deliver a burst exactly once', () => {
-        document.body.innerHTML = '<form><input type="text" name="sku"></form><div id="listener"></div><div id="collector"></div>';
-        mountInto('listener', qrHardwareScannerListenerComponent({
-            fields: ['sku'],
-            sound: false,
-            vibrate: false,
-            autoFocusNext: false,
-        }));
-        const collector = mountInto('collector', qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 0 }));
+        document.body.innerHTML =
+            '<form><input type="text" name="sku"></form><div id="listener"></div><div id="collector"></div>';
+        mountInto(
+            'listener',
+            qrHardwareScannerListenerComponent({
+                fields: ['sku'],
+                sound: false,
+                vibrate: false,
+                autoFocusNext: false,
+            }),
+        );
+        const collector = mountInto(
+            'collector',
+            qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 0 }),
+        );
 
         typeBurst('PRD-1001');
 
@@ -54,11 +61,17 @@ describe('router migration', () => {
 
     it('sequence receives a burst through the router', () => {
         document.body.innerHTML = '<div id="sequence"></div>';
-        const sequence = mountInto('sequence', qrScanSequenceComponent({
-            fields: [{ key: 'po', label: 'PO' }, { key: 'sku', label: 'SKU' }],
-            sound: false,
-            vibrate: false,
-        }));
+        const sequence = mountInto(
+            'sequence',
+            qrScanSequenceComponent({
+                fields: [
+                    { key: 'po', label: 'PO' },
+                    { key: 'sku', label: 'SKU' },
+                ],
+                sound: false,
+                vibrate: false,
+            }),
+        );
 
         typeBurst('PO-77');
 
@@ -68,7 +81,10 @@ describe('router migration', () => {
 
     it('collector receives rapid gun bursts and holds one burst while busy without dropping it', async () => {
         document.body.innerHTML = '<div id="collector"></div>';
-        const collector = mountInto('collector', qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 1200 }));
+        const collector = mountInto(
+            'collector',
+            qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 1200 }),
+        );
 
         // Rapid hardware bursts skip the camera delay and are all collected immediately.
         typeBurst('GUN-1');
@@ -81,18 +97,22 @@ describe('router migration', () => {
         const routed = captureEvents('qr-scan-routed');
         let releaseItemCheck;
         const wire = createWireSpy({
-            respond: () => new Promise((resolve) => {
-                releaseItemCheck = resolve;
-            }),
+            respond: () =>
+                new Promise((resolve) => {
+                    releaseItemCheck = resolve;
+                }),
         });
         document.body.innerHTML = '<div id="async-collector"></div>';
-        const checked = mountComponent(qrCollectorComponent({
-            sound: false,
-            vibrate: false,
-            delayBetweenScansMs: 1200,
-            hasItemRules: true,
-            componentKey: 'form.codes',
-        }), { element: document.getElementById('async-collector'), wire });
+        const checked = mountComponent(
+            qrCollectorComponent({
+                sound: false,
+                vibrate: false,
+                delayBetweenScansMs: 1200,
+                hasItemRules: true,
+                componentKey: 'form.codes',
+            }),
+            { element: document.getElementById('async-collector'), wire },
+        );
 
         typeBurst('ASYNC-1');
         typeBurst('ASYNC-2');
@@ -134,13 +154,16 @@ describe('router migration', () => {
             <form id="other">
                 <input type="text" name="sibling">
             </form>`;
-        mountInto('listener', qrHardwareScannerListenerComponent({
-            fields: ['missing'],
-            fallbackExcludeSearchAndPassword: true,
-            autoFocusNext: true,
-            sound: false,
-            vibrate: false,
-        }));
+        mountInto(
+            'listener',
+            qrHardwareScannerListenerComponent({
+                fields: ['missing'],
+                fallbackExcludeSearchAndPassword: true,
+                autoFocusNext: true,
+                sound: false,
+                vibrate: false,
+            }),
+        );
 
         typeBurst('PRD-777');
         await Promise.resolve();
@@ -170,12 +193,15 @@ describe('router migration', () => {
 });
 
 function mountScanner(id, options = {}, wire = createWireSpy()) {
-    const scanner = mountComponent(qrScannerComponent({
-        statePath: `data.${id}`,
-        sound: false,
-        vibrate: false,
-        ...options,
-    }), { element: document.querySelector(`[data-field-name="${id}"]`), wire });
+    const scanner = mountComponent(
+        qrScannerComponent({
+            statePath: `data.${id}`,
+            sound: false,
+            vibrate: false,
+            ...options,
+        }),
+        { element: document.querySelector(`[data-field-name="${id}"]`), wire },
+    );
 
     return { scanner, wire };
 }
@@ -195,17 +221,21 @@ afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup());
 });
 
-const scannerMarkup = (name) => `<div data-field-name="${name}"><input type="text" name="${name}" wire:model="data.${name}"></div>`;
+const scannerMarkup = (name) =>
+    `<div data-field-name="${name}"><input type="text" name="${name}" wire:model="data.${name}"></div>`;
 
 describe('QrScanner on the router', () => {
     it('focused scanner field wins over a listener that registers it', () => {
         document.body.innerHTML = `<form>${scannerMarkup('sku')}<input type="text" name="other"></form><div id="listener"></div>`;
-        mountInto('listener', qrHardwareScannerListenerComponent({
-            fields: ['other', 'sku'],
-            sound: false,
-            vibrate: false,
-            autoFocusNext: false,
-        }));
+        mountInto(
+            'listener',
+            qrHardwareScannerListenerComponent({
+                fields: ['other', 'sku'],
+                sound: false,
+                vibrate: false,
+                autoFocusNext: false,
+            }),
+        );
         const { scanner, wire } = mountScanner('sku');
         const hardware = captureEvents('qr-hardware-scanned');
         document.querySelector('[name="sku"]').focus();
@@ -220,20 +250,25 @@ describe('QrScanner on the router', () => {
 
     it('emits qr-hardware-scanned once when a listener hands off to a server-checked QrScanner', async () => {
         document.body.innerHTML = `${scannerMarkup('sku')}<div id="listener"></div>`;
-        mountInto('listener', qrHardwareScannerListenerComponent({
-            fields: ['sku'],
-            sound: false,
-            vibrate: false,
-            autoFocusNext: false,
-        }));
+        mountInto(
+            'listener',
+            qrHardwareScannerListenerComponent({
+                fields: ['sku'],
+                sound: false,
+                vibrate: false,
+                autoFocusNext: false,
+            }),
+        );
         const wire = createWireSpy();
-        wire.callSchemaComponentMethod = vi.fn(() => Promise.resolve({
-            passes: true,
-            code: 'PRD-2002',
-            source: 'hardware',
-            message: null,
-            record_key: 1,
-        }));
+        wire.callSchemaComponentMethod = vi.fn(() =>
+            Promise.resolve({
+                passes: true,
+                code: 'PRD-2002',
+                source: 'hardware',
+                message: null,
+                record_key: 1,
+            }),
+        );
         mountScanner('sku', { serverCheck: true, componentKey: 'form.sku' }, wire);
         const hardware = captureEvents('qr-hardware-scanned');
 
@@ -248,7 +283,10 @@ describe('QrScanner on the router', () => {
     it('a checking scanner refuses the burst so it falls through', () => {
         document.body.innerHTML = `${scannerMarkup('sku')}<div id="collector"></div>`;
         const { scanner } = mountScanner('sku');
-        const collector = mountInto('collector', qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 0 }));
+        const collector = mountInto(
+            'collector',
+            qrCollectorComponent({ sound: false, vibrate: false, delayBetweenScansMs: 0 }),
+        );
         scanner.isChecking = true;
         document.querySelector('[name="sku"]').focus();
 

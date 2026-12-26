@@ -135,7 +135,12 @@ describe('failed scans', () => {
 
 describe('resolveStorage', () => {
     it('falls back to memory when localStorage throws (private mode)', () => {
-        const broken = { setItem() { throw new Error('denied'); }, removeItem() {} };
+        const broken = {
+            setItem() {
+                throw new Error('denied');
+            },
+            removeItem() {},
+        };
         const storage = resolveStorage('local', broken);
 
         storage.setItem('x', '1');
@@ -164,7 +169,9 @@ describe('classifyError', () => {
 
 describe('retryDelay', () => {
     it('backs off and ends longer than the ledger lock so a held id is free again', () => {
-        const delays = [0, 1, 2, 3, 4, 5, 6, 7, 20].map((attempt) => retryDelay(attempt, { lockSeconds: 120, random: () => 0.5 }));
+        const delays = [0, 1, 2, 3, 4, 5, 6, 7, 20].map((attempt) =>
+            retryDelay(attempt, { lockSeconds: 120, random: () => 0.5 }),
+        );
 
         expect(delays.slice(0, 3)).toEqual([1000, 2000, 5000]);
         expect(delays.at(-1)).toBeGreaterThan(120_000);
@@ -210,16 +217,27 @@ describe('createReplayer', () => {
         await replayer.kick();
 
         expect(sent).toEqual(['a', 'b']);
-        expect(settled.map(([id, result]) => [id, result.passes])).toEqual([['a', true], ['b', false]]);
+        expect(settled.map(([id, result]) => [id, result.passes])).toEqual([
+            ['a', true],
+            ['b', false],
+        ]);
         expect(queue.size()).toBe(0);
-        expect(queue.entries().map((entry) => [entry.id, entry.failure?.reason, entry.failure?.message])).toEqual([['b', 'rejected', 'Out of stock']]);
+        expect(queue.entries().map((entry) => [entry.id, entry.failure?.reason, entry.failure?.message])).toEqual([
+            ['b', 'rejected', 'Out of stock'],
+        ]);
     });
 
     it('reports when it starts and stops sending so the UI can show progress', async () => {
-        const { queue, replayer } = harness([{ passes: true, checked: true }, { passes: true, checked: true }]);
+        const { queue, replayer } = harness([
+            { passes: true, checked: true },
+            { passes: true, checked: true },
+        ]);
         const log = [];
         const again = createReplayer({
-            queue, lockName: 'x', locks: undefined, lockSeconds: 120,
+            queue,
+            lockName: 'x',
+            locks: undefined,
+            lockSeconds: 120,
             send: async () => ({ passes: true, checked: true }),
             onSending: (entry) => log.push(`send ${entry.id}`),
             onIdle: () => log.push('idle'),
@@ -256,7 +274,9 @@ describe('createReplayer', () => {
     });
 
     it('pauses without retrying when the session expired', async () => {
-        const { queue, replayer, paused, timers } = harness([{ passes: false, checked: false, failure: 'session_expired' }]);
+        const { queue, replayer, paused, timers } = harness([
+            { passes: false, checked: false, failure: 'session_expired' },
+        ]);
         queue.enqueue({ id: 'a', code: 'A' });
 
         await replayer.kick();
@@ -267,7 +287,9 @@ describe('createReplayer', () => {
     });
 
     it('settles a ledger that cannot lock as a final failure instead of retrying forever', async () => {
-        const { queue, replayer, settled, timers } = harness([{ passes: false, checked: true, ledgerUnavailable: true, message: 'No ledger' }]);
+        const { queue, replayer, settled, timers } = harness([
+            { passes: false, checked: true, ledgerUnavailable: true, message: 'No ledger' },
+        ]);
         queue.enqueue({ id: 'a', code: 'A' });
 
         await replayer.kick();
@@ -315,9 +337,13 @@ describe('replayer suspend', () => {
         const queue = createOfflineQueue({ key: 'fqc:queue:v1:s' });
         const timers = [];
         let suspended = false;
-        const send = vi.fn(() => Promise.resolve(send.mock.calls.length === 1
-            ? { passes: false, checked: false, failure: 'transient' }
-            : { passes: true, checked: true }));
+        const send = vi.fn(() =>
+            Promise.resolve(
+                send.mock.calls.length === 1
+                    ? { passes: false, checked: false, failure: 'transient' }
+                    : { passes: true, checked: true },
+            ),
+        );
         const replayer = createReplayer({
             queue,
             lockName: 's',
@@ -427,10 +453,18 @@ describe('haltOnFailure sequence mode', () => {
 
         await replayer.kick();
 
-        expect(sent).toEqual([['1', 'po', 'PO-1'], ['2', 'sku', 'BAD-SKU']]);
+        expect(sent).toEqual([
+            ['1', 'po', 'PO-1'],
+            ['2', 'sku', 'BAD-SKU'],
+        ]);
         expect(halted).toEqual([['2', 'Unknown SKU']]);
         expect(queue.size()).toBe(2);
-        expect(queue.halted()).toMatchObject({ id: '2', step: 'sku', status: 'halted', failure: { reason: 'rejected', message: 'Unknown SKU' } });
+        expect(queue.halted()).toMatchObject({
+            id: '2',
+            step: 'sku',
+            status: 'halted',
+            failure: { reason: 'rejected', message: 'Unknown SKU' },
+        });
         expect(queue.pending().map((entry) => entry.id)).toEqual(['2', '3']);
 
         // Subsequent forced kicks do not skip past the halted head.

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createScanDeduper, normalizeCode, normalizeScanResult, requestScanCheck, requestSequenceCheck } from './scan-pipeline.js';
+import {
+    createScanDeduper,
+    normalizeCode,
+    normalizeScanResult,
+    requestScanCheck,
+    requestSequenceCheck,
+} from './scan-pipeline.js';
 
 function clock(start = 0) {
     const state = { now: start };
@@ -70,7 +76,15 @@ describe('normalizeScanResult', () => {
                 { passes: true, code: 'SKU-1', source: 'hardware', message: null, record_key: 7 },
                 context,
             ),
-        ).toEqual({ passes: true, code: 'SKU-1', source: 'hardware', message: null, recordKey: 7, checked: true, failure: null });
+        ).toEqual({
+            passes: true,
+            code: 'SKU-1',
+            source: 'hardware',
+            message: null,
+            recordKey: 7,
+            checked: true,
+            failure: null,
+        });
     });
 
     it.each([[null], [undefined], ['oops'], [{}], [{ passes: 'yes' }]])('treats %j as a failed check', (result) => {
@@ -172,15 +186,33 @@ describe('requestScanCheck with a scan id', () => {
             callSchemaComponentMethod(...args) {
                 calls.push(args);
 
-                return Promise.resolve({ passes: false, code: 'SKU-1', source: 'camera', message: null, record_key: null, in_flight: true });
+                return Promise.resolve({
+                    passes: false,
+                    code: 'SKU-1',
+                    source: 'camera',
+                    message: null,
+                    record_key: null,
+                    in_flight: true,
+                });
             },
         };
 
         const result = await requestScanCheck(wire, {
-            componentKey: 'form.sku', code: 'SKU-1', source: 'camera', scanFailedMessage: 'x', scanId: 'id-1', queuedAt: '2026-01-01T00:00:00.000Z',
+            componentKey: 'form.sku',
+            code: 'SKU-1',
+            source: 'camera',
+            scanFailedMessage: 'x',
+            scanId: 'id-1',
+            queuedAt: '2026-01-01T00:00:00.000Z',
         });
 
-        expect(calls).toEqual([['form.sku', 'handleScan', { code: 'SKU-1', source: 'camera', scanId: 'id-1', queuedAt: '2026-01-01T00:00:00.000Z' }]]);
+        expect(calls).toEqual([
+            [
+                'form.sku',
+                'handleScan',
+                { code: 'SKU-1', source: 'camera', scanId: 'id-1', queuedAt: '2026-01-01T00:00:00.000Z' },
+            ],
+        ]);
         expect(result).toMatchObject({ passes: false, checked: true, inFlight: true, failure: null });
     });
 
@@ -192,7 +224,13 @@ describe('requestScanCheck with a scan id', () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         const wire = { callSchemaComponentMethod: () => Promise.reject(error) };
 
-        const result = await requestScanCheck(wire, { componentKey: 'k', code: 'A', source: 'camera', scanFailedMessage: 'x', scanId: 'id-1' });
+        const result = await requestScanCheck(wire, {
+            componentKey: 'k',
+            code: 'A',
+            source: 'camera',
+            scanFailedMessage: 'x',
+            scanId: 'id-1',
+        });
 
         expect(result).toMatchObject({ passes: false, checked: false, failure });
     });
@@ -211,11 +249,27 @@ describe('requestScanCheck with a scan id', () => {
         const prevented = {};
         const fire = (scanId, status) => {
             let onError = null;
-            interceptor.callback({ action: { params: ['k', 'handleScan', { scanId }] }, onError: (cb) => { onError = cb; } });
-            onError?.({ response: { status }, preventDefault: () => { prevented[`${scanId}:${status}`] = true; } });
+            interceptor.callback({
+                action: { params: ['k', 'handleScan', { scanId }] },
+                onError: (cb) => {
+                    onError = cb;
+                },
+            });
+            onError?.({
+                response: { status },
+                preventDefault: () => {
+                    prevented[`${scanId}:${status}`] = true;
+                },
+            });
         };
 
-        const pending = requestScanCheck(wire, { componentKey: 'k', code: 'A', source: 'camera', scanFailedMessage: 'x', scanId: 'mine' });
+        const pending = requestScanCheck(wire, {
+            componentKey: 'k',
+            code: 'A',
+            source: 'camera',
+            scanFailedMessage: 'x',
+            scanId: 'mine',
+        });
         fire('mine', 503);
         fire('mine', 419);
         fire('other', 503);
@@ -258,12 +312,28 @@ describe('requestSequenceCheck', () => {
             scanFailedMessage: 'Failed',
         });
 
-        expect(calls).toEqual([[
-            'form.receipt',
-            'handleStepScan',
-            { step: 'po', code: 'PO-1', source: 'hardware', deferCompletion: true, scanId: 'seq-1', queuedAt: '2026-01-01T00:00:00.000Z' },
-        ]]);
-        expect(result).toMatchObject({ passes: true, step: 'po', next_step: 'sku', checked: true, duplicate: true, failure: null });
+        expect(calls).toEqual([
+            [
+                'form.receipt',
+                'handleStepScan',
+                {
+                    step: 'po',
+                    code: 'PO-1',
+                    source: 'hardware',
+                    deferCompletion: true,
+                    scanId: 'seq-1',
+                    queuedAt: '2026-01-01T00:00:00.000Z',
+                },
+            ],
+        ]);
+        expect(result).toMatchObject({
+            passes: true,
+            step: 'po',
+            next_step: 'sku',
+            checked: true,
+            duplicate: true,
+            failure: null,
+        });
     });
 
     it('classifies Livewire transport/auth errors without losing the step', async () => {
@@ -277,6 +347,12 @@ describe('requestSequenceCheck', () => {
             scanFailedMessage: 'Failed',
         });
 
-        expect(result).toMatchObject({ passes: false, checked: false, failure: 'session_expired', step: 'sku', message: 'Failed' });
+        expect(result).toMatchObject({
+            passes: false,
+            checked: false,
+            failure: 'session_expired',
+            step: 'sku',
+            message: 'Failed',
+        });
     });
 });

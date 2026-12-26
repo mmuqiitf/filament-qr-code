@@ -44,13 +44,16 @@ export function announcerMixin() {
 
             // Inside the window: keep only the newest message for the trailing write.
             this.pendingAnnouncement = message;
-            this.pendingAnnouncementTimer ??= setTimeout(() => {
-                const pending = this.pendingAnnouncement;
-                this.pendingAnnouncement = null;
-                this.pendingAnnouncementTimer = null;
+            this.pendingAnnouncementTimer ??= setTimeout(
+                () => {
+                    const pending = this.pendingAnnouncement;
+                    this.pendingAnnouncement = null;
+                    this.pendingAnnouncementTimer = null;
 
-                if (pending) this.writeAnnouncement(pending);
-            }, Math.max(0, this.lastAnnouncedAt + COALESCE_WINDOW_MS - now));
+                    if (pending) this.writeAnnouncement(pending);
+                },
+                Math.max(0, this.lastAnnouncedAt + COALESCE_WINDOW_MS - now),
+            );
 
             return true;
         },
@@ -88,7 +91,14 @@ export function announcerMixin() {
             const ticket = ++this.announcementTicket;
 
             return Promise.resolve()
-                .then(() => wire.callSchemaComponentMethod(options.componentKey, 'announceScan', { code, accepted, reason, field }))
+                .then(() =>
+                    wire.callSchemaComponentMethod(options.componentKey, 'announceScan', {
+                        code,
+                        accepted,
+                        reason,
+                        field,
+                    }),
+                )
                 .catch(() => null)
                 .then((text) => (ticket === this.announcementTicket ? this.announce(text || fallback) : false));
         },

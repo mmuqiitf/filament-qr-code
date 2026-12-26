@@ -28,7 +28,8 @@ afterEach(() => {
 
 describe('qrHardwareScannerListener routing (P0.3)', () => {
     it('fills the first empty input in the listener form', () => {
-        document.body.innerHTML = '<form id="station"><input type="text" name="note"><input type="text" name="bin" value="A1"></form>';
+        document.body.innerHTML =
+            '<form id="station"><input type="text" name="note"><input type="text" name="bin" value="A1"></form>';
         const listener = mountListener({ fields: ['sku'] }, document.getElementById('station'));
 
         listener.handleGlobalScan('PRD-1001');
@@ -38,7 +39,8 @@ describe('qrHardwareScannerListener routing (P0.3)', () => {
     });
 
     it('does not fill an empty input in another form', () => {
-        document.body.innerHTML = '<form id="filters"><input type="search" name="search"></form><form id="station"><input type="text" name="note"></form>';
+        document.body.innerHTML =
+            '<form id="filters"><input type="search" name="search"></form><form id="station"><input type="text" name="note"></form>';
         const unrouted = captureUnrouted();
         const listener = mountListener({ fields: ['sku'] }, document.getElementById('station'));
 
@@ -50,7 +52,8 @@ describe('qrHardwareScannerListener routing (P0.3)', () => {
     });
 
     it('leaves another form alone when the listener form has no empty input', () => {
-        document.body.innerHTML = '<form id="filters"><input type="search" name="search"></form><form id="station"><input type="text" name="note" value="kept"></form>';
+        document.body.innerHTML =
+            '<form id="filters"><input type="search" name="search"></form><form id="station"><input type="text" name="note" value="kept"></form>';
         const unrouted = captureUnrouted();
         const listener = mountListener({ fields: ['sku'] }, document.getElementById('station'));
 
@@ -64,7 +67,10 @@ describe('qrHardwareScannerListener routing (P0.3)', () => {
     it('never writes into an unrelated input when the fallback is disabled', () => {
         document.body.innerHTML = '<form id="station"><input type="search" name="search"></form>';
         const unrouted = captureUnrouted();
-        const listener = mountListener({ fields: ['sku'], fallbackToAnyInput: false }, document.getElementById('station'));
+        const listener = mountListener(
+            { fields: ['sku'], fallbackToAnyInput: false },
+            document.getElementById('station'),
+        );
 
         listener.handleGlobalScan('PRD-1001');
 
@@ -180,7 +186,8 @@ describe('qrHardwareScannerListener routing (P0.3)', () => {
 
 describe('qrHardwareScannerListener server-checked fields (P1a stopgap)', () => {
     it('global listener hands a burst to a server-checked scanner field instead of writing $wire.set', () => {
-        document.body.innerHTML = '<form><div data-field-name="sku"><input type="text" name="sku" wire:model="data.sku"></div></form>';
+        document.body.innerHTML =
+            '<form><div data-field-name="sku"><input type="text" name="sku" wire:model="data.sku"></div></form>';
         const input = document.querySelector('[name="sku"]');
         const delivered = [];
         input.closest('[data-field-name]').addEventListener('qr-scan-deliver', (event) => {

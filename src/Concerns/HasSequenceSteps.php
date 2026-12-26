@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -383,7 +383,7 @@ trait HasSequenceSteps
      *
      * @return array<string, mixed>
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function handleStepScan(
         string $step,
         string $code,
@@ -414,9 +414,9 @@ trait HasSequenceSteps
      * @return array<string, mixed>
      *
      * @internal Public only because the sequence JS calls it through
-     * #[ExposedLivewireMethod]; not covered by semver.
+     * #[Exposed]; not covered by semver.
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function handleFrameScans(
         string $step,
         array $codes,
@@ -446,9 +446,9 @@ trait HasSequenceSteps
      * @return array<string, mixed>
      *
      * @internal Public only because the sequence JS calls it through
-     * #[ExposedLivewireMethod]; not covered by semver.
+     * #[Exposed]; not covered by semver.
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function completeQueuedSequence(?string $scanId = null, ?string $queuedAt = null): array
     {
         $lastStep = $this->getLastStepKey();
@@ -472,9 +472,9 @@ trait HasSequenceSteps
      * @return array<string, mixed>
      *
      * @internal Public only because the sequence JS calls it through
-     * #[ExposedLivewireMethod]; not covered by semver.
+     * #[Exposed]; not covered by semver.
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function finishStep(
         string $step,
         ?string $scanId = null,
@@ -550,9 +550,9 @@ trait HasSequenceSteps
      * @return array<string, mixed>
      *
      * @internal Public only because the sequence JS calls it through
-     * #[ExposedLivewireMethod]; not covered by semver.
+     * #[Exposed]; not covered by semver.
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function removeStepCode(string $step, int $index): array
     {
         return $this->sequenceEngine()
@@ -566,9 +566,9 @@ trait HasSequenceSteps
      * @return array<string, mixed>
      *
      * @internal Public only because the sequence JS calls it through
-     * #[ExposedLivewireMethod]; not covered by semver.
+     * #[Exposed]; not covered by semver.
      */
-    #[ExposedLivewireMethod]
+    #[Exposed]
     public function clearStep(string $step): array
     {
         return $this->sequenceEngine()

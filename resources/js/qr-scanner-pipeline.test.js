@@ -12,16 +12,19 @@ function rejected(code, message) {
 }
 
 function mountChecked({ respond = (key, method, { code }) => Promise.resolve(accepted(code)), ...options } = {}) {
-    return mountSkuField(qrScannerComponent({
-        statePath: 'data.sku',
-        sound: false,
-        vibrate: false,
-        hardwareScanner: false,
-        serverCheck: true,
-        componentKey: 'form.sku',
-        cooldownMs: 1500,
-        ...options,
-    }), { respond });
+    return mountSkuField(
+        qrScannerComponent({
+            statePath: 'data.sku',
+            sound: false,
+            vibrate: false,
+            hardwareScanner: false,
+            serverCheck: true,
+            componentKey: 'form.sku',
+            cooldownMs: 1500,
+            ...options,
+        }),
+        { respond },
+    );
 }
 
 function captureWindowEvent(name) {
@@ -54,7 +57,9 @@ describe('qrScanner server checks', () => {
         expect(wire.calls).toEqual([]);
         expect(result.passes).toBe(true);
         expect(scanner.value).toBe('SKU-1');
-        expect(acceptedEvents).toEqual([{ value: 'SKU-1', field: 'sku', source: 'hardware', recordKey: 7, mode: 'single' }]);
+        expect(acceptedEvents).toEqual([
+            { value: 'SKU-1', field: 'sku', source: 'hardware', recordKey: 7, mode: 'single' },
+        ]);
         expect(scannedEvents).toEqual([
             { value: 'SKU-1', field: 'sku', nextField: null, source: 'hardware', recordKey: 7, mode: 'single' },
         ]);
@@ -91,7 +96,13 @@ describe('qrScanner server checks', () => {
         expect(result.passes).toBe(false);
         expect(scanner.value).toBe('');
         expect(rejectedEvents).toEqual([
-            { value: 'SKU-404', field: 'sku', source: 'camera', message: 'No record found for "SKU-404".', mode: 'single' },
+            {
+                value: 'SKU-404',
+                field: 'sku',
+                source: 'camera',
+                message: 'No record found for "SKU-404".',
+                mode: 'single',
+            },
         ]);
         expect(scannedEvents).toEqual([]);
     });

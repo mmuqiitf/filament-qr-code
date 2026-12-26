@@ -58,7 +58,12 @@ export function createScanQueue({
     purgeExpiredQueues(storage, { ttlMs, skip: ownKey });
 
     const releaseOwner = holdOwnerLock(locks, ownKey);
-    const queue = createOfflineQueue({ key: ownKey, storage, maxItems: Math.max(1, Number(config.maxItems) || 200), ttlMs });
+    const queue = createOfflineQueue({
+        key: ownKey,
+        storage,
+        maxItems: Math.max(1, Number(config.maxItems) || 200),
+        ttlMs,
+    });
     let suspended = false;
 
     const replayer = createReplayer({
@@ -69,15 +74,18 @@ export function createScanQueue({
         lockSeconds: Number(config.lockSeconds) || 120,
         haltOnFailure,
         locks,
-        send: send ?? ((entry) => requestScanCheck(wire, {
-            componentKey,
-            code: entry.code,
-            source: entry.source,
-            scanFailedMessage,
-            scanId: entry.id,
-            queuedAt: entry.queuedAt,
-            method,
-        })),
+        send:
+            send ??
+            ((entry) =>
+                requestScanCheck(wire, {
+                    componentKey,
+                    code: entry.code,
+                    source: entry.source,
+                    scanFailedMessage,
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt,
+                    method,
+                })),
         onSettled: (entry, result) => {
             onChange(queue.size());
             onSettled(entry, result);

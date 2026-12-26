@@ -99,7 +99,7 @@ describe('input router: first listening target', () => {
         expect(second.deliveries).toEqual([]);
     });
 
-    it('ranks listener candidates by each input\'s DOM position, not the listener element', () => {
+    it("ranks listener candidates by each input's DOM position, not the listener element", () => {
         document.body.innerHTML = '<div id="field"></div><input id="sku"><div id="listener"></div>';
         const listener = makeTarget({
             kind: 'listener',
@@ -483,13 +483,15 @@ describe('input router: hold', () => {
         const routed = [];
         const record = (event) => routed.push(event.detail.reason);
         window.addEventListener('qr-scan-routed', record);
-        router.register(makeTarget({
-            scope: 'page',
-            name: 'sku',
-            element: document.getElementById('busy'),
-            accept: () => false,
-            hold: (code) => held.push(code) > 0,
-        }).target);
+        router.register(
+            makeTarget({
+                scope: 'page',
+                name: 'sku',
+                element: document.getElementById('busy'),
+                accept: () => false,
+                hold: (code) => held.push(code) > 0,
+            }).target,
+        );
 
         typeBurst('PRD-1001');
         window.removeEventListener('qr-scan-routed', record);
@@ -502,12 +504,14 @@ describe('input router: hold', () => {
         document.body.innerHTML = '<div id="busy"></div>';
         const unrouted = [];
         window.addEventListener('qr-scan-unrouted', (event) => unrouted.push(event.detail), { once: true });
-        router.register(makeTarget({
-            scope: 'page',
-            element: document.getElementById('busy'),
-            accept: () => false,
-            hold: () => false,
-        }).target);
+        router.register(
+            makeTarget({
+                scope: 'page',
+                element: document.getElementById('busy'),
+                accept: () => false,
+                hold: () => false,
+            }).target,
+        );
 
         typeBurst('PRD-1001');
 
