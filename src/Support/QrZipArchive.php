@@ -22,6 +22,11 @@ class QrZipArchive
      */
     public static function fromFiles(array $files): string
     {
+        @trigger_error(
+            'Mmuqiitf\\FilamentQrCode\\Support\\QrZipArchive::fromFiles() is deprecated and will be removed in 2.0. Use Mmuqiitf\\FilamentQrCode\\Rendering\\QrZipArchiver::pack() instead.',
+            E_USER_DEPRECATED,
+        );
+
         return (new QrZipArchiver)->pack($files);
     }
 }

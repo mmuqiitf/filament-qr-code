@@ -510,7 +510,7 @@ Getters (read the resolved option; used by the views): `getSheet()`
 
 ### `LabelSheet`
 
-`Mmuqiitf\FilamentQrCode\Printing\LabelSheet` — A printable label grid: Avery presets or a custom row/column layout.
+`Mmuqiitf\FilamentQrCode\Printing\LabelSheet` — A printable label grid: Avery and thermal presets, or a custom row/column layout.
 
 | Method | Purpose |
 | --- | --- |
@@ -521,6 +521,9 @@ Getters (read the resolved option; used by the views): `getSheet()`
 | `static l7160(): LabelSheet` | Avery L7160: 21 labels on A4, 63.5 mm × 38.1 mm. |
 | `labelsPerPage(): ?int` | Labels that fit on one page, or null for a flowing sheet. |
 | `static make(int $columns, ?int $rows, string $labelWidth, string $labelHeight, ?string $pageSize = null, string $pageWidth = '', string $pageHeight = '', string $marginTop = '0', string $marginRight = '0', string $marginBottom = '0', string $marginLeft = '0', string $columnGap = '0', string $rowGap = '0'): LabelSheet` | A custom sheet; pass CSS lengths for size, margins and gaps. |
+| `static thermal100x150(): LabelSheet` | Thermal shipping roll: 1 label per page, 100 mm × 150 mm. |
+| `static thermal4x6(): LabelSheet` | Thermal shipping roll: 1 label per page, 4 in × 6 in (101.6 mm × 152.4 mm). |
+| `static thermal50x25(): LabelSheet` | Thermal barcode/asset roll: 1 label per page, 50 mm × 25 mm. |
 | `static threeAcross(): LabelSheet` | A flowing three-column sheet that matches the existing `.filament-qr-label-sheet` print grid (no fixed page size). |
 | `toCssVariables(): array` | CSS custom properties applied to the sheet element. |
 

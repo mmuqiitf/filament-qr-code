@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mmuqiitf\FilamentQrCode\Printing;
 
 /**
- * A printable label grid: Avery presets or a custom row/column layout.
+ * A printable label grid: Avery and thermal presets, or a custom row/column layout.
  */
 final class LabelSheet
 {
@@ -89,6 +89,54 @@ final class LabelSheet
             marginLeft: '7.25mm',
             columnGap: '2.5mm',
             rowGap: '0',
+        );
+    }
+
+    /**
+     * Thermal shipping roll: 1 label per page, 4 in × 6 in (101.6 mm × 152.4 mm).
+     */
+    public static function thermal4x6(): self
+    {
+        return new self(
+            columns: 1,
+            rows: 1,
+            labelWidth: '101.6mm',
+            labelHeight: '152.4mm',
+            pageSize: '4x6',
+            pageWidth: '101.6mm',
+            pageHeight: '152.4mm',
+        );
+    }
+
+    /**
+     * Thermal shipping roll: 1 label per page, 100 mm × 150 mm.
+     */
+    public static function thermal100x150(): self
+    {
+        return new self(
+            columns: 1,
+            rows: 1,
+            labelWidth: '100mm',
+            labelHeight: '150mm',
+            pageSize: '100x150',
+            pageWidth: '100mm',
+            pageHeight: '150mm',
+        );
+    }
+
+    /**
+     * Thermal barcode/asset roll: 1 label per page, 50 mm × 25 mm.
+     */
+    public static function thermal50x25(): self
+    {
+        return new self(
+            columns: 1,
+            rows: 1,
+            labelWidth: '50mm',
+            labelHeight: '25mm',
+            pageSize: '50x25',
+            pageWidth: '50mm',
+            pageHeight: '25mm',
         );
     }
 

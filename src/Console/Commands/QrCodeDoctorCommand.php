@@ -13,12 +13,13 @@ use Mmuqiitf\FilamentQrCode\Console\Doctor\ScanLedgerChecks;
 
 class QrCodeDoctorCommand extends Command
 {
-    protected $signature = 'qr-code:doctor';
+    protected $signature = 'qr-code:doctor {--2.0 : Fail on settings that tighten in 2.0 and show 2.0 readiness notes}';
 
     protected $description = 'Check the Filament QR & Barcode install: image backends, fonts, assets, config, and routes.';
 
     public function handle(): int
     {
+        $strict20 = (bool) $this->option('2.0');
         $report = new DoctorReport;
         $environment = new EnvironmentChecks;
         $assets = new AssetChecks(dirname(__DIR__, 3));
@@ -33,9 +34,13 @@ class QrCodeDoctorCommand extends Command
         $environment->secureContext($report);
         $environment->cacheStore($report);
         $ledger->run($report);
-        $routesAndConfig->hardwareFallback($report);
-        $routesAndConfig->imageRouteHardening($report);
+        $routesAndConfig->hardwareFallback($report, $strict20);
+        $routesAndConfig->imageRouteHardening($report, $strict20);
         $routesAndConfig->imageRouteConfig($report);
+
+        if ($strict20) {
+            $routesAndConfig->readiness20Notes($report);
+        }
 
         foreach ($report->findings() as $finding) {
             match ($finding['level']) {
