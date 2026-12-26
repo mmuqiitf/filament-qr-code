@@ -520,7 +520,7 @@ final class SequenceEngineTest extends TestCase
         $this->assertSame([['po' => 'PO-1', 'sku' => 'SKU-1']], $completions);
     }
 
-    public function test_offline_queue_eligibility_allows_counted_repeat_and_blocks_dynamic_or_optional_steps(): void
+    public function test_offline_queue_eligibility_allows_static_optional_and_open_ended_repeat_and_blocks_dynamic_steps(): void
     {
         $countedRepeat = new SequenceEngine(steps: [
             ScanStep::make('po')->validateUsing(['min:2']),
@@ -530,11 +530,15 @@ final class SequenceEngineTest extends TestCase
         $this->assertTrue($countedRepeat->supportsOfflineQueue());
         $this->assertFalse($countedRepeat->isStaticallyLinear());
 
+        $this->assertTrue((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat()]))->supportsOfflineQueue());
+        $this->assertTrue((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional(), ScanStep::make('serials')->repeat(2)]))->supportsOfflineQueue());
+        $this->assertTrue((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional(false)]))->supportsOfflineQueue());
+        $this->assertTrue((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat()->optional()]))->supportsOfflineQueue());
+
         $this->assertFalse((new SequenceEngine(steps: []))->supportsOfflineQueue());
         $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat(2)], isContinuous: true))->supportsOfflineQueue());
-        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat()]))->supportsOfflineQueue());
         $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('serials')->repeat(fn (array $values): int => 2)]))->supportsOfflineQueue());
-        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional(), ScanStep::make('serials')->repeat(2)]))->supportsOfflineQueue());
+        $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('opt')->optional(fn (): bool => false), ScanStep::make('serials')->repeat(2)]))->supportsOfflineQueue());
         $this->assertFalse((new SequenceEngine(steps: [ScanStep::make('po'), ScanStep::make('cond')->when(fn (): bool => true), ScanStep::make('serials')->repeat(2)]))->supportsOfflineQueue());
     }
 

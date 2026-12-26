@@ -38,6 +38,17 @@
             >
                 {{ __('filament-qr-code::ui.done') }}
             </x-filament::button>
+            @if(($scanPayload['offline'] ?? null) === 'queue')
+                <button
+                    x-show="offlineQueue && stepOptions(f.key)?.optional && !isFilled(f.key) && !pendingForStep(f.key) && !haltedForStep(f.key) && !skippedOptionalSteps[f.key] && (!isRepeating(f.key) || repeatLocalCount(f.key) === 0)"
+                    type="button"
+                    x-bind:aria-label="'{{ __('filament-qr-code::ui.queue_skip') }} ' + f.label"
+                    @click.stop="skipOptionalStep(f.key)"
+                    class="rounded-md border border-gray-300 px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                    {{ __('filament-qr-code::ui.queue_skip') }}
+                </button>
+            @endif
         </div>
 
         @include('filament-qr-code::components.sequence.step-value')

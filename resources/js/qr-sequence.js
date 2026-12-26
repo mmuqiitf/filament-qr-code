@@ -145,6 +145,7 @@ export default function qrScanSequenceComponent({
         pendingCompletion: null,
         deferredCompletionPending: false,
         finishedRepeatSteps: {},
+        skippedOptionalSteps: {},
         options: { ...DEFAULT_OPTIONS, ...definedOnly(options) },
         pendingOptions: null,
         deferredFields: null,
@@ -283,6 +284,7 @@ export default function qrScanSequenceComponent({
             this.deferredCompletionPending = false;
             this.manualStepSelection = false;
             this.finishedRepeatSteps = {};
+            this.skippedOptionalSteps = {};
             this.applyDeferredFields();
             this.syncFinishedRepeatStepsFromSeeded();
             if (this.offlineQueue && this.queuedCount > 0) {
@@ -1289,8 +1291,15 @@ export default function qrScanSequenceComponent({
             if (result.passes) {
                 if (result.reset) {
                     this.finishedRepeatSteps = {};
+                    this.skippedOptionalSteps = {};
                 } else {
                     const targetStep = result.step ?? currentField.key;
+
+                    if (this.skippedOptionalSteps[targetStep]) {
+                        const nextSkipped = { ...this.skippedOptionalSteps };
+                        delete nextSkipped[targetStep];
+                        this.skippedOptionalSteps = nextSkipped;
+                    }
 
                     if (method === 'removeStepCode' || method === 'clearStep') {
                         delete this.finishedRepeatSteps[targetStep];
@@ -1490,6 +1499,7 @@ export default function qrScanSequenceComponent({
             this.deferredCompletionPending = false;
             this.manualStepSelection = false;
             this.finishedRepeatSteps = {};
+            this.skippedOptionalSteps = {};
             this.stepError = null;
             this.applyDeferredFields();
         },
@@ -1636,9 +1646,8 @@ export default function qrScanSequenceComponent({
             const options = this.stepOptions(key);
             if (options?.repeating && !options.advance) {
                 this.refreshQueueView();
-                const limit = options.repeat ?? null;
-                const orphanFinish =
-                    limit !== null && this.repeatLocalCount(key) < limit ? this.pendingFinishForStep(key) : null;
+                const minRequired = options.optional ? 0 : (options.repeat ?? 1);
+                const orphanFinish = this.repeatLocalCount(key) < minRequired ? this.pendingFinishForStep(key) : null;
 
                 if (orphanFinish && orphanFinish.id !== this.sendingScanId) {
                     this.offlineQueue.queue.remove(orphanFinish.id);
@@ -1755,8 +1764,16 @@ export default function qrScanSequenceComponent({
         hasQueuedOrConfirmed(key) {
             const options = this.stepOptions(key);
 
+            if (this.skippedOptionalSteps[key]) {
+                return true;
+            }
+
             if (options?.repeating) {
-                const limit = options.repeat ?? 1;
+                if (options.repeat == null) {
+                    return Boolean(this.pendingFinishForStep(key)) || Boolean(this.finishedRepeatSteps[key]);
+                }
+
+                const limit = options.repeat;
                 if (this.repeatLocalCount(key) < limit) return false;
                 if (options.advance) return true;
 
@@ -1764,6 +1781,52 @@ export default function qrScanSequenceComponent({
             }
 
             return this.isFilled(key) || this.heldScans.some((scan) => scan.step === key);
+        },
+
+        allRequiredCoveredOffline() {
+            return this.fields.every(({ key }) => {
+                if (!this.isActive(key)) return true;
+                if (this.stepOptions(key)?.optional) return true;
+
+                return this.hasQueuedOrConfirmed(key);
+            });
+        },
+
+        clearSkippedOptional(key) {
+            if (!this.skippedOptionalSteps[key]) return;
+
+            const next = { ...this.skippedOptionalSteps };
+            delete next[key];
+            this.skippedOptionalSteps = next;
+        },
+
+        skipOptionalStep(key) {
+            return this.preserveStepFocus(
+                () => {
+                    const options = this.stepOptions(key);
+                    if (!this.offlineQueue || !options?.optional || this.haltedScan) return;
+                    if (this.isFilled(key) || this.pendingForStep(key)) return;
+                    if (options.repeating && this.repeatLocalCount(key) > 0) return;
+
+                    this.skippedOptionalSteps = { ...this.skippedOptionalSteps, [key]: true };
+                    this.manualStepSelection = false;
+                    this.stepError = null;
+                    this.syncQueueCursor();
+
+                    if (this.allStepsCovered() && this.allRequiredCoveredOffline()) {
+                        if (this.isScanning) {
+                            this.stopScanner();
+                        }
+
+                        if (this.queuedCount === 0 && this.isOnline !== false && this.canReachServer()) {
+                            return this.finishDeferredSequence();
+                        }
+
+                        this.deferredCompletionPending = true;
+                    }
+                },
+                { fallbackToRoot: true },
+            );
         },
 
         nextQueueableIndex() {
@@ -1866,14 +1929,16 @@ export default function qrScanSequenceComponent({
 
             const options = this.stepOptions(field.key);
             const limit = options?.repeat ?? null;
+            const needed = limit ?? 1;
             const finishCode = options?.finishCode ?? null;
             const count = this.repeatLocalCount(field.key);
+            const allowsEmpty = Boolean(options?.optional) && count === 0;
 
             if (finishCode && trimmed === finishCode) {
-                if (limit !== null && count < limit) {
+                if (count < needed && !allowsEmpty) {
                     return {
                         ok: false,
-                        message: formatMessage(this.options.repeatNeedsCodesMessage, { count: limit }),
+                        message: formatMessage(this.options.repeatNeedsCodesMessage, { count: needed }),
                     };
                 }
 
@@ -1895,10 +1960,12 @@ export default function qrScanSequenceComponent({
                 this.results = { ...this.confirmedResults };
                 const options = this.stepOptions(field.key);
                 const limit = options?.repeat ?? null;
+                const needed = limit ?? 1;
                 const count = this.repeatLocalCount(field.key);
+                const allowsEmpty = Boolean(options?.optional) && count === 0;
 
-                if (limit !== null && count < limit) {
-                    const message = formatMessage(this.options.repeatNeedsCodesMessage, { count: limit });
+                if (count < needed && !allowsEmpty) {
+                    const message = formatMessage(this.options.repeatNeedsCodesMessage, { count: needed });
                     this.rejectOffline(field, '', message);
 
                     return { passes: false, code: '', source: 'manual', step: field.key, message };
@@ -1933,6 +2000,7 @@ export default function qrScanSequenceComponent({
                     };
                 }
 
+                this.clearSkippedOptional(field.key);
                 this.queueHeldFeedback();
                 this.manualStepSelection = false;
                 this.stepError = null;
@@ -2056,6 +2124,10 @@ export default function qrScanSequenceComponent({
                     };
                 }
 
+                this.clearSkippedOptional(currentField.key);
+                if (this.stepOptions(currentField.key)?.optional) {
+                    this.deferredCompletionPending = false;
+                }
                 this.manualStepSelection = false;
                 this.stepError = null;
                 this.syncQueueCursor();
@@ -2215,6 +2287,10 @@ export default function qrScanSequenceComponent({
                             this.offlineQueue.kick({ force: true });
                         }
                     } else {
+                        if (this.stepOptions(key)?.optional && this.allRequiredCoveredOffline()) {
+                            this.skippedOptionalSteps = { ...this.skippedOptionalSteps, [key]: true };
+                            this.deferredCompletionPending = true;
+                        }
                         this.handleSequenceQueueIdle();
                     }
                 },
@@ -2246,6 +2322,7 @@ export default function qrScanSequenceComponent({
 
                 this.pendingCompletion = null;
                 this.deferredCompletionPending = false;
+                this.skippedOptionalSteps = {};
                 this.stepError = null;
                 this.manualStepSelection = false;
                 this.queueDone = 0;

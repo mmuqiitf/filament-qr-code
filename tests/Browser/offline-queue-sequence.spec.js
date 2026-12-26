@@ -296,5 +296,40 @@ for (const theme of ['light', 'dark']) {
                     box: 'BOX-6',
                 });
         });
+
+        test('queues static optional() skip and open-ended repeat() with Done offline', async ({ page, context }) => {
+            await open(page);
+            const optionalOpen = sequence(page, 3);
+            const serialsStep = part(optionalOpen, 'sequence.step').nth(2);
+
+            await page.evaluate(() => {
+                window.__optionalOpenCompleted = [];
+                window.addEventListener('qr-sequence-completed', (event) =>
+                    window.__optionalOpenCompleted.push(event.detail),
+                );
+            });
+
+            await context.setOffline(true);
+            await optionalOpen.evaluate((el) => el.qrScanSequence.feed('PO-7', 'hardware'));
+            await optionalOpen.getByRole('button', { name: 'Skip Lot', exact: true }).click();
+            await optionalOpen.evaluate((el) => el.qrScanSequence.feed('SN-1', 'hardware'));
+            await optionalOpen.evaluate((el) => el.qrScanSequence.feed('SN-2', 'hardware'));
+            await expect(serialsStep).toContainText('2');
+            await expect(part(optionalOpen, 'sequence.step-pending')).toHaveCount(3);
+            await waitForFade(part(optionalOpen, 'queue.status'), part(optionalOpen, 'sequence.step-pending'));
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+
+            await serialsStep.getByRole('button', { name: 'Done', exact: true }).click();
+            await expect(part(optionalOpen, 'queue.badge')).toHaveText('4');
+
+            await context.setOffline(false);
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+            await expect(page.getByTestId('optional-open-submissions')).toHaveText('1', { timeout: 15_000 });
+            await expect
+                .poll(async () => JSON.parse(await page.getByTestId('optional-open-completed').textContent()))
+                .toEqual([{ po: 'PO-7', serials: ['SN-1', 'SN-2'] }]);
+            expect(await page.evaluate(() => window.__optionalOpenCompleted)).toHaveLength(1);
+        });
     });
 }

@@ -510,7 +510,7 @@ function repeatServer({
     const isFilled = (key, state) => {
         if (key !== 'serials') return Boolean(state[key]);
 
-        return Array.isArray(state.serials) && state.serials.length >= repeatLimit;
+        return Array.isArray(state.serials) && state.serials.length >= (repeatLimit ?? 1);
     };
 
     const nextEmpty = (state, afterStep = null) => {
@@ -545,12 +545,13 @@ function repeatServer({
 
         if (method === 'finishStep') {
             const count = Array.isArray(values.serials) ? values.serials.length : 0;
-            if (count < repeatLimit) {
+            const needed = repeatLimit ?? 1;
+            if (count < needed) {
                 return {
                     passes: false,
                     code: '',
                     source: 'manual',
-                    message: `Scan at least ${repeatLimit} code(s) before finishing this step.`,
+                    message: `Scan at least ${needed} code(s) before finishing this step.`,
                     step: args.step,
                     next_step: args.step,
                     completed: false,
@@ -591,12 +592,13 @@ function repeatServer({
 
         if (args.step === 'serials' && finishCode && args.code === finishCode) {
             const count = Array.isArray(values.serials) ? values.serials.length : 0;
-            if (count < repeatLimit) {
+            const needed = repeatLimit ?? 1;
+            if (count < needed) {
                 return {
                     passes: false,
                     code: args.code,
                     source: args.source,
-                    message: `Scan at least ${repeatLimit} code(s) before finishing this step.`,
+                    message: `Scan at least ${needed} code(s) before finishing this step.`,
                     step: 'serials',
                     next_step: 'serials',
                     completed: false,
@@ -651,7 +653,7 @@ function repeatServer({
 
         if (args.step === 'serials') {
             const current = Array.isArray(values.serials) ? values.serials : [];
-            if (current.length >= repeatLimit) {
+            if (repeatLimit !== null && current.length >= repeatLimit) {
                 return {
                     passes: false,
                     code: args.code,
@@ -679,7 +681,7 @@ function repeatServer({
             }
 
             values = { ...values, serials: [...current, args.code] };
-            const full = values.serials.length >= repeatLimit;
+            const full = repeatLimit !== null && values.serials.length >= repeatLimit;
             const next = full && advance ? nextEmpty(values, 'serials') : 'serials';
 
             if (next === null && args.deferCompletion) {
@@ -1089,5 +1091,271 @@ describe('qrScanSequence counted repeat() offline queue', () => {
         await pause(600);
         expect(sequence.haltedScan?.step).toBe('serials');
         expect(document.activeElement).toBe(seqEl);
+    });
+
+    it('queues open-ended repeat() offline, enforces 1-code minimum unless optional, and drops orphan finish', async () => {
+        const openSteps = [
+            { key: 'po', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
+            {
+                key: 'serials',
+                optional: false,
+                sticky: false,
+                repeating: true,
+                repeat: null,
+                advance: false,
+                active: true,
+                finishCode: 'DONE',
+            },
+            {
+                key: 'box',
+                optional: false,
+                sticky: false,
+                repeating: false,
+                repeat: null,
+                advance: false,
+                active: true,
+            },
+        ];
+        const { sequence } = mountQueuedSequence({
+            fields: repeatFields,
+            steps: openSteps,
+            respond: repeatServer({ repeatLimit: null, advance: false, finishCode: 'DONE' }),
+            multiCode: true,
+            offlineQueue: { key: 'seq-open-repeat' },
+        });
+        await settle();
+
+        setOnline(false);
+        await sequence.processScan('PO-1', 'hardware');
+        expect(sequence.getCurrentField().key).toBe('serials');
+
+        // 0 codes cannot finish a required open-ended repeat step.
+        const rejectedEmpty = await sequence.finishStep('serials');
+        expect(rejectedEmpty.passes).toBe(false);
+        const rejectedCode = await sequence.processScan('DONE', 'hardware');
+        expect(rejectedCode.passes).toBe(false);
+
+        // Multi-code frame accumulates multiple serials without stopping after 1, then DONE advances to box.
+        await sequence.processFrame(['SN-1', 'SN-2', 'SN-3', 'DONE'], 'camera');
+        expect(sequence.pendingItemScansForStep('serials').map((item) => item.code)).toEqual(['SN-1', 'SN-2', 'SN-3']);
+        expect(sequence.pendingFinishForStep('serials')).toMatchObject({ code: 'DONE', isFinish: true });
+        expect(sequence.getCurrentField().key).toBe('box');
+
+        // Removing items down to 0 also drops the orphaned finish entry.
+        for (const item of [...sequence.pendingItemScansForStep('serials')]) {
+            sequence.removePendingScan('serials', item.id);
+        }
+        expect(sequence.pendingFinishForStep('serials')).toBeNull();
+        expect(sequence.getCurrentField().key).toBe('serials');
+
+        // Re-scan 2 items, click Done, and scan box; reconnect completes once.
+        await sequence.processScan('SN-10', 'hardware');
+        await sequence.processScan('SN-11', 'hardware');
+        expect(sequence.getCurrentField().key).toBe('serials');
+        await sequence.finishStep('serials');
+        await sequence.processScan('BOX-1', 'hardware');
+        expect(sequence.allStepsCovered()).toBe(true);
+
+        setOnline(true);
+        await pause(600);
+        expect(sequence.confirmedResults).toEqual({
+            po: 'PO-1',
+            serials: ['SN-10', 'SN-11'],
+            box: 'BOX-1',
+        });
+
+        // Optional open-ended repeat allows finishing with 0 codes.
+        const { sequence: optOpen } = mountQueuedSequence({
+            fields: repeatFields,
+            steps: openSteps.map((step) => (step.key === 'serials' ? { ...step, optional: true } : step)),
+            respond: repeatServer({ repeatLimit: null, advance: false, finishCode: 'DONE' }),
+            offlineQueue: { key: 'seq-open-repeat-opt' },
+        });
+        await settle();
+
+        setOnline(false);
+        await optOpen.processScan('PO-2', 'hardware');
+        const allowedEmpty = await optOpen.finishStep('serials');
+        expect(allowedEmpty.queued).toBe(true);
+        expect(optOpen.getCurrentField().key).toBe('box');
+    });
+
+    it('skips static optional() steps in the middle or at the tail and completes once drained', async () => {
+        const trailingFields = [
+            { key: 'po', label: 'PO' },
+            { key: 'note', label: 'Note' },
+        ];
+        const trailingSteps = [
+            { key: 'po', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
+            {
+                key: 'note',
+                optional: true,
+                sticky: false,
+                repeating: false,
+                repeat: null,
+                advance: false,
+                active: true,
+            },
+        ];
+        let values = {};
+        let completions = 0;
+
+        const { sequence, wire } = mountQueuedSequence({
+            fields: trailingFields,
+            steps: trailingSteps,
+            offlineQueue: { key: 'seq-optional-tail' },
+            respond: (_key, method, args) => {
+                if (method === 'completeQueuedSequence') {
+                    completions++;
+
+                    return {
+                        passes: true,
+                        code: '',
+                        source: 'manual',
+                        message: null,
+                        step: 'note',
+                        skipped: [],
+                        next_step: null,
+                        completed: true,
+                        invalid_step: null,
+                        submitted: true,
+                        reset: false,
+                        finished: false,
+                        values: { ...values },
+                    };
+                }
+
+                values = { ...values, [args.step]: args.code };
+
+                return {
+                    passes: true,
+                    code: args.code,
+                    source: args.source,
+                    message: null,
+                    step: args.step,
+                    skipped: [],
+                    next_step: args.step === 'po' ? 'note' : null,
+                    completed: args.step === 'note',
+                    invalid_step: null,
+                    submitted: args.step === 'note' ? true : null,
+                    reset: false,
+                    finished: false,
+                    values: { ...values },
+                };
+            },
+        });
+        await settle();
+
+        setOnline(false);
+        await sequence.processScan('PO-9', 'hardware');
+        expect(sequence.getCurrentField().key).toBe('note');
+
+        sequence.skipOptionalStep('note');
+        expect(sequence.allStepsCovered()).toBe(true);
+        expect(sequence.deferredCompletionPending).toBe(true);
+
+        setOnline(true);
+        await pause(600);
+        expect(completions).toBe(1);
+        expect(wire.methodCalls.map(([, method]) => method)).toEqual(['handleStepScan', 'completeQueuedSequence']);
+        expect(sequence.isCompleted).toBe(true);
+    });
+
+    it('completes when skipping a halted trailing optional() step with no queued scans left', async () => {
+        const trailingFields = [
+            { key: 'po', label: 'PO' },
+            { key: 'note', label: 'Note' },
+        ];
+        const trailingSteps = [
+            { key: 'po', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
+            {
+                key: 'note',
+                optional: true,
+                sticky: false,
+                repeating: false,
+                repeat: null,
+                advance: false,
+                active: true,
+            },
+        ];
+        let values = {};
+        let completions = 0;
+
+        const { sequence } = mountQueuedSequence({
+            fields: trailingFields,
+            steps: trailingSteps,
+            offlineQueue: { key: 'seq-optional-halt-tail' },
+            respond: (_key, method, args) => {
+                if (method === 'completeQueuedSequence') {
+                    completions++;
+
+                    return {
+                        passes: true,
+                        code: '',
+                        source: 'manual',
+                        message: null,
+                        step: 'note',
+                        skipped: [],
+                        next_step: null,
+                        completed: true,
+                        invalid_step: null,
+                        submitted: true,
+                        reset: false,
+                        finished: false,
+                        values: { ...values },
+                    };
+                }
+
+                if (args.step === 'note' && args.code === 'BAD-NOTE') {
+                    return {
+                        passes: false,
+                        code: args.code,
+                        source: args.source,
+                        message: 'Bad note',
+                        step: 'note',
+                        skipped: [],
+                        next_step: 'note',
+                        completed: false,
+                        invalid_step: null,
+                        submitted: null,
+                        reset: false,
+                        finished: false,
+                        values: { ...values },
+                    };
+                }
+
+                values = { ...values, [args.step]: args.code };
+
+                return {
+                    passes: true,
+                    code: args.code,
+                    source: args.source,
+                    message: null,
+                    step: args.step,
+                    skipped: [],
+                    next_step: 'note',
+                    completed: false,
+                    invalid_step: null,
+                    submitted: null,
+                    reset: false,
+                    finished: false,
+                    values: { ...values },
+                };
+            },
+        });
+        await settle();
+
+        setOnline(false);
+        await sequence.processScan('PO-9', 'hardware');
+        await sequence.processScan('BAD-NOTE', 'hardware');
+
+        setOnline(true);
+        await pause(600);
+        expect(sequence.haltedScan?.step).toBe('note');
+
+        sequence.skipHaltedStep('note');
+        await pause(100);
+        expect(completions).toBe(1);
+        expect(sequence.isCompleted).toBe(true);
     });
 });

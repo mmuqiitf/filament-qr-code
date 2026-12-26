@@ -78,8 +78,9 @@ final class SequenceEngine
     }
 
     /**
-     * Statically linear sequences and bounded repeat(n) sequences can queue
-     * offline; conditional, optional, continuous, open-ended, or closure-counted
+     * Statically linear sequences, static optional() steps, bounded repeat(n)
+     * sequences, and open-ended repeat() sequences can queue offline;
+     * conditional when(), optional(Closure), repeat(Closure), and continuous()
      * sequences degrade to OfflineMode::Block.
      */
     public function supportsOfflineQueue(): bool
@@ -89,11 +90,11 @@ final class SequenceEngine
         }
 
         foreach ($this->steps as $step) {
-            if ($step->getWhenUsing() !== null || $step->canBeOptional()) {
+            if ($step->getWhenUsing() !== null || $step->hasDynamicOptional()) {
                 return false;
             }
 
-            if ($step->isRepeating() && ! is_int($step->getRepeatTimesUsing())) {
+            if ($step->isRepeating() && $step->getRepeatTimesUsing() instanceof Closure) {
                 return false;
             }
         }
@@ -155,7 +156,7 @@ final class SequenceEngine
                     unset($values[$skippedKey]);
                 }
 
-                return $this->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped']);
+                return $this->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion);
             }
 
             if ($landed !== null) {

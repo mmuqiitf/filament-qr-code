@@ -248,6 +248,81 @@ it('walks optional steps into a repeat step', function (): void {
         ->assertSet('data.receipt', ['po' => 'PO-1', 'serials' => ['SN5']]);
 });
 
+it('defers completion when skipping an optional step lands on a final bounded repeat step', function (): void {
+    SequenceScanTestComponent::$configure = fn (QrScanSequence $sequence) => $sequence
+        ->queueWhenOffline()
+        ->steps([
+            ScanStep::make('po')->validateUsing(['regex:/^PO-\d+$/']),
+            ScanStep::make('lot')->validateUsing(['regex:/^L\d{3}$/'])->optional(),
+            ScanStep::make('serials')->validateUsing(['regex:/^SN\d+$/'])->repeat(1),
+        ]);
+    $test = Livewire::test(SequenceScanTestComponent::class);
+
+    sequenceScan($test, 'po', 'PO-1');
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'lot',
+        'code' => 'SN5',
+        'source' => 'hardware',
+        'deferCompletion' => true,
+        'scanId' => '00000000-0000-4000-8000-000000000901',
+    ])
+        ->assertReturned(fn (array $result): bool => $result['passes']
+            && $result['step'] === 'serials'
+            && $result['skipped'] === ['lot']
+            && $result['completed'] === false
+            && ($result['deferred_completion'] ?? false) === true)
+        ->assertSet('submissions', 0)
+        ->assertSet('completed', []);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'completeQueuedSequence', [
+        'scanId' => '00000000-0000-4000-8000-000000000902',
+    ])
+        ->assertReturned(fn (array $result): bool => $result['passes'] && $result['completed'] === true)
+        ->assertSet('submissions', 1)
+        ->assertSet('completed', [['po' => 'PO-1', 'serials' => ['SN5']]]);
+});
+
+it('replays open-ended repeat steps with finishStep and completes past a trailing optional step', function (): void {
+    SequenceScanTestComponent::$configure = fn (QrScanSequence $sequence) => $sequence
+        ->queueWhenOffline()
+        ->steps([
+            ScanStep::make('po')->validateUsing(['regex:/^PO-\d+$/']),
+            ScanStep::make('serials')->validateUsing(['regex:/^SN\d+$/'])->repeat(),
+            ScanStep::make('note')->validateUsing(['regex:/^N\d+$/'])->optional(),
+        ]);
+    $test = Livewire::test(SequenceScanTestComponent::class);
+
+    sequenceScan($test, 'po', 'PO-7');
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'serials',
+        'code' => 'SN1',
+        'source' => 'hardware',
+        'scanId' => '00000000-0000-4000-8000-000000000911',
+    ])->assertReturned(fn (array $result): bool => $result['passes'] && $result['next_step'] === 'serials');
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'handleStepScan', [
+        'step' => 'serials',
+        'code' => 'SN2',
+        'source' => 'hardware',
+        'scanId' => '00000000-0000-4000-8000-000000000912',
+    ])->assertReturned(fn (array $result): bool => $result['passes'] && $result['next_step'] === 'serials');
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'finishStep', [
+        'step' => 'serials',
+        'scanId' => '00000000-0000-4000-8000-000000000913',
+    ])
+        ->assertReturned(fn (array $result): bool => $result['passes'] && $result['finished'] === true && $result['next_step'] === 'note')
+        ->assertSet('submissions', 0)
+        ->assertSet('completed', []);
+
+    $test->call('callSchemaComponentMethod', 'form.receipt', 'completeQueuedSequence', [
+        'scanId' => '00000000-0000-4000-8000-000000000914',
+    ])
+        ->assertReturned(fn (array $result): bool => $result['passes'] && $result['completed'] === true)
+        ->assertSet('submissions', 1)
+        ->assertSet('completed', [['po' => 'PO-7', 'serials' => ['SN1', 'SN2']]]);
+});
+
 function completeReceipt(mixed $test, string $serial = 'SN1'): mixed
 {
     sequenceScan($test, 'po', 'PO-1');
