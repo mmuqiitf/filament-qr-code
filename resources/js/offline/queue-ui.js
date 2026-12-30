@@ -161,6 +161,12 @@ export function offlineQueueUiMixin() {
             this.stopQueueUi = null;
             this.offlineQueue?.stop();
             this.offlineQueue = null;
+            this.queueSyncing = false;
+            this.queueDone = 0;
+            this.queueApplied = 0;
+            this.queueFailedRun = 0;
+            this.queueSynced = 0;
+            clearTimeout(this.queueTimer);
             this.refreshQueueView();
         },
 
@@ -222,7 +228,9 @@ export function offlineQueueUiMixin() {
 
             if (failed) this.offlineQueue.queue.update(added.entry.id, { attempts: 1 });
 
-            if (kick) {
+            const authPaused = this.queuePaused === 'session_expired' || this.queuePaused === 'unauthorized';
+
+            if (kick && !authPaused) {
                 this.queuePaused = null;
             }
             clearTimeout(this.queueTimer);
@@ -265,7 +273,7 @@ export function offlineQueueUiMixin() {
 
             // A scan that just failed waits out the first backoff; others go now if they can.
             // kick: false keeps the entry pending without a second sender (the live path sends it itself).
-            if (!kick || this.directSend) return added;
+            if (!kick || this.directSend || authPaused) return added;
 
             if (failed) {
                 this.offlineQueue.backoff(1);
@@ -335,7 +343,7 @@ export function offlineQueueUiMixin() {
                 this.queuedCount > 0 ||
                 this.queuePaused ||
                 this.haltedScan ||
-                this.queueDone + this.queueFailedRun === 0
+                (this.queueApplied === 0 && this.queueFailedRun === 0)
             )
                 return;
 
@@ -445,12 +453,16 @@ export function offlineQueueUiMixin() {
 
             this.$nextTick(() =>
                 setTimeout(() => {
-                    const visible = (element) => element.getClientRects().length > 0;
+                    const visible = (element) =>
+                        element.getClientRects().length > 0 && !element.classList.contains('fi-qr-sr-only');
                     const buttons = [
                         ...(root?.querySelectorAll('[data-qr-part="queue.failed-item"] button') ?? []),
                     ].filter(visible);
+                    const focusable = [
+                        ...(root?.querySelectorAll('input:not([type="hidden"]):not([type="file"]), textarea') ?? []),
+                    ].filter(visible);
 
-                    (buttons[0] ?? root?.querySelector('input, textarea'))?.focus();
+                    (buttons[0] ?? focusable[0])?.focus();
                 }, 0),
             );
         },

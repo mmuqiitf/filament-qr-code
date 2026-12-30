@@ -105,7 +105,10 @@ export function sequenceCameraMixin({
 
             if (this.isScanning) {
                 await this.stopScanner();
-                run = currentCameraRun(this);
+            }
+
+            if (currentCameraRun(this) !== run) {
+                return;
             }
 
             let decoder;
@@ -173,6 +176,7 @@ export function sequenceCameraMixin({
             capturedInView.clear();
             deduper.reset();
             await stopCameraFeed(this, 'sequence scanner');
+            rejectedFrameCodes.clear();
 
             if (this.decoderIsStale) {
                 this.html5Qrcode = null;

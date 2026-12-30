@@ -17,9 +17,10 @@ enum OfflineMode: string
      * Show the banner and keep server-checked scans in the browser while the
      * server cannot be reached, then send them in order once it can. Each scan
      * carries an id, so a scan the server already applied is not applied twice.
-     * Scan sequences cannot queue yet and block instead; a collector with no
-     * item check and no handleCollectorScan() hook has nothing to wait for and
-     * shows the banner.
+     * Supports QrScanner, collectors, GS1 listeners, and statically linear,
+     * static optional(), bounded repeat(n), or open-ended repeat() scan
+     * sequences; dynamic/continuous sequences block, and collectors with no
+     * item check and no handleCollectorScan() hook show the banner.
      */
     case Queue = 'queue';
 

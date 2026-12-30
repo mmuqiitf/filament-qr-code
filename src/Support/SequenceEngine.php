@@ -84,6 +84,7 @@ final class SequenceEngine
             acceptStep: $this->acceptStep(...),
             rejectStep: $this->rejectStep(...),
             component: $this->component,
+            normalizeComponentCode: $this->normalizeComponentCode,
         );
 
         $this->frameMatcher = new SequenceFrameMatcher(
@@ -94,10 +95,10 @@ final class SequenceEngine
             findStepIndex: $this->findStepIndex(...),
             repeatOverride: $this->repeatOverride(...),
             resolveDefaultGs1: $this->resolveDefaultGs1(...),
-            handleFallbackScan: fn (string $step, string $code, ScanInput $input, array $state): SequenceScanResult => $this->handleScan($step, $code, $input, $state),
-            acceptSingleStep: fn (int $index, ScanResult $result, array $values, array $skipped): SequenceScanResult => $this->acceptSingleStep($index, $result, $values, $skipped),
-            acceptRepeatScan: fn (int $index, ScanResult $result, array $values, array $skipped): SequenceScanResult => $this->repeats->acceptRepeatScan($index, $result, $values, $skipped),
-            finishRepeatStep: fn (int $index, string $code, ScanInput $input, array $values): SequenceScanResult => $this->repeats->finishRepeatStep($index, $code, $input, $values),
+            handleFallbackScan: fn (string $step, string $code, ScanInput $input, array $state, bool $deferCompletion = false): SequenceScanResult => $this->handleScan($step, $code, $input, $state, $deferCompletion),
+            acceptSingleStep: fn (int $index, ScanResult $result, array $values, array $skipped, bool $deferCompletion = false): SequenceScanResult => $this->acceptSingleStep($index, $result, $values, $skipped, $deferCompletion),
+            acceptRepeatScan: fn (int $index, ScanResult $result, array $values, array $skipped, bool $deferCompletion = false): SequenceScanResult => $this->repeats->acceptRepeatScan($index, $result, $values, $skipped, $deferCompletion),
+            finishRepeatStep: fn (int $index, string $code, ScanInput $input, array $values, bool $deferCompletion = false): SequenceScanResult => $this->repeats->finishRepeatStep($index, $code, $input, $values, $deferCompletion),
             landPastOptionalSteps: $this->landPastOptionalSteps(...),
             rejectStep: $this->rejectStep(...),
             component: $this->component,
@@ -183,10 +184,30 @@ final class SequenceEngine
             );
         }
 
+        $rawCode = $code;
         $code = $this->evaluator->normalizeStepCode($this->steps[$index], $code, $values, $this->normalizeComponentCode);
 
         if ($this->steps[$index]->isRepeating()) {
-            return $this->repeats->handleRepeatScan($index, $code, $input, $values, $deferCompletion);
+            $canSkipOptional = $input !== ScanInput::Manual && $this->steps[$index]->isOptional();
+            $repeatResult = $this->repeats->handleRepeatScan($index, $code, $input, $values, $deferCompletion, deferReject: $canSkipOptional);
+
+            if (! $repeatResult->scan->passes && $canSkipOptional) {
+                $landed = $this->landPastOptionalSteps($index, $rawCode, $input, $values);
+
+                if ($landed !== null) {
+                    foreach ($landed['skipped'] as $skippedKey) {
+                        unset($values[$skippedKey]);
+                    }
+
+                    return $this->steps[$landed['index']]->isRepeating()
+                        ? $this->repeats->acceptRepeatScan($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion)
+                        : $this->acceptSingleStep($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion);
+                }
+
+                $this->rejectStep($repeatResult->scan, $step, $values);
+            }
+
+            return $repeatResult;
         }
 
         $result = $this->evaluator->checkStep(
@@ -200,7 +221,7 @@ final class SequenceEngine
         $skipped = [];
 
         if (! $result->passes && $input !== ScanInput::Manual && $this->steps[$index]->isOptional()) {
-            $landed = $this->landPastOptionalSteps($index, $code, $input, $values);
+            $landed = $this->landPastOptionalSteps($index, $rawCode, $input, $values);
 
             if ($landed !== null && $this->steps[$landed['index']]->isRepeating()) {
                 foreach ($landed['skipped'] as $skippedKey) {
@@ -247,9 +268,14 @@ final class SequenceEngine
      * @param  array<string, mixed>  $currentState
      * @return array<string, mixed>
      */
-    public function handleFrameScans(string $step, array $codes, string|ScanInput $source, array $currentState): array
-    {
-        return $this->frameMatcher->handle($step, $codes, $source, $currentState);
+    public function handleFrameScans(
+        string $step,
+        array $codes,
+        string|ScanInput $source,
+        array $currentState,
+        bool $deferCompletion = false,
+    ): array {
+        return $this->frameMatcher->handle($step, $codes, $source, $currentState, $deferCompletion);
     }
 
     /**
@@ -343,7 +369,7 @@ final class SequenceEngine
         $missing = [];
 
         foreach ($this->steps as $step) {
-            if (! $this->evaluator->isStepActive($step, $mergedState)) {
+            if (! $this->evaluator->isRequiredStep($step, $mergedState)) {
                 continue;
             }
 
@@ -525,9 +551,10 @@ final class SequenceEngine
             }
 
             $nextStep = $this->steps[$nextIndex];
+            $nextCode = $this->evaluator->normalizeStepCode($nextStep, $code, $values, $this->normalizeComponentCode);
             $nextResult = $nextStep->isRepeating()
-                ? $this->evaluator->checkRepeatScan($nextStep, $code, $input, $values, $this->repeatOverride($nextStep->getKey()), $defaultGs1, $this->component)
-                : $this->evaluator->checkStep($nextStep, $code, $input, $values, $defaultGs1, $this->component);
+                ? $this->evaluator->checkRepeatScan($nextStep, $nextCode, $input, $values, $this->repeatOverride($nextStep->getKey()), $defaultGs1, $this->component)
+                : $this->evaluator->checkStep($nextStep, $nextCode, $input, $values, $defaultGs1, $this->component);
 
             if ($nextResult->passes) {
                 return ['index' => $nextIndex, 'result' => $nextResult, 'skipped' => $skipped];

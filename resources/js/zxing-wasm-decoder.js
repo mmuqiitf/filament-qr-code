@@ -146,10 +146,13 @@ function resolveCropRect(video, qrbox) {
         return { sx: 0, sy: 0, sw: videoWidth, sh: videoHeight };
     }
 
-    const scaleX = video.clientWidth > 0 ? videoWidth / video.clientWidth : 1;
-    const scaleY = video.clientHeight > 0 ? videoHeight / video.clientHeight : 1;
-    const sw = Math.max(1, Math.min(videoWidth, Math.round(boxWidth * scaleX)));
-    const sh = Math.max(1, Math.min(videoHeight, Math.round(boxHeight * scaleY)));
+    // object-fit: cover scales uniformly by the larger ratio (smaller source-per-CSS-px scale).
+    const scale =
+        video.clientWidth > 0 && video.clientHeight > 0
+            ? Math.min(videoWidth / video.clientWidth, videoHeight / video.clientHeight)
+            : 1;
+    const sw = Math.max(1, Math.min(videoWidth, Math.round(boxWidth * scale)));
+    const sh = Math.max(1, Math.min(videoHeight, Math.round(boxHeight * scale)));
 
     return {
         sx: Math.max(0, Math.floor((videoWidth - sw) / 2)),
@@ -219,8 +222,12 @@ export function createZxingWasmDecoderModule({
         static async getCameras() {
             const media = navigator.mediaDevices;
             const probe = await media.getUserMedia({ video: true });
-            probe.getTracks().forEach((track) => track.stop());
-            const devices = await media.enumerateDevices();
+            let devices;
+            try {
+                devices = await media.enumerateDevices();
+            } finally {
+                probe.getTracks().forEach((track) => track.stop());
+            }
 
             return devices
                 .filter((device) => device.kind === 'videoinput')
@@ -231,11 +238,11 @@ export function createZxingWasmDecoderModule({
             return {
                 tryHarder: true,
                 tryRotate: true,
+                ...readerOptions,
                 // Plain preserves ASCII 0x1D (FNC1) instead of literal "<GS>" for Gs1::parse().
                 textMode: 'Plain',
                 ...(this.formats.length > 0 ? { formats: this.formats } : {}),
                 maxNumberOfSymbols: multiCode ? 255 : 1,
-                ...readerOptions,
             };
         }
 

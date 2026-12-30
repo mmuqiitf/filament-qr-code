@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Mmuqiitf\FilamentQrCode\Support;
 
+use Illuminate\Container\Container;
+
 /**
  * Restricts logo files to the directories listed in
  * `qr-code.generator.logo_base_paths`. With no base paths configured every
@@ -50,7 +52,9 @@ class LogoPathGuard
     /** @return list<string>|null */
     public static function basePaths(): ?array
     {
-        $value = function_exists('config') ? config('qr-code.generator.logo_base_paths') : null;
+        $value = function_exists('config') && Container::getInstance()->bound('config')
+            ? config('qr-code.generator.logo_base_paths')
+            : null;
 
         if ($value === null) {
             return null;

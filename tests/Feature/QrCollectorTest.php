@@ -90,7 +90,7 @@ it('does not run the host hook for a collector scan queued longer ago than the r
         ->call('handleCollectorScan', 'HOOK-1', $scanId, now()->subDays(3)->toIso8601String());
 
     expect($test->effects['returns'][0] ?? null)
-        ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')])
+        ->toBe(['passes' => false, 'expired' => true, 'message' => __('filament-qr-code::ui.scan_replay_expired')])
         ->and($test->get('handled'))->toBe([]);
 
     $test->call('handleCollectorScan', 'HOOK-2', $scanId, now()->toIso8601String())

@@ -24,6 +24,7 @@ use Mmuqiitf\FilamentQrCode\Concerns\InteractsWithScans;
 use Mmuqiitf\FilamentQrCode\Enums\HardwareInputScope;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
+use Mmuqiitf\FilamentQrCode\Exceptions\InvalidGs1Exception;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Gs1\Gs1;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
@@ -196,7 +197,12 @@ class QrScanner extends Field
 
         if ($this->isGs1()) {
             $check = $this->getGs1ScanCheck();
-            $this->fillGs1Fields(Gs1::parse($result->code, strict: $check->strict), $check);
+
+            try {
+                $this->fillGs1Fields(Gs1::parse($result->code, strict: $check->strict), $check);
+            } catch (InvalidGs1Exception) {
+                // Skip GS1 field refill if strictness changed between initial scan and replay.
+            }
         }
 
         $this->isAcceptingScan = true;
@@ -346,6 +352,7 @@ class QrScanner extends Field
 
             return (string) $this->evaluate($message, $named);
         };
+        $this->registerScanChecksRule();
 
         // First, so a typed value is cleared before hooks the caller registered.
         $this->prependAfterStateUpdated('filament-qr-code.reject-when.'.$this->rejectWhenHookCount++, function ($component, $state, $livewire) use ($predicate, $message): void {

@@ -2268,12 +2268,12 @@ function A(e, t) {
 		sw: n,
 		sh: r
 	};
-	let o = e.clientWidth > 0 ? n / e.clientWidth : 1, s = e.clientHeight > 0 ? r / e.clientHeight : 1, c = Math.max(1, Math.min(n, Math.round(i * o))), l = Math.max(1, Math.min(r, Math.round(a * s)));
+	let o = e.clientWidth > 0 && e.clientHeight > 0 ? Math.min(n / e.clientWidth, r / e.clientHeight) : 1, s = Math.max(1, Math.min(n, Math.round(i * o))), c = Math.max(1, Math.min(r, Math.round(a * o)));
 	return {
-		sx: Math.max(0, Math.floor((n - c) / 2)),
-		sy: Math.max(0, Math.floor((r - l) / 2)),
-		sw: c,
-		sh: l
+		sx: Math.max(0, Math.floor((n - s) / 2)),
+		sy: Math.max(0, Math.floor((r - c) / 2)),
+		sw: s,
+		sh: c
 	};
 }
 function le({ readBarcodes: e, prepareZXingModule: t = null, purgeZXingModule: n = null, wasmUrl: r = null, locateFile: i = null, readerOptions: a = {} } = {}) {
@@ -2299,8 +2299,13 @@ function le({ readBarcodes: e, prepareZXingModule: t = null, purgeZXingModule: n
 			this.formats = n.map((e) => T[e] ?? e), this.wantsUpcAOnly = this.formats.includes("UPCA") && !this.formats.includes("EAN13"), this.stream = null, this.video = null, this.canvas = null, this.context = null, this.frame = null, this.paused = !1;
 		}
 		static async getCameras() {
-			let e = navigator.mediaDevices;
-			return (await e.getUserMedia({ video: !0 })).getTracks().forEach((e) => e.stop()), (await e.enumerateDevices()).filter((e) => e.kind === "videoinput").map((e) => ({
+			let e = navigator.mediaDevices, t = await e.getUserMedia({ video: !0 }), n;
+			try {
+				n = await e.enumerateDevices();
+			} finally {
+				t.getTracks().forEach((e) => e.stop());
+			}
+			return n.filter((e) => e.kind === "videoinput").map((e) => ({
 				id: e.deviceId,
 				label: e.label
 			}));
@@ -2309,10 +2314,10 @@ function le({ readBarcodes: e, prepareZXingModule: t = null, purgeZXingModule: n
 			return {
 				tryHarder: !0,
 				tryRotate: !0,
+				...a,
 				textMode: "Plain",
 				...this.formats.length > 0 ? { formats: this.formats } : {},
-				maxNumberOfSymbols: e ? 255 : 1,
-				...a
+				maxNumberOfSymbols: e ? 255 : 1
 			};
 		}
 		async start(t, n = {}, r = () => {}, i = () => {}) {

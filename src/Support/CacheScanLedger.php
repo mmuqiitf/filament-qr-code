@@ -65,12 +65,15 @@ final class CacheScanLedger implements ScanLedger
 
     public function complete(string $key, array $outcome): void
     {
-        $this->repository()->put(
-            $this->outcomeKey($key),
-            $outcome,
-            ConfigValue::int('qr-code.scan.queue.ledger.ttl_minutes', 1440, minimum: 1) * 60,
-        );
-        $this->release($key);
+        try {
+            $this->repository()->put(
+                $this->outcomeKey($key),
+                $outcome,
+                ConfigValue::int('qr-code.scan.queue.ledger.ttl_minutes', 1440, minimum: 1) * 60,
+            );
+        } finally {
+            $this->release($key);
+        }
     }
 
     public function release(string $key): void

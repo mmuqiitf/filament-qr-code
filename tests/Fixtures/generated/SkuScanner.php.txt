@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Forms\Components;
 
+use Mmuqiitf\FilamentQrCode\Enums\ScanMode;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 
 class SkuScanner extends QrScanner
@@ -15,6 +16,6 @@ class SkuScanner extends QrScanner
         // Configure the field once and reuse it everywhere, e.g.:
         // $this->lookup(Product::class, 'sku')
         //     ->normalizeWith(uppercase: true)
-        //     ->continuous();
+        //     ->mode(ScanMode::Continuous);
     }
 }

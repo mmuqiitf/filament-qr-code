@@ -356,6 +356,19 @@ it('offers a download response named after the format', function () {
         ->and($response->headers->get('Content-Type'))->toBe('image/svg+xml');
 });
 
+it('sanitizes slashes and control characters in download and stream filenames', function () {
+    $download = BarcodeService::make()->generate('ABC')->download("../evil\r\nlabel");
+    $disposition = (string) $download->headers->get('Content-Disposition');
+
+    expect($disposition)->toContain('evil-label.svg')
+        ->and($disposition)->not->toContain('/')
+        ->and($disposition)->not->toContain("\r")
+        ->and($disposition)->not->toContain("\n");
+
+    $empty = BarcodeService::make()->generate('ABC')->stream('///...');
+    expect((string) $empty->headers->get('Content-Disposition'))->toContain('barcode.svg');
+});
+
 function pixelHex(GdImage $image, int $x, int $y): string
 {
     $rgb = imagecolorsforindex($image, imagecolorat($image, $x, $y));

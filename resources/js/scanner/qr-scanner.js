@@ -409,13 +409,24 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                     scanId,
                 });
 
-                // Lost on the way (or the server is still busy with it): keep it,
-                // under the same id, so a scan that did land is not applied twice.
-                if (
-                    this.offlineQueue &&
-                    (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight)
-                ) {
-                    return this.queueScan({ id: scanId, code, source, queuedAt: scannedAt }, field, { failed: true });
+                // Pause immediately on expired/unauthorized responses; hold transient/in-flight
+                // scans under the same id so a scan that did land is not applied twice.
+                if (this.offlineQueue) {
+                    if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                        this.queueScan({ id: scanId, code, source, queuedAt: scannedAt }, field, {
+                            failed: true,
+                            kick: false,
+                        });
+                        this.queuePausedBy(result.failure);
+
+                        return { passes: false, queued: true, code, source, scanId };
+                    }
+
+                    if (result.failure === 'transient' || result.inFlight) {
+                        return this.queueScan({ id: scanId, code, source, queuedAt: scannedAt }, field, {
+                            failed: true,
+                        });
+                    }
                 }
 
                 if (result.passes) {
@@ -487,11 +498,15 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
             try {
                 if (!this.options.serverCheck || !this.options.componentKey) {
+                    let anyAccepted = false;
                     for (const code of codes) {
                         if (this.isPaused) break;
-                        await this.handleScanResult(code, 'camera');
+                        const result = await this.handleScanResult(code, 'camera');
+                        if (result?.passes) {
+                            anyAccepted = true;
+                        }
                     }
-                    if (!this.options.keepCameraOpen) {
+                    if (anyAccepted && !this.options.keepCameraOpen && !this.isPaused) {
                         this.closeScannerModal();
                     }
 
@@ -534,8 +549,10 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
 
         async onCameraDecode(decodedText) {
             if (!this.options.serverCheck || !this.options.componentKey) {
-                await this.handleScanResult(decodedText, 'camera');
-                this.closeScannerModal();
+                const result = await this.handleScanResult(decodedText, 'camera');
+                if (result?.passes && !this.options.keepCameraOpen && !this.isPaused) {
+                    this.closeScannerModal();
+                }
 
                 return;
             }

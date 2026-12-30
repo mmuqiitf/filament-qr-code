@@ -23,6 +23,8 @@ class DistinctCodes implements ValidationRule
             } elseif (is_scalar($item)) {
                 $codes[] = (string) $item;
             } else {
+                $fail((string) __('filament-qr-code::ui.scan_rejected'));
+
                 return;
             }
         }

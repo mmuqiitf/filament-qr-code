@@ -34,7 +34,7 @@ final readonly class CollectorQuantity implements ValidationRule
 
             $qty = $item['qty'] ?? null;
 
-            if (! is_int($qty) && (! is_string($qty) || preg_match('/^\d+$/', $qty) !== 1)) {
+            if (! is_int($qty) && (! is_string($qty) || preg_match('/^\d+\z/', $qty) !== 1)) {
                 $fail((string) __('filament-qr-code::ui.collector_quantity_invalid'));
 
                 return;

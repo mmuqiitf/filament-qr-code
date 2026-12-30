@@ -49,7 +49,10 @@ final class ScanReplayRunner
                     if ($guard->isStale($replay)) {
                         $attempt->dontRemember();
 
-                        return $stale((string) __('filament-qr-code::ui.scan_replay_expired'));
+                        /** @var array<string, mixed> $response */
+                        $response = $stale((string) __('filament-qr-code::ui.scan_replay_expired'));
+
+                        return [...$response, 'expired' => true];
                     }
 
                     return $run($attempt);

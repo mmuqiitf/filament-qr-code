@@ -19,6 +19,7 @@
         <input
             type="text"
             :data-qr-step="f.key"
+            :aria-label="f.label"
             :value="results[f.key] || ''"
             @input="results[f.key] = $event.target.value"
             @change="syncEditedValue(f.key)"
@@ -38,7 +39,7 @@
                         type="button"
                         @click.stop="removeCode(f.key, codeIndex)"
                         class="rounded px-1 text-gray-400 hover:text-danger-600 dark:text-gray-300 dark:hover:text-danger-400"
-                        :aria-label="'{{ __('filament-qr-code::ui.remove_code') }} ' + code"
+                        :aria-label="@js(__('filament-qr-code::ui.remove_code')) + ' ' + code"
                     >&times;</button>
                 </span>
             </template>
@@ -51,13 +52,13 @@
                     >
                         <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::Clock" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-collector-pending-icon" aria-hidden="true" />
                         <span x-text="scan.code"></span>
-                        <span class="sr-only">{{ __('filament-qr-code::ui.queue_held') }}</span>
+                        <span class="fi-qr-sr-only">{{ __('filament-qr-code::ui.queue_held') }}</span>
                         <button
                             type="button"
                             x-show="scan.id !== sendingScanId"
                             @click.stop="removePendingScan(f.key, scan.id)"
                             class="fi-qr-sequence-repeat-pending-remove"
-                            :aria-label="'{{ __('filament-qr-code::ui.remove_code') }} ' + scan.code"
+                            :aria-label="@js(__('filament-qr-code::ui.remove_code')) + ' ' + scan.code"
                         >&times;</button>
                     </span>
                 </template>
@@ -68,14 +69,14 @@
                         title="{{ __('filament-qr-code::ui.queue_held') }}"
                     >
                         <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::Clock" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-collector-pending-icon" aria-hidden="true" />
-                        <span x-text="pendingFinishForStep(f.key)?.code || '{{ __('filament-qr-code::ui.done') }}'"></span>
-                        <span class="sr-only">{{ __('filament-qr-code::ui.queue_held') }}</span>
+                        <span x-text="pendingFinishForStep(f.key)?.code || @js(__('filament-qr-code::ui.done'))"></span>
+                        <span class="fi-qr-sr-only">{{ __('filament-qr-code::ui.queue_held') }}</span>
                         <button
                             type="button"
                             x-show="pendingFinishForStep(f.key)?.id !== sendingScanId"
                             @click.stop="removePendingScan(f.key, pendingFinishForStep(f.key).id)"
                             class="fi-qr-sequence-repeat-pending-remove"
-                            :aria-label="'{{ __('filament-qr-code::ui.remove_code') }} ' + (pendingFinishForStep(f.key)?.code || '{{ __('filament-qr-code::ui.done') }}')"
+                            :aria-label="@js(__('filament-qr-code::ui.remove_code')) + ' ' + (pendingFinishForStep(f.key)?.code || @js(__('filament-qr-code::ui.done')))"
                         >&times;</button>
                     </span>
                 </template>

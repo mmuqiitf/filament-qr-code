@@ -30,6 +30,8 @@ final readonly class CollectorItemRules implements ValidationRule
             $code = $this->codeFrom($item);
 
             if ($code === null) {
+                $fail((string) __('filament-qr-code::ui.scan_rejected'));
+
                 return;
             }
 

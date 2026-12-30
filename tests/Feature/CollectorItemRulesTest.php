@@ -53,6 +53,13 @@ it('fails submit on the first collected code that breaks itemRules', function ()
         ->assertHasNoErrors();
 });
 
+it('fails submit when collected items contain malformed non-scalar entries', function () {
+    Livewire::test(ItemRulesFormComponent::class)
+        ->set('data.codes', [['unexpected' => 'array'], 'NOPE'])
+        ->call('submit')
+        ->assertHasErrors(['data.codes']);
+});
+
 it('checks one code through the schema method', function () {
     $test = Livewire::test(ItemRulesFormComponent::class);
     $key = $test->instance()->form->getComponent('codes')->getKey();
@@ -74,7 +81,7 @@ it('takes a scan id and rejects a queued item scanned too long ago', function ()
     expect($collector->checkCollectorItem('PRD-1', $scanId, now()->toIso8601String()))->toBe(['passes' => true, 'message' => null])
         ->and($collector->checkCollectorItem('NOPE', $scanId)['passes'])->toBeFalse()
         ->and($collector->checkCollectorItem('PRD-1', $scanId, now()->subDays(3)->toIso8601String()))
-        ->toBe(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
+        ->toBe(['passes' => false, 'expired' => true, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
 });
 
 it('supports validateItemUsing closures across live checks, CSV import, and submit validation', function () {

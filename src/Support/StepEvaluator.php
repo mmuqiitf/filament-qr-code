@@ -162,10 +162,30 @@ final class StepEvaluator
         $codes = $values[$key] ?? [];
 
         if (is_string($codes)) {
-            return $codes === '' ? [] : [$codes];
+            $trimmed = trim($codes);
+
+            return $trimmed === '' ? [] : [$trimmed];
         }
 
-        return is_array($codes) ? array_values(array_map(strval(...), array_filter($codes, is_scalar(...)))) : [];
+        if (! is_array($codes)) {
+            return [];
+        }
+
+        $result = [];
+
+        foreach ($codes as $item) {
+            if (! is_scalar($item) || is_bool($item)) {
+                continue;
+            }
+
+            $trimmed = trim((string) $item);
+
+            if ($trimmed !== '') {
+                $result[] = $trimmed;
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -348,8 +368,14 @@ final class StepEvaluator
             ? (bool) $this->evaluateStepValue($step->getGs1KeepMissing(), $step)
             : $defaultKeepMissing;
 
+        try {
+            $elements = Gs1::parse($bracketed, strict: $check->strict);
+        } catch (InvalidGs1Exception) {
+            return null;
+        }
+
         return [
-            'elements' => Gs1::parse($bracketed, strict: $check->strict),
+            'elements' => $elements,
             'check' => $check,
             'keepMissing' => $keepMissing,
         ];

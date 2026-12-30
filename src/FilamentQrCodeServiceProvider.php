@@ -161,7 +161,7 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
 
         Route::middleware('web')->group(function (): void {
             Route::get('filament-qr-code/labels/{token}', LabelSheetController::class)
-                ->where('token', '[A-Za-z0-9]+')
+                ->where('token', '[a-z0-9]+')
                 ->name('filamentQrCode.labels');
         });
     }

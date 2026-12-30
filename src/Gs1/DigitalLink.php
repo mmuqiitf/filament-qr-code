@@ -45,6 +45,11 @@ final class DigitalLink
                 throw new InvalidGs1Exception($original, "duplicate application identifier {$ai}", kind: InvalidGs1Exception::DUPLICATE_AI, ai: $ai);
             }
 
+            $rule = SyntaxTable::find($ai);
+            if ($rule !== null && ! $rule->digitalLinkAttribute) {
+                throw new InvalidGs1Exception($original, "application identifier {$ai} is not allowed in a Digital Link query string", kind: InvalidGs1Exception::SYNTAX, ai: $ai);
+            }
+
             $pairs[] = [$ai, $value];
             $pathAis[] = $ai;
         }
@@ -409,7 +414,7 @@ final class DigitalLink
 
         $domain = rtrim($domain, '/');
 
-        if (preg_match('~^https?://[^/?#]+~i', $domain) !== 1) {
+        if (preg_match('~^https?://[^/?#]+(?:/[^?#]*)?\z~i', $domain) !== 1) {
             throw new InvalidGs1Exception($domain, 'the Digital Link domain must be an http or https URL', kind: InvalidGs1Exception::SYNTAX);
         }
 

@@ -13,6 +13,7 @@ use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Contracts\ScanCheckStage;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Throwable;
 
 /**
@@ -98,6 +99,8 @@ final readonly class ScanCheckPipeline
             return $this->runChecks($code, $source, $evaluate, $attributeLabel, $context);
         } catch (ValidationException $exception) {
             return ScanResult::reject($code, $source, $exception->validator->errors()->first());
+        } catch (ScanReplayInFlightException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             if (function_exists('app') && app()->bound(ExceptionHandler::class)) {
                 report($exception);

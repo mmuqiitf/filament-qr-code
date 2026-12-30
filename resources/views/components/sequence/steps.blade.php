@@ -5,7 +5,7 @@
         </span>
         <div class="flex items-center gap-2">
             <span class="text-xs font-medium text-primary-700 dark:text-primary-400">
-                <span x-text="Object.keys(results).length"></span> / <span x-text="fields.length"></span> {{ __('filament-qr-code::ui.captured') }}
+                <span x-text="Object.values(results).filter((v) => Array.isArray(v) ? v.length > 0 : (v !== undefined && v !== null && v !== '')).length"></span> / <span x-text="fields.length"></span> {{ __('filament-qr-code::ui.captured') }}
             </span>
             @if(($scanPayload['offline'] ?? null) === 'queue')
                 <span

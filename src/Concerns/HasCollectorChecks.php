@@ -116,7 +116,7 @@ trait HasCollectorChecks
      * a scan queued longer ago than `qr-code.scan.queue.ledger.max_age_minutes`
      * is rejected.
      *
-     * @return array{passes: bool, message: ?string, code?: string, keep?: bool}
+     * @return array{passes: bool, message: ?string, code?: string, keep?: bool, expired?: bool}
      */
     #[Exposed]
     public function checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array
@@ -128,7 +128,7 @@ trait HasCollectorChecks
         $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
 
         if ($replay instanceof ScanReplayContext && app(ScanReplayGuard::class)->isStale($replay)) {
-            return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
+            return ['passes' => false, 'expired' => true, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
         }
 
         $code = $this->applyCodeNormalizer($code);

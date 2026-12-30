@@ -17,6 +17,7 @@ const flashTimers = new WeakMap();
 export function flashElement(element, className, durationMs = FLASH_MS) {
     clearTimeout(flashTimers.get(element));
     element.classList.remove(...Object.values(FLASH_CLASSES));
+    void element.offsetWidth;
     element.classList.add(className);
 
     flashTimers.set(

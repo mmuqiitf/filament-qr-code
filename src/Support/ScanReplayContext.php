@@ -14,7 +14,7 @@ use Throwable;
  */
 final readonly class ScanReplayContext
 {
-    private const UuidPattern = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
+    private const UuidPattern = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i';
 
     /** Create replay context from a validated scan UUID and optional ISO 8601 UTC queue timestamp. */
     public function __construct(

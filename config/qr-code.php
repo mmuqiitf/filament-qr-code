@@ -100,8 +100,10 @@ return [
         'clear_on_reject' => true,
         // banner: show an offline notice. block: also reject new scans until
         // the browser is online. queue: show the notice and keep server-checked
-        // scans in the browser, then send them in order (QrScanner; other camera
-        // surfaces block). off: neither. Per field: offline() /
+        // scans in the browser, then send them in order (QrScanner, collector,
+        // GS1 listener, and statically linear, static optional(), bounded
+        // repeat(n), or open-ended repeat() QrScanSequence; dynamic/continuous
+        // sequences block). off: neither. Per field: offline() /
         // blockWhenOffline() / queueWhenOffline().
         'offline' => 'banner',
         // Scan ids: a scan the browser sends again with the same id (a retry

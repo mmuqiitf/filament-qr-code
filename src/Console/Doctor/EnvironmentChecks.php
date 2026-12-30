@@ -62,9 +62,12 @@ final class EnvironmentChecks
     public function secureContext(DoctorReport $report): void
     {
         $value = config('app.url');
-        $url = is_string($value) ? $value : '';
+        $url = is_string($value) ? trim($value) : '';
+        $parts = $url !== '' ? parse_url($url) : false;
+        $scheme = is_array($parts) && isset($parts['scheme']) ? strtolower($parts['scheme']) : '';
+        $host = is_array($parts) && isset($parts['host']) ? strtolower($parts['host']) : '';
 
-        if (str_starts_with($url, 'https://') || str_contains($url, 'localhost') || str_contains($url, '127.0.0.1')) {
+        if ($scheme === 'https' || in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true)) {
             $report->pass('APP_URL looks camera-capable (https or localhost).');
 
             return;

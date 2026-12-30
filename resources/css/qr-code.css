@@ -148,12 +148,15 @@
     display: grid;
     box-sizing: border-box;
     grid-template-columns: repeat(var(--fq-cols, 3), var(--fq-label-width, 1fr));
-    grid-template-rows: repeat(var(--fq-rows, auto-fit), var(--fq-label-height, auto));
+    grid-auto-rows: var(--fq-label-height, auto);
     column-gap: var(--fq-column-gap, 0);
     row-gap: var(--fq-row-gap, 0);
     padding: var(--fq-margin-top, 0) var(--fq-margin-right, 0) var(--fq-margin-bottom, 0) var(--fq-margin-left, 0);
     width: var(--fq-page-width, auto);
     height: var(--fq-page-height, auto);
+    overflow: hidden;
+    break-inside: avoid;
+    page-break-inside: avoid;
     page-break-after: always;
     break-after: page;
     background: #fff;
@@ -866,6 +869,12 @@
     color: var(--warning-800, #92400e);
     font-family: inherit;
     font-weight: 700;
+    cursor: pointer;
+}
+
+.fi-qr-sequence-repeat-pending-remove:focus-visible {
+    outline: 2px solid var(--primary-500, #f59e0b);
+    outline-offset: 1px;
 }
 
 .fi-qr-sequence-repeat-pending-remove:hover {
@@ -951,6 +960,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .filament-qr-laser,
     .fi-qr-queue-line,
     .fi-qr-queue-failed,
     .fi-qr-queue-notice,

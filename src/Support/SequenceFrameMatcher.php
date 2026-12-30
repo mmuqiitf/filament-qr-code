@@ -24,10 +24,10 @@ final class SequenceFrameMatcher
      * @param  Closure(string): ?int  $findStepIndex
      * @param  Closure(string): ?int  $repeatOverride
      * @param  Closure(): ?Gs1ScanCheck  $resolveDefaultGs1
-     * @param  Closure(string, string, ScanInput, array<string, mixed>): SequenceScanResult  $handleFallbackScan
-     * @param  Closure(int, ScanResult, array<string, mixed>, list<string>): SequenceScanResult  $acceptSingleStep
-     * @param  Closure(int, ScanResult, array<string, mixed>, list<string>): SequenceScanResult  $acceptRepeatScan
-     * @param  Closure(int, string, ScanInput, array<string, mixed>): SequenceScanResult  $finishRepeatStep
+     * @param  Closure(string, string, ScanInput, array<string, mixed>, bool): SequenceScanResult  $handleFallbackScan
+     * @param  Closure(int, ScanResult, array<string, mixed>, list<string>, bool): SequenceScanResult  $acceptSingleStep
+     * @param  Closure(int, ScanResult, array<string, mixed>, list<string>, bool): SequenceScanResult  $acceptRepeatScan
+     * @param  Closure(int, string, ScanInput, array<string, mixed>, bool): SequenceScanResult  $finishRepeatStep
      * @param  Closure(int, string, ScanInput, array<string, mixed>): ?array{index: int, result: ScanResult, skipped: list<string>}  $landPastOptionalSteps
      * @param  Closure(ScanResult, string, array<string, mixed>): void  $rejectStep
      */
@@ -57,20 +57,25 @@ final class SequenceFrameMatcher
      * @param  array<string, mixed>  $currentState
      * @return array<string, mixed>
      */
-    public function handle(string $step, array $codes, string|ScanInput $source, array $currentState): array
-    {
+    public function handle(
+        string $step,
+        array $codes,
+        string|ScanInput $source,
+        array $currentState,
+        bool $deferCompletion = false,
+    ): array {
         $input = $source instanceof ScanInput ? $source : ScanInput::fromClient($source);
         $candidates = $this->normalizeCandidates($codes);
 
         if ($candidates === []) {
-            return [...($this->handleFallbackScan)($step, '', $input, $currentState)->toClient(), 'accepted_steps' => []];
+            return [...($this->handleFallbackScan)($step, '', $input, $currentState, $deferCompletion)->toClient(), 'accepted_steps' => []];
         }
 
         $values = $this->evaluator->withoutInactiveSteps($this->steps, $currentState);
         $entryIndex = ($this->findStepIndex)($step);
 
         if ($entryIndex === null || ! $this->evaluator->isStepActive($this->steps[$entryIndex], $values)) {
-            return [...($this->handleFallbackScan)($step, $candidates[0], $input, $currentState)->toClient(), 'accepted_steps' => []];
+            return [...($this->handleFallbackScan)($step, $candidates[0], $input, $currentState, $deferCompletion)->toClient(), 'accepted_steps' => []];
         }
 
         $remaining = $candidates;
@@ -87,10 +92,10 @@ final class SequenceFrameMatcher
             }
 
             $captureRejection = ! $lastResult instanceof SequenceScanResult;
-            $matched = $this->matchDirectStepCandidate($index, $remaining, $input, $values, $captureRejection, $firstRejection);
+            $matched = $this->matchDirectStepCandidate($index, $remaining, $input, $values, $captureRejection, $firstRejection, $deferCompletion);
 
             if ($matched === null && $input !== ScanInput::Manual && $this->steps[$index]->isOptional()) {
-                $matched = $this->matchOptionalFrameCandidate($index, $remaining, $input, $values);
+                $matched = $this->matchOptionalFrameCandidate($index, $remaining, $input, $values, $deferCompletion);
             }
 
             if ($matched === null) {
@@ -178,6 +183,7 @@ final class SequenceFrameMatcher
         array $values,
         bool $captureRejection = false,
         ?ScanResult &$firstRejection = null,
+        bool $deferCompletion = false,
     ): ?array {
         $stepObj = $this->steps[$index];
         $key = $stepObj->getKey();
@@ -206,7 +212,7 @@ final class SequenceFrameMatcher
                 );
 
                 if ($check->passes) {
-                    return ['pos' => $pos, 'sequenceResult' => ($this->acceptRepeatScan)($index, $check, $values, [])];
+                    return ['pos' => $pos, 'sequenceResult' => ($this->acceptRepeatScan)($index, $check, $values, [], $deferCompletion)];
                 }
 
                 if ($captureRejection && $pos === 0) {
@@ -219,7 +225,7 @@ final class SequenceFrameMatcher
             $check = $this->evaluator->checkStep($stepObj, $normalized, $input, $values, $defaultGs1, $this->component);
 
             if ($check->passes) {
-                return ['pos' => $pos, 'sequenceResult' => ($this->acceptSingleStep)($index, $check, $values, [])];
+                return ['pos' => $pos, 'sequenceResult' => ($this->acceptSingleStep)($index, $check, $values, [], $deferCompletion)];
             }
 
             if ($captureRejection && $pos === 0) {
@@ -228,7 +234,7 @@ final class SequenceFrameMatcher
         }
 
         if ($finishCandidate !== null) {
-            $finished = ($this->finishRepeatStep)($index, $finishCandidate['code'], $input, $values);
+            $finished = ($this->finishRepeatStep)($index, $finishCandidate['code'], $input, $values, $deferCompletion);
 
             return ['pos' => $finishCandidate['pos'], 'sequenceResult' => $finished];
         }
@@ -241,13 +247,17 @@ final class SequenceFrameMatcher
      * @param  array<string, mixed>  $values
      * @return array{pos: int, sequenceResult: SequenceScanResult}|null
      */
-    private function matchOptionalFrameCandidate(int $index, array $remaining, ScanInput $input, array $values): ?array
-    {
+    private function matchOptionalFrameCandidate(
+        int $index,
+        array $remaining,
+        ScanInput $input,
+        array $values,
+        bool $deferCompletion = false,
+    ): ?array {
         $stepObj = $this->steps[$index];
 
         foreach ($remaining as $pos => $rawCode) {
-            $normalized = $this->evaluator->normalizeStepCode($stepObj, $rawCode, $values, $this->normalizeComponentCode);
-            $landed = ($this->landPastOptionalSteps)($index, $normalized, $input, $values);
+            $landed = ($this->landPastOptionalSteps)($index, $rawCode, $input, $values);
 
             if ($landed === null) {
                 continue;
@@ -258,8 +268,8 @@ final class SequenceFrameMatcher
             }
 
             $sequenceResult = $this->steps[$landed['index']]->isRepeating()
-                ? ($this->acceptRepeatScan)($landed['index'], $landed['result'], $values, $landed['skipped'])
-                : ($this->acceptSingleStep)($landed['index'], $landed['result'], $values, $landed['skipped']);
+                ? ($this->acceptRepeatScan)($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion)
+                : ($this->acceptSingleStep)($landed['index'], $landed['result'], $values, $landed['skipped'], $deferCompletion);
 
             return ['pos' => $pos, 'sequenceResult' => $sequenceResult];
         }

@@ -133,7 +133,13 @@ trait HasSequenceSteps
         }
 
         foreach ($this->getScanSteps() as $step) {
-            if ($step->hasChecks() || $step->isSticky() || $step->isRepeating() || $step->getNormalizeUsing() instanceof Closure) {
+            if (
+                $step->hasChecks()
+                || $step->isSticky()
+                || $step->isRepeating()
+                || $step->getNormalizeUsing() instanceof Closure
+                || $step->getWhenUsing() !== null
+            ) {
                 return true;
             }
         }
@@ -143,6 +149,8 @@ trait HasSequenceSteps
         return $this->validateAllUsing !== null
             || $this->hasStepNormalizer()
             || $this->onCompletedCallback instanceof Closure
+            || $this->onStepAcceptedCallback instanceof Closure
+            || $this->onStepRejectedCallback instanceof Closure
             || $this->shouldAutoSubmit()
             || $this->isContinuous();
     }

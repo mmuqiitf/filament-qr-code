@@ -246,14 +246,24 @@ class BarcodeService
     protected function respond(?string $fileName, string $disposition): StreamedResponse
     {
         $content = $this->getRaw();
+        $name = $this->safeFileName($fileName);
 
         return Response::streamDownload(
             callback: static function () use ($content): void {
                 echo $content;
             },
-            name: ($fileName ?? $this->fileName).'.'.$this->format->getExtension(),
+            name: $name.'.'.$this->format->getExtension(),
             headers: ['Content-Type' => $this->format->getMimeType()],
             disposition: $disposition,
         );
+    }
+
+    private function safeFileName(?string $fileName): string
+    {
+        $name = $fileName ?? $this->fileName;
+        $name = (string) preg_replace('/[\/\\\\\x00-\x1f\x7f]+/', '-', $name);
+        $name = trim($name, " \t.-");
+
+        return $name !== '' ? $name : 'barcode';
     }
 }

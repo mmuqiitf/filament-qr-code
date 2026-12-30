@@ -46,7 +46,11 @@ trait HasAnnouncements
     #[Exposed]
     public function announceScan(string $code, bool $accepted, ?string $reason = null, ?string $field = null): ?string
     {
-        if ($this->announceUsing === null || ! $this->hasAnnouncements()) {
+        if (
+            $this->announceUsing === null
+            || ! $this->hasAnnouncements()
+            || (isset($this->container) && ($this->isHidden() || (method_exists($this, 'isAuthorized') && ! $this->isAuthorized())))
+        ) {
             return null;
         }
 

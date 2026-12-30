@@ -26,15 +26,16 @@ function evaluateGuards(scope = document) {
     if (active.length === 0) return true;
 
     const total = active.reduce((sum, guard) => sum + guard.pending(), 0);
-    const message = active[0].message(total);
+    const blocking = active.find((guard) => guard.mode === 'block');
 
-    if (active.some((guard) => guard.mode === 'block')) {
+    if (blocking) {
+        const message = blocking.message(total);
         active.forEach((guard) => guard.onBlocked(message));
 
         return false;
     }
 
-    return Boolean(window.confirm(message));
+    return Boolean(window.confirm(active[0].message(total)));
 }
 
 function onSubmit(event) {
@@ -167,9 +168,9 @@ export function registerCloseGuard({ element, pending, mode = 'block', message, 
         if (mode === 'warn' && window.confirm(message(count))) {
             if (event.type === CLOSE_REQUEST_EVENT) {
                 confirmedCloseOnce = true;
-                queueMicrotask(() => {
+                setTimeout(() => {
                     confirmedCloseOnce = false;
-                });
+                }, 500);
             }
 
             return;

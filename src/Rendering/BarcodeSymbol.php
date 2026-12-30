@@ -35,7 +35,8 @@ final readonly class BarcodeSymbol
      */
     public static function encode(BarcodeType $type, string $value): self
     {
-        $payload = self::payload($type, $value);
+        $bracketedGs1 = null;
+        $payload = self::payload($type, $value, $bracketedGs1);
 
         try {
             $model = (new Barcode)->getBarcodeObj(self::libraryType($type), $payload, -1, -1);
@@ -50,7 +51,7 @@ final readonly class BarcodeSymbol
         ));
 
         $text = $type === BarcodeType::Gs1DataMatrix
-            ? Gs1::parse($value)->bracketed()
+            ? (string) $bracketedGs1
             : self::text($type, $model->getExtendedCode());
 
         return new self($bars, (int) $array['ncols'], (int) $array['nrows'], $text);
@@ -64,7 +65,7 @@ final readonly class BarcodeSymbol
      *
      * @throws InvalidBarcodeException
      */
-    private static function payload(BarcodeType $type, string $value): string
+    private static function payload(BarcodeType $type, string $value, ?string &$bracketedGs1 = null): string
     {
         if ($type !== BarcodeType::Gs1128 && $type !== BarcodeType::Gs1DataMatrix) {
             self::validate($type, $value);
@@ -77,6 +78,8 @@ final readonly class BarcodeSymbol
         } catch (InvalidGs1Exception $e) {
             throw new InvalidBarcodeException($type, $value, $e->reason, $e);
         }
+
+        $bracketedGs1 = $parsed->bracketed();
 
         foreach ($parsed->elements() as $element) {
             if (strcspn($element->value, '()') !== strlen($element->value)) {

@@ -52,17 +52,20 @@ final class ScanLedgerChecks
             $locks = null;
         }
 
-        if ($locks === false) {
+        if ($locks === null) {
+            $message = "The scan ledger cache store [{$store}] could not be reached. Check qr-code.scan.queue.ledger.store.";
+            $queueByDefault ? $report->fail($message) : $report->warn($message);
+            $ok = false;
+        } elseif ($locks === false) {
             $message = "The scan ledger cache store [{$store}] has no lock support: scans sent with a scan id (queueWhenOffline()) are refused with scan_ledger_unavailable. Set qr-code.scan.queue.ledger.store to redis, database, memcached, dynamodb or file.";
 
             if ($queueByDefault) {
                 $report->fail($message);
-
-                return;
+                $ok = false;
+            } else {
+                $report->warn($message);
+                $ok = false;
             }
-
-            $report->warn($message);
-            $ok = false;
         }
 
         if ($ok) {

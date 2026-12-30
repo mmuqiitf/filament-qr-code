@@ -55,15 +55,17 @@ final class ImageRouteSupport
      */
     public static function response(string $content, string $mimeType): Response
     {
-        return new Response(
-            $content,
-            200,
-            [
-                'Content-Type' => $mimeType,
-                'Cache-Control' => 'private, max-age='.self::maxAge().', immutable',
-                'X-Content-Type-Options' => 'nosniff',
-            ],
-        );
+        $headers = [
+            'Content-Type' => $mimeType,
+            'Cache-Control' => 'private, max-age='.self::maxAge().', immutable',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($mimeType === 'image/svg+xml') {
+            $headers['Content-Security-Policy'] = "default-src 'none'; sandbox";
+        }
+
+        return new Response($content, 200, $headers);
     }
 
     private static function maxAge(): int

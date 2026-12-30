@@ -38,6 +38,7 @@ final class SequenceRepeatTransitions
         private readonly Closure $acceptStep,
         private readonly Closure $rejectStep,
         private readonly ?object $component = null,
+        private readonly ?Closure $normalizeComponentCode = null,
     ) {}
 
     /** @param  array<string, mixed>  $values */
@@ -47,11 +48,13 @@ final class SequenceRepeatTransitions
         ScanInput $input,
         array $values,
         bool $deferCompletion = false,
+        bool $deferReject = false,
     ): SequenceScanResult {
         $step = $this->steps[$index];
         $key = $step->getKey();
+        $finishCode = $this->evaluator->getFinishCode($step, $this->defaultFinishCode);
 
-        if ($code !== '' && $code === $this->evaluator->getFinishCode($step, $this->defaultFinishCode)) {
+        if ($code !== '' && $finishCode !== null && $code === $this->evaluator->normalizeStepCode($step, $finishCode, $values, $this->normalizeComponentCode)) {
             return $this->finishRepeatStep($index, $code, $input, $values, $deferCompletion);
         }
 
@@ -66,7 +69,9 @@ final class SequenceRepeatTransitions
         );
 
         if (! $result->passes) {
-            ($this->rejectStep)($result, $key, $values);
+            if (! $deferReject) {
+                ($this->rejectStep)($result, $key, $values);
+            }
 
             return new SequenceScanResult(scan: $result, step: $key, nextStep: $key, values: $values);
         }
@@ -156,7 +161,17 @@ final class SequenceRepeatTransitions
     public function removeCode(string $step, int $index, array $currentState): SequenceScanResult
     {
         $codes = $this->evaluator->repeatCodes($currentState, $step);
-        $removed = $codes[$index] ?? '';
+
+        if ($index < 0 || ! array_key_exists($index, $codes)) {
+            return new SequenceScanResult(
+                scan: ScanResult::reject('', ScanInput::Manual, $this->evaluator->translate('filament-qr-code::ui.scan_rejected')),
+                step: $step,
+                nextStep: $step,
+                values: $currentState,
+            );
+        }
+
+        $removed = $codes[$index];
         unset($codes[$index]);
         $currentState[$step] = array_values($codes);
 

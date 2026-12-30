@@ -76,9 +76,17 @@ final class BarcodeRenderer
 
     private function png(BarcodeSymbol $symbol, BarcodeRenderOptions $options): string
     {
-        $png = ($this->imagick ?? extension_loaded('imagick'))
-            ? $this->pngWithImagick($symbol, $options)
-            : $this->pngWithGd($symbol, $options);
+        $png = null;
+
+        if ($this->imagick ?? extension_loaded('imagick')) {
+            try {
+                $png = $this->pngWithImagick($symbol, $options);
+            } catch (\Throwable) {
+                $png = null;
+            }
+        }
+
+        $png ??= $this->pngWithGd($symbol, $options);
 
         if (! $options->showText) {
             return $png;
@@ -97,10 +105,21 @@ final class BarcodeRenderer
     private function pngWithGd(BarcodeSymbol $symbol, BarcodeRenderOptions $options): string
     {
         $image = imagecreatetruecolor(max(1, $this->width($symbol, $options)), max(1, $this->barsHeight($symbol, $options)));
+
+        if ($image === false) {
+            throw new \RuntimeException('Failed to allocate GD canvas for barcode PNG.');
+        }
+
         $bg = HexColor::toRgb($options->backgroundColor);
         $fg = HexColor::toRgb($options->foregroundColor);
-        imagefill($image, 0, 0, (int) imagecolorallocate($image, $bg['r'], $bg['g'], $bg['b']));
-        $ink = (int) imagecolorallocate($image, $fg['r'], $fg['g'], $fg['b']);
+        $bgColor = imagecolorallocate($image, $bg['r'], $bg['g'], $bg['b']);
+        $ink = imagecolorallocate($image, $fg['r'], $fg['g'], $fg['b']);
+
+        if ($bgColor === false || $ink === false) {
+            throw new \RuntimeException('Failed to allocate GD colours for barcode PNG.');
+        }
+
+        imagefill($image, 0, 0, $bgColor);
 
         foreach ($this->pixelBars($symbol, $options) as [$x, $y, $w, $h]) {
             [$x0, $y0, $x1, $y1] = $this->pixelBox($x, $y, $w, $h);

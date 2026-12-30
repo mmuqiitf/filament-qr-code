@@ -479,6 +479,21 @@ class QrScanSequence extends Component implements HasValidationRules
         }
     }
 
+    /**
+     * @internal Normalize one raw code using step-level, sequence-level, and normalizeWith rules.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    public function normalizeStepCode(ScanStep $step, string $code, array $values = []): string
+    {
+        return $this->stepEvaluator()->normalizeStepCode(
+            $step,
+            $code,
+            $values,
+            $this->componentCodeNormalizer(),
+        );
+    }
+
     /** @return list<array{key: string, optional: bool, sticky: bool, repeating: bool, repeat: ?int, advance: bool, active: bool, finishCode?: string}> */
     public function getStepsPayload(): array
     {

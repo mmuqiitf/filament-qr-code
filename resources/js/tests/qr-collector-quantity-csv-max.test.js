@@ -277,4 +277,19 @@ describe('collector CSV import and export', () => {
 
         expect(plain.items.map(({ code }) => code)).toEqual(['LIVE-1', 'A-1', 'IMP-2']);
     });
+
+    it('prefixes spreadsheet formula triggers with a single quote on CSV export', () => {
+        const collector = makeCollector({ csvExport: true });
+        collector.items = [
+            { code: '=1+1' },
+            { code: '+44123' },
+            { code: '-SKU' },
+            { code: '@SUM(A1)' },
+            { code: '\tcmd' },
+            { code: '\rcmd' },
+            { code: 'SAFE-1' },
+        ];
+
+        expect(collector.buildCsv()).toBe("code\n'=1+1\n'+44123\n'-SKU\n'@SUM(A1)\n'\tcmd\n\"'\rcmd\"\nSAFE-1\n");
+    });
 });

@@ -40,6 +40,8 @@ final readonly class SequenceStepRule implements ValidationRule
             return;
         }
 
+        $seen = [];
+
         foreach (array_values($codes) as $position => $code) {
             if (! is_scalar($code)) {
                 $fail(__('filament-qr-code::ui.scan_rejected'));
@@ -47,11 +49,22 @@ final readonly class SequenceStepRule implements ValidationRule
                 return;
             }
 
-            $normalized = $this->component->normalizeStepValue($this->step->getKey(), trim((string) $code));
+            $raw = (string) $code;
+            $normalized = $this->component->normalizeStepCode($this->step, $raw, $state);
+
+            if ($this->step->isRepeating() && ! $this->step->allowsDuplicates()) {
+                if (in_array($normalized, $seen, true)) {
+                    $fail(__('filament-qr-code::ui.duplicate_codes'));
+
+                    return;
+                }
+
+                $seen[] = $normalized;
+            }
 
             $result = $this->component->checkStep(
                 $this->step,
-                is_scalar($normalized) ? (string) $normalized : trim((string) $code),
+                $normalized,
                 null,
                 $this->component->valuesBeforeStep($this->step, $state, $this->step->isRepeating() ? $position : null),
             );
