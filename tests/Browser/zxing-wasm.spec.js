@@ -6,7 +6,8 @@ import { field } from './helpers.js';
 const dataMatrixSvg = readFileSync(new URL('./fixtures/camera-datamatrix.svg', import.meta.url), 'utf8');
 
 test.describe('zxing-wasm self-hosted decoder', () => {
-    test('decodes a DataMatrix frame from the published .wasm with zero CDN requests', async ({ page }) => {
+    test('decodes a DataMatrix frame from the published .wasm with zero CDN requests', async ({ page, baseURL }) => {
+        const expectedOrigin = new URL(baseURL).origin;
         const errors = [];
         const wasmRequests = [];
         const externalRequests = [];
@@ -17,7 +18,7 @@ test.describe('zxing-wasm self-hosted decoder', () => {
             if (url.pathname.endsWith('.wasm')) {
                 wasmRequests.push(request.url());
             }
-            if (url.origin !== 'http://127.0.0.1:8123' && !url.protocol.startsWith('data:')) {
+            if (url.origin !== expectedOrigin && !url.protocol.startsWith('data:')) {
                 externalRequests.push(request.url());
             }
         });

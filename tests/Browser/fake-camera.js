@@ -35,8 +35,23 @@ export function installFakeCamera({ svg, capabilities = {}, size = 180 }) {
     };
 
     const media = navigator.mediaDevices ?? {};
-    media.getUserMedia = async () => fakeStream();
-    media.enumerateDevices = async () => [
+    const getUserMedia = async () => fakeStream();
+    const enumerateDevices = async () => [
         { kind: 'videoinput', deviceId: 'fake-camera', label: 'Fake back camera', groupId: 'fake' },
     ];
+
+    if (!navigator.mediaDevices) {
+        Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true,
+            value: media,
+        });
+    }
+
+    try {
+        media.getUserMedia = getUserMedia;
+        media.enumerateDevices = enumerateDevices;
+    } catch {
+        Object.defineProperty(media, 'getUserMedia', { configurable: true, value: getUserMedia });
+        Object.defineProperty(media, 'enumerateDevices', { configurable: true, value: enumerateDevices });
+    }
 }

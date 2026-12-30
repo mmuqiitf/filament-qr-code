@@ -11,7 +11,11 @@ export default defineConfig({
         baseURL: `http://127.0.0.1:${port}`,
         trace: 'retain-on-failure',
     },
-    projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+    projects: [
+        { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+        { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+        { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    ],
     webServer: {
         command: `FILAMENT_QR_CODE_SMOKE=1 php vendor/bin/testbench workbench:build && FILAMENT_QR_CODE_SMOKE=1 php vendor/bin/testbench vendor:publish --tag=filament-qr-code-wasm --force && FILAMENT_QR_CODE_SMOKE=1 php vendor/bin/testbench serve --host=127.0.0.1 --port=${port}`,
         url: `http://127.0.0.1:${port}/workbench/scan-smoke`,
