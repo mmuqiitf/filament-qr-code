@@ -5,12 +5,16 @@ on:
     branches: [main, '0.*.x', '1.*.x']
   pull_request:
     branches: [main, '0.*.x', '1.*.x']
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   playwright:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     name: playwright (chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -55,12 +59,81 @@ jobs:
         run: npx playwright install-deps chromium
 
       - name: Run browser smoke tests
-        run: npm run test:browser
+        run: npm run test:browser -- --project=chromium
 
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results
+          path: test-results/
+          retention-days: 7
+
+  cross-browser-smoke:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: playwright (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pdo, sqlite, pdo_sqlite, bcmath, intl, gd, exif, iconv
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          composer update --prefer-stable --prefer-dist --no-interaction
+          npm ci
+
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
+
+      - name: Install Playwright ${{ matrix.browser }}
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Install Playwright system deps
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps ${{ matrix.browser }}
+
+      - name: Run non-Chromium smoke specs
+        run: >-
+          npx playwright test --project=${{ matrix.browser }}
+          tests/Browser/zxing-wasm.spec.js
+          tests/Browser/offline-queue.spec.js
+          tests/Browser/offline-queue-sequence.spec.js
+          tests/Browser/collector-quantity-csv.spec.js
+          tests/Browser/accessibility.spec.js
+          tests/Browser/print-labels.spec.js
+          tests/Browser/scanner-keyboard.spec.js
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-results-${{ matrix.browser }}
           path: test-results/
           retention-days: 7
