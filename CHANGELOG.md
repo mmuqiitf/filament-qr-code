@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-30
+
+### Fixed
+
+- Backfilled `v1.6.1` regression tests and fixed residual edge cases found while testing: guarded `currentCameraRun` after `resolveDecoderModule()` (including catch) and `waitForViewfinderLayout()` in `qr-collector.js`, forwarded `kick` through `queueScan()` / `queueIt()` and returned the real `holdForQueue()` result on full queue in `qr-scanner.js` and `qr-hardware-scanner.js`, initialized `finishingDeferredSequence` / `deferredCompletionScanId`, preserved `deferredCompletionScanId` across retries and `:meta` persistence, called `persistSequenceQueueMeta()` in `skipHaltedStep()`, `discardHaltedStep()`, and `settleServerResult()`, exposed `storage` from `createOfflineQueue()` so sequence metadata persists properly, skipped `:meta` keys in `purgeExpiredQueues()`, tightened `DigitalLink::domain()` to reject whitespace/newlines (`[^/?#\s]`), and matched Laravel 12/13 `Js::from()` output in `ViewsOutputTest` (#149).
+- Restored accessible keyboard step selection in `QrScanSequence` with a non-nesting `<button type="button" data-qr-part="sequence.step-select">` wrapping only the chip and label (`aria-hidden="true"` on `step-chip.blade.php`, `:aria-current` and `:aria-disabled` on the button, light/dark `:focus-visible` ring), avoiding axe `nested-interactive` violations (#150).
+- Preserved fractional `image_route.ttl` minutes via shared `ImageRouteSupport::ttlSeconds()` across `maxAge()`, `BarcodeColumn`, and `QrColumn`, blended RGBA logo alpha on palette QR PNGs and preserved transparent canvases in `QrLogoCompositor::applyGd()`, logged a warning when GD bitmap fallback renders non-ASCII UTF-8 captions, replaced inline `onclick="window.print()"` with `data-fq-print` and a same-origin `/filament-qr-code/labels-print.js` route injected only by `LabelSheetController` (keeping `dompdf` output clean), updated stale `"1D barcode"` / `QrCodeService` / `QrEntry` / `FilamentQrCodePlugin` docblocks, updated `README.md` (`1.5` → `1.6`), `docs/ai.md`, `docs/recipes/generator-page.md`, and `docs/recipes/zxing-wasm-decoder.md` measured bundle sizes and `2.0` decision, and regenerated `docs/api.md` and `llms-full.txt` (#153).
+
+### Performance
+
+- Skipped redundant `BarcodeSymbol::encode()` calls in `BarcodeService::generate()` by adding `BarcodeRenderer::renderSymbol()` (cache miss `2 -> 1`) and storing normalized `$text` alongside raw SVG/PNG bytes in a binary-safe single-entry cache envelope with legacy raw-string fallback (L1/L2 hit `1 -> 0`, preserving `QrRenderCache::L1_LIMIT = 200`) (#151).
+
+### Changed
+
+- Hardened `qr-code:doctor`, bundle budgets, and CI: budgeted `resources/dist/zxing_reader.wasm` (`1024 KiB` raw / `450 KiB` gzip) in `check-bundle-size.mjs`, checked `zxing_reader.wasm` presence and `zxing_wasm_url` scheme / mixed-content warnings in `AssetChecks`, checked `filamentQrCode.labels` and extended config values in `RouteAndConfigChecks`, aligned `phpstan.neon.dist` `phpVersion` to `80400`, included `src/Http/` in `infection.json5` / `mutation.yml` (non-gating `minMsi: 0`), added `permissions: contents: read` to `build-assets.yml`, `phpstan.yml`, `pint.yml`, `run-tests.yml`, and `vitest.yml`, and fixed the stale `P8.4` → `P8.5` comment in `run-tests.yml` (#152).
+- Added Firefox and WebKit Playwright projects and a scheduled/`workflow_dispatch` non-blocking `cross-browser-smoke` job (`continue-on-error: true`) in `browser-tests.yml` covering the 7 engine-divergent smoke specs, derived `zxing-wasm.spec.js` origin from `baseURL`, and guarded `navigator.mediaDevices` in `fake-camera.js` (#154).
+
 ## [1.6.1] - 2026-12-30
 
 ### Fixed
