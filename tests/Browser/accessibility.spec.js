@@ -93,5 +93,27 @@ for (const theme of ['light', 'dark']) {
 
             expect(await axeViolations(page, '.fi-modal-window')).toEqual([]);
         });
+
+        test('sequence step selection works from the keyboard without nested interactive violations', async ({
+            page,
+        }) => {
+            await page.addInitScript(installFakeCamera, { svg: blank });
+            await page.goto('/workbench/sequence-smoke');
+            await page.waitForLoadState('networkidle');
+
+            const buttons = page.locator('[data-qr-part="sequence.step-select"]');
+            await expect(buttons.first()).toHaveAttribute('aria-current', 'step');
+
+            await buttons.nth(1).focus();
+            await page.keyboard.press('Enter');
+            await expect(buttons.nth(1)).toHaveAttribute('aria-current', 'step');
+            await expect(buttons.first()).not.toHaveAttribute('aria-current', 'step');
+
+            await buttons.first().focus();
+            await page.keyboard.press('Space');
+            await expect(buttons.first()).toHaveAttribute('aria-current', 'step');
+
+            expect(await axeViolations(page, '.fi-main')).toEqual([]);
+        });
     });
 }

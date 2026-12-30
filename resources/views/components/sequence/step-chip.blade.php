@@ -1,4 +1,5 @@
 <div data-qr-part="sequence.step-chip"
+    aria-hidden="true"
     class="fi-qr-sequence-step-chip w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold"
     :class="haltedForStep(f.key)
         ? 'fi-qr-sequence-chip-halted'
