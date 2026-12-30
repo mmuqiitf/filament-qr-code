@@ -68,6 +68,9 @@ export function sequenceQueueMixin({ capturedInView, normalizeValues }) {
                     JSON.stringify({
                         skippedOptionalSteps: this.skippedOptionalSteps ?? {},
                         deferredCompletionPending: hasDeferred,
+                        ...(hasDeferred && this.deferredCompletionScanId
+                            ? { deferredCompletionScanId: this.deferredCompletionScanId }
+                            : {}),
                     }),
                 );
             } catch {
@@ -90,6 +93,10 @@ export function sequenceQueueMixin({ capturedInView, normalizeValues }) {
                         this.skippedOptionalSteps = { ...parsed.skippedOptionalSteps };
                     }
                     this.deferredCompletionPending = Boolean(parsed.deferredCompletionPending);
+                    this.deferredCompletionScanId =
+                        this.deferredCompletionPending && typeof parsed.deferredCompletionScanId === 'string'
+                            ? parsed.deferredCompletionScanId
+                            : null;
                 }
             } catch {
                 // Ignore corrupt metadata.

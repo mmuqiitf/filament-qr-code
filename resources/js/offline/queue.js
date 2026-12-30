@@ -171,6 +171,7 @@ export function createOfflineQueue({
 
     return {
         key,
+        storage,
         entries,
         pending: () => entries().filter((entry) => !isFailed(entry)),
         failed: () => entries().filter(isFailed),
@@ -437,7 +438,12 @@ export function purgeExpiredQueues(storage, { now = Date.now(), ttlMs = 12 * 60 
         for (let index = 0; index < storage.length; index++) {
             const key = storage.key(index);
 
-            if (key?.startsWith(QUEUE_PREFIX) && key !== `${QUEUE_PREFIX}probe` && key !== skip) {
+            if (
+                key?.startsWith(QUEUE_PREFIX) &&
+                key !== `${QUEUE_PREFIX}probe` &&
+                !key.endsWith(':meta') &&
+                key !== skip
+            ) {
                 keys.push(key);
             }
         }

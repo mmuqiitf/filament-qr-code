@@ -180,6 +180,7 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
                         if (this.stepOptions(key)?.optional && this.allRequiredCoveredOffline()) {
                             this.skippedOptionalSteps = { ...this.skippedOptionalSteps, [key]: true };
                             this.deferredCompletionPending = true;
+                            this.persistSequenceQueueMeta?.();
                         }
                         this.handleSequenceQueueIdle();
                     }
@@ -212,7 +213,9 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
 
                 this.pendingCompletion = null;
                 this.deferredCompletionPending = false;
+                this.deferredCompletionScanId = null;
                 this.skippedOptionalSteps = {};
+                this.persistSequenceQueueMeta?.();
                 this.stepError = null;
                 this.manualStepSelection = false;
                 this.queueDone = 0;
@@ -266,6 +269,8 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
             if (result.expired) {
                 this.pendingCompletion = null;
                 this.deferredCompletionPending = false;
+                this.deferredCompletionScanId = null;
+                this.persistSequenceQueueMeta?.();
                 this.queueSettled(entry, result);
 
                 return;
@@ -354,6 +359,8 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
 
             const { componentKey, scanFailedMessage } = this.options;
             const lastField = this.fields[this.fields.length - 1] ?? { key: 'sequence' };
+            const scanId = this.deferredCompletionScanId || newScanId();
+            this.deferredCompletionScanId = scanId;
             let result;
 
             try {
@@ -361,7 +368,7 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
                     componentKey,
                     method: 'completeQueuedSequence',
                     args: {},
-                    scanId: newScanId(),
+                    scanId,
                     scanFailedMessage,
                 });
 
@@ -387,6 +394,7 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
                 }
 
                 this.deferredCompletionPending = false;
+                this.deferredCompletionScanId = null;
                 this.persistSequenceQueueMeta?.();
                 this.settleServerResult(lastField, '', 'manual', result, { replayed: true });
             } finally {

@@ -414,7 +414,7 @@ final class DigitalLink
 
         $domain = rtrim($domain, '/');
 
-        if (preg_match('~^https?://[^/?#]+(?:/[^?#]*)?\z~i', $domain) !== 1) {
+        if (preg_match('~^https?://[^/?#\s]+(?:/[^?#\s]*)?\z~i', $domain) !== 1) {
             throw new InvalidGs1Exception($domain, 'the Digital Link domain must be an http or https URL', kind: InvalidGs1Exception::SYNTAX);
         }
 

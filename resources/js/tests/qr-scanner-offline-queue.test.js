@@ -390,6 +390,68 @@ describe('qrScanner offline queue: what the operator sees', () => {
         expect(scanner.queuedCount).toBe(0);
         expect(wire.methodCalls.at(-1)[2].scanId).toBe(wire.methodCalls[0][2].scanId);
     });
+
+    it.each([419, 401, 403])(
+        'pauses immediately on a live %i response, holds under the same scanId, and resumes cleanly',
+        async (status) => {
+            let blocked = true;
+            const { scanner, wire } = mountQueued({
+                respond: (_key, _method, { code }) =>
+                    blocked
+                        ? Promise.reject({ status })
+                        : Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null }),
+            });
+            const paused = capture('qr-scan-queue-paused');
+            await settle();
+
+            const expectedReason = status === 419 ? 'session_expired' : 'unauthorized';
+            const held = await scanner.handleScanResult('LIVE-1', 'manual');
+
+            expect(held).toMatchObject({ passes: false, queued: true });
+            expect(scanner.queuedCount).toBe(1);
+            expect(scanner.queuePaused).toBe(expectedReason);
+            expect(paused).toEqual([expect.objectContaining({ reason: expectedReason, queued: 1 })]);
+            expect(wire.methodCalls).toHaveLength(1);
+
+            await settle();
+            expect(wire.methodCalls).toHaveLength(1);
+
+            blocked = false;
+            scanner.resumeQueue();
+            await settle();
+            await settle();
+
+            expect(scanner.queuedCount).toBe(0);
+            expect(wire.methodCalls).toHaveLength(2);
+            expect(wire.methodCalls[1][2].scanId).toBe(held.scanId);
+        },
+    );
+
+    it('returns the full-queue rejection instead of queued: true on a live 419 when the queue is full', async () => {
+        let rejectInFlight;
+        const { scanner, wire } = mountQueued({
+            offlineQueue: { maxItems: 1 },
+            respond: () =>
+                new Promise((_resolve, reject) => {
+                    rejectInFlight = reject;
+                }),
+        });
+        await settle();
+
+        const pending = scanner.handleScanResult('OVER-1', 'manual');
+        await settle();
+        // Queue fills up (e.g. from another tab) while the live request is in flight.
+        scanner.offlineQueue.add({ id: 'fill-id-1', code: 'FILL-1', source: 'manual' });
+
+        rejectInFlight({ status: 419 });
+        const result = await pending;
+
+        expect(result.queued).toBeUndefined();
+        expect(result.passes).toBe(false);
+        expect(scanner.queuePaused).toBe('session_expired');
+        expect(scanner.queuedCount).toBe(1);
+        expect(wire.methodCalls).toHaveLength(1);
+    });
 });
 
 describe('qrScanner offline queue: submit guard', () => {

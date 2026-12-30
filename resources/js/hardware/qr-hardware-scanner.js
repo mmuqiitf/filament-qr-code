@@ -372,8 +372,8 @@ export function qrHardwareScannerListenerComponent({
 
         async handleQueuedGs1Scan(scannedValue) {
             const queue = this.offlineQueue;
-            const queueIt = (scan, failed = false) => {
-                const held = this.holdForQueue(scan, { failed });
+            const queueIt = (scan, failed = false, kick = true) => {
+                const held = this.holdForQueue(scan, { failed, kick });
 
                 if (!held.ok) {
                     return this.applyGs1Result(
@@ -401,7 +401,7 @@ export function qrHardwareScannerListenerComponent({
             });
 
             if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
-                const held = queueIt({ id: scanId, code: scannedValue, source: 'hardware', queuedAt }, false);
+                const held = queueIt({ id: scanId, code: scannedValue, source: 'hardware', queuedAt }, false, false);
                 this.queuePausedBy(result.failure);
 
                 return held;

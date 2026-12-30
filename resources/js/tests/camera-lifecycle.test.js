@@ -8,6 +8,7 @@ import { mountComponent } from './alpine-test-harness.js';
 const camera = vi.hoisted(() => ({
     cameras: [{ id: 'cam-1', label: 'Back camera' }],
     getCameras: null,
+    resolveDecoder: null,
     starts: 0,
     instant: true,
     pending: null,
@@ -17,16 +18,22 @@ const camera = vi.hoisted(() => ({
 
 vi.mock('../camera/qr-camera-core.js', async (importOriginal) => ({
     ...(await importOriginal()),
-    resolveDecoderModule: async () => ({
-        Html5Qrcode: {
-            getCameras: async () => {
-                camera.getCameras?.();
+    resolveDecoderModule: async () => {
+        if (camera.resolveDecoder) {
+            await camera.resolveDecoder();
+        }
 
-                return camera.cameras;
+        return {
+            Html5Qrcode: {
+                getCameras: async () => {
+                    camera.getCameras?.();
+
+                    return camera.cameras;
+                },
             },
-        },
-        Html5QrcodeSupportedFormats: {},
-    }),
+            Html5QrcodeSupportedFormats: {},
+        };
+    },
     ensureScannerInstance: (component) => {
         component.html5Qrcode = {
             start: (...args) => {
@@ -85,6 +92,7 @@ beforeEach(() => {
     Object.assign(camera, {
         cameras: [{ id: 'cam-1', label: 'Back camera' }],
         getCameras: null,
+        resolveDecoder: null,
         starts: 0,
         instant: true,
         pending: null,
@@ -161,6 +169,132 @@ describe('camera stopped while start() is pending', () => {
 
         expect(camera.stop).toHaveBeenCalled();
         expect(sequence.isScanning).toBe(false);
+    });
+
+    it('qrScanner: closing while stopScan() is pending during restart cancels the new start', async () => {
+        camera.instant = true;
+        let finishStop;
+        const scanner = mountTracked(qrScannerComponent({}));
+        scanner.openScannerModal();
+        await flush();
+        expect(camera.starts).toBe(1);
+
+        camera.stop = vi.fn(
+            () =>
+                new Promise((resolve) => {
+                    finishStop = resolve;
+                }),
+        );
+        scanner.startScan();
+        await flush();
+        scanner.closeScannerModal();
+        finishStop();
+        await flush();
+
+        expect(camera.starts).toBe(1);
+        expect(scanner.isScanning).toBe(false);
+    });
+
+    it('qrCollector: destroy during resolveDecoderModule() prevents starting the camera', async () => {
+        camera.instant = true;
+        let finishDecoder;
+        camera.resolveDecoder = () =>
+            new Promise((resolve) => {
+                finishDecoder = resolve;
+            });
+
+        const collector = mountTracked(
+            qrCollectorComponent({ sound: false, vibrate: false, hardwareScanner: false, autoStart: true }),
+        );
+        await flush();
+        collector.destroy();
+        finishDecoder();
+        await flush();
+
+        expect(camera.starts).toBe(0);
+        expect(collector.isScanning).toBe(false);
+    });
+
+    it('qrScanSequence: destroy during stopScanner() restart cancels the new start and clears rejected frame cache', async () => {
+        camera.instant = true;
+        let finishStop;
+        const sequence = mountTracked(
+            qrScanSequenceComponent({
+                fields: [{ key: 'a', label: 'A' }],
+                serverCheck: true,
+                componentKey: 'form.seq',
+                cooldownMs: 0,
+            }),
+        );
+        await flush();
+        sequence.startScanner();
+        await flush();
+        expect(camera.starts).toBe(1);
+
+        let finishDecoder;
+        camera.stop = vi.fn(
+            () =>
+                new Promise((resolve) => {
+                    finishStop = resolve;
+                }),
+        );
+        camera.resolveDecoder = () =>
+            new Promise((resolve) => {
+                finishDecoder = resolve;
+            });
+
+        sequence.startScanner();
+        await flush();
+        sequence.destroy();
+        finishStop();
+        finishDecoder?.();
+        await flush();
+
+        expect(camera.starts).toBe(1);
+        expect(sequence.isScanning).toBe(false);
+    });
+
+    it('qrScanSequence: stopScanner() clears rejected frame cache so the same code re-checks immediately', async () => {
+        let calls = 0;
+        const wire = {
+            callSchemaComponentMethod: vi.fn(async () => {
+                calls++;
+
+                return {
+                    passes: false,
+                    code: 'BAD-1',
+                    source: 'camera',
+                    message: 'Bad',
+                    step: 'a',
+                    skipped: [],
+                    next_step: 'a',
+                    completed: false,
+                    values: {},
+                };
+            }),
+        };
+        const sequence = mountTracked(
+            qrScanSequenceComponent({
+                fields: [{ key: 'a', label: 'A' }],
+                serverCheck: true,
+                componentKey: 'form.seq',
+                multiCode: true,
+                cooldownMs: 0,
+            }),
+            { wire },
+        );
+        await flush();
+
+        await sequence.processFrame([{ decodedText: 'BAD-1' }], 'camera');
+        expect(calls).toBe(1);
+
+        // Suppressed during cooldown before stopScanner().
+        await sequence.processFrame([{ decodedText: 'BAD-1' }], 'camera');
+        expect(calls).toBe(1);
+
+        await sequence.stopScanner();
+        await sequence.processFrame([{ decodedText: 'BAD-1' }], 'camera');
+        expect(calls).toBe(2);
     });
 });
 

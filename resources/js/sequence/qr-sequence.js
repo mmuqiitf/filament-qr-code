@@ -129,6 +129,8 @@ export default function qrScanSequenceComponent({
         sendingScanId: null,
         pendingCompletion: null,
         deferredCompletionPending: false,
+        deferredCompletionScanId: null,
+        finishingDeferredSequence: false,
         finishedRepeatSteps: {},
         skippedOptionalSteps: {},
         options: { ...DEFAULT_OPTIONS, ...definedOnly(options) },
@@ -256,6 +258,7 @@ export default function qrScanSequenceComponent({
             this.queuedScan = null;
             this.pendingCompletion = null;
             this.deferredCompletionPending = false;
+            this.deferredCompletionScanId = null;
             this.manualStepSelection = false;
             this.finishedRepeatSteps = {};
             this.skippedOptionalSteps = {};
@@ -718,6 +721,9 @@ export default function qrScanSequenceComponent({
                 if (result.reset) {
                     this.finishedRepeatSteps = {};
                     this.skippedOptionalSteps = {};
+                    this.deferredCompletionPending = false;
+                    this.deferredCompletionScanId = null;
+                    this.persistSequenceQueueMeta?.();
                 } else {
                     const targetStep = result.step ?? currentField.key;
 
@@ -725,6 +731,7 @@ export default function qrScanSequenceComponent({
                         const nextSkipped = { ...this.skippedOptionalSteps };
                         delete nextSkipped[targetStep];
                         this.skippedOptionalSteps = nextSkipped;
+                        this.persistSequenceQueueMeta?.();
                     }
 
                     if (method === 'removeStepCode' || method === 'clearStep') {
@@ -923,6 +930,7 @@ export default function qrScanSequenceComponent({
             this.confirmedResults = {};
             this.pendingCompletion = null;
             this.deferredCompletionPending = false;
+            this.deferredCompletionScanId = null;
             this.manualStepSelection = false;
             this.finishedRepeatSteps = {};
             this.skippedOptionalSteps = {};

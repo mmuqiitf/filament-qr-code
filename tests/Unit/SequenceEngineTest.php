@@ -88,6 +88,45 @@ final class SequenceEngineTest extends TestCase
         $this->assertSame(['items' => ['SKU-1']], $skipped->values);
     }
 
+    public function test_optional_repeat_step_skips_forward_on_camera_or_hardware_and_re_normalizes_raw_code(): void
+    {
+        $rejected = [];
+        $engine = new SequenceEngine(
+            steps: [
+                ScanStep::make('seals')
+                    ->optional()
+                    ->repeat()
+                    ->normalizeUsing(fn (string $code): string => 'S-'.$code)
+                    ->validateUsing(fn (string $code): bool => str_starts_with($code, 'S-SEAL-')),
+                ScanStep::make('pallet')
+                    ->normalizeUsing(fn (string $code): string => strtoupper($code))
+                    ->validateUsing(fn (string $code): bool => str_starts_with($code, 'PAL-')),
+            ],
+            onStepRejected: function (ScanResult $result, string $step) use (&$rejected): void {
+                $rejected[] = [$step, $result->code];
+            },
+        );
+
+        $manual = $engine->handleScan('seals', 'pal-1', ScanInput::Manual, []);
+        $this->assertFalse($manual->scan->passes);
+        $this->assertSame('seals', $manual->nextStep);
+        $this->assertCount(1, $rejected);
+
+        $rejected = [];
+        $skipped = $engine->handleScan('seals', 'pal-1', ScanInput::Hardware, ['seals' => []]);
+        $this->assertTrue($skipped->scan->passes);
+        $this->assertSame(['seals'], $skipped->skipped);
+        $this->assertSame('pallet', $skipped->step);
+        $this->assertSame('PAL-1', $skipped->values['pallet']);
+        $this->assertSame([], $rejected);
+
+        $miss = $engine->handleScan('seals', 'NOPE', ScanInput::Camera, []);
+        $this->assertFalse($miss->scan->passes);
+        $this->assertSame('seals', $miss->step);
+        $this->assertCount(1, $rejected);
+        $this->assertSame('seals', $rejected[0][0]);
+    }
+
     public function test_repeat_counting_duplicates_finish_code_and_wait_behavior(): void
     {
         $warnings = [];
@@ -260,6 +299,18 @@ final class SequenceEngineTest extends TestCase
         $this->assertSame(['wh' => 'FORM-WH', 'sku' => 'SKU-2'], $merged);
         $this->assertSame([], $restartEngine->missingKeys($merged));
         $this->assertSame(['sku'], $restartEngine->missingKeys(['wh' => 'FORM-WH']));
+
+        $optionalEngine = new SequenceEngine(
+            steps: [
+                ScanStep::make('wh'),
+                ScanStep::make('note')->optional(),
+                ScanStep::make('seals')->optional()->repeat(),
+                ScanStep::make('extra')->when(fn (array $values): bool => ($values['wh'] ?? null) === 'SPECIAL'),
+            ],
+        );
+        $this->assertSame([], $optionalEngine->missingKeys(['wh' => 'WH-1']));
+        $this->assertSame(['extra'], $optionalEngine->missingKeys(['wh' => 'SPECIAL']));
+        $this->assertSame(['wh'], $optionalEngine->missingKeys([]));
 
         $emptyLabel = new class implements \Stringable
         {

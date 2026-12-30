@@ -282,4 +282,49 @@ describe('QrHardwareScannerListener with gs1()', () => {
         expect(scanned).toEqual([{ value: '(01)0109506000134352', field: null, gs1: true, replayed: true }]);
         expect(listener.queuedCount).toBe(0);
     });
+
+    it.each([419, 401, 403])(
+        'pauses live GS1 listener scans on %i, holds under the same scanId, and replays on resume',
+        async (status) => {
+            let blocked = true;
+            const { listener, wire } = mountGs1Listener(
+                (_key, _method, { code }) =>
+                    blocked
+                        ? Promise.reject({ status })
+                        : Promise.resolve({ passes: true, code: `(01)${code}`, message: null }),
+                {
+                    offline: 'queue',
+                    offlineQueue: {
+                        key: `gs1-live-${status}`,
+                        storage: 'memory',
+                        maxItems: 10,
+                        ttlMinutes: 60,
+                        lockSeconds: 120,
+                        fullMessage: 'Full.',
+                    },
+                },
+            );
+            const expectedReason = status === 419 ? 'session_expired' : 'unauthorized';
+            const scanned = captureWindowEvent('qr-hardware-scanned');
+
+            const held = await listener.handleGlobalScan('0109506000134352');
+
+            expect(held).toMatchObject({ queued: true });
+            expect(listener.queuedCount).toBe(1);
+            expect(listener.queuePaused).toBe(expectedReason);
+            expect(wire.methodCalls).toHaveLength(1);
+
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            expect(wire.methodCalls).toHaveLength(1);
+
+            blocked = false;
+            listener.resumeQueue();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+
+            expect(listener.queuedCount).toBe(0);
+            expect(wire.methodCalls).toHaveLength(2);
+            expect(wire.methodCalls[1][2].scanId).toBe(held.scanId);
+            expect(scanned).toEqual([{ value: '(01)0109506000134352', field: null, gs1: true, replayed: true }]);
+        },
+    );
 });
