@@ -58,7 +58,7 @@ final class Label
     public function barcode(?string $data, BarcodeType|string $type = BarcodeType::Code128): self
     {
         $this->barcodePayload = self::nullableString($data);
-        $this->barcodeType = $type instanceof BarcodeType ? $type : BarcodeType::from($type);
+        $this->barcodeType = $type instanceof BarcodeType ? $type : BarcodeType::from(strtolower($type));
 
         return $this;
     }

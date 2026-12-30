@@ -129,7 +129,8 @@ final class RouteAndConfigChecks
             $missing = array_filter($basePaths, fn (string $path): bool => ! is_dir($path));
 
             foreach ($missing as $path) {
-                $report->warn("Logo base path does not exist: {$path}");
+                $message = "Logo base path does not exist: {$path}";
+                $strict20 ? $report->fail($message) : $report->warn($message);
             }
 
             if ($basePaths === []) {
@@ -153,6 +154,10 @@ final class RouteAndConfigChecks
             $message = 'Image route has no throttle (qr-code.image_route.throttle; 2.0 plans a default throttle).';
             $strict20 ? $report->fail($message) : $report->warn($message);
         }
+
+        if ($strict20 && config('qr-code.image_route.strict_colors', false) !== true) {
+            $report->fail('qr-code.image_route.strict_colors is off: 2.0 plans to default strict_colors to true (#rrggbb).');
+        }
     }
 
     public function readiness20Notes(DoctorReport $report): void
@@ -161,7 +166,7 @@ final class RouteAndConfigChecks
         $usesZxing = $decoder === CameraDecoder::ZxingWasm || $decoder === CameraDecoder::ZxingWasm->value;
 
         if (! $usesZxing) {
-            $report->info("2.0 note: zxing-wasm is a conditional replacement for html5-qrcode as the non-native camera decoder fallback. Opt in with camera.decoder = 'zxing-wasm' (requires php artisan vendor:publish --tag=filament-qr-code-wasm and script-src 'wasm-unsafe-eval').");
+            $report->info("2.0 note: zxing-wasm will replace html5-qrcode as the default non-native camera decoder fallback in 2.0 (html5-qrcode remains selectable via CameraDecoder::Html5Qrcode). Requires php artisan vendor:publish --tag=filament-qr-code-wasm and script-src 'wasm-unsafe-eval'.");
         }
 
         $report->info('2.0 note: QrCollector will reject invalid codes by default in 2.0 (keepInvalid() stays opt-in).');
@@ -179,7 +184,7 @@ final class RouteAndConfigChecks
         }
 
         $throttle = config('qr-code.image_route.throttle');
-        if ($throttle !== null && (! is_string($throttle) || preg_match('/^\s*[1-9]\d*\s*(,\s*\d+(\.\d+)?\s*)?$/', $throttle) !== 1)) {
+        if ($throttle !== null && (! is_string($throttle) || preg_match('/^\s*[1-9]\d*\s*(,\s*(?:[1-9]\d*(?:\.\d+)?|0?\.[0-9]*[1-9]\d*)\s*)?\z/', $throttle) !== 1)) {
             $report->fail("qr-code.image_route.throttle must look like '60,1' (requests,minutes), or null.");
             $problems++;
         }

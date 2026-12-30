@@ -26,10 +26,12 @@ export function announcerMixin() {
         lastAnnouncedAt: 0,
         pendingAnnouncement: null,
         pendingAnnouncementTimer: null,
+        repeatAnnouncementTimer: null,
         announcementTicket: 0,
 
-        announce(message) {
+        announce(message, { _fromRpc = false } = {}) {
             if (!message) return false;
+            if (!_fromRpc) this.announcementTicket++;
 
             const now = Date.now();
             const latest = this.pendingAnnouncement ?? this.announcement;
@@ -59,6 +61,8 @@ export function announcerMixin() {
         },
 
         writeAnnouncement(message) {
+            clearTimeout(this.repeatAnnouncementTimer);
+            this.repeatAnnouncementTimer = null;
             this.lastAnnouncedAt = Date.now();
 
             if (message !== this.announcement) {
@@ -69,9 +73,18 @@ export function announcerMixin() {
 
             // Same text again later: clear first so the region changes and is read again.
             this.announcement = '';
-            setTimeout(() => {
+            this.repeatAnnouncementTimer = setTimeout(() => {
+                this.repeatAnnouncementTimer = null;
                 this.announcement = message;
             }, 100);
+        },
+
+        cancelPendingAnnouncements() {
+            clearTimeout(this.pendingAnnouncementTimer);
+            this.pendingAnnouncementTimer = null;
+            this.pendingAnnouncement = null;
+            clearTimeout(this.repeatAnnouncementTimer);
+            this.repeatAnnouncementTimer = null;
         },
 
         /**
@@ -100,7 +113,9 @@ export function announcerMixin() {
                     }),
                 )
                 .catch(() => null)
-                .then((text) => (ticket === this.announcementTicket ? this.announce(text || fallback) : false));
+                .then((text) =>
+                    ticket === this.announcementTicket ? this.announce(text || fallback, { _fromRpc: true }) : false,
+                );
         },
     };
 }

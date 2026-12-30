@@ -327,10 +327,16 @@ export default function qrCollectorComponent({
         },
 
         async startCollector({ reloaded = false, run = null } = {}) {
+            run ??= currentCameraRun(this);
+
             // Start pressed before the permission prompt resolved: load the
             // cameras now instead of silently doing nothing.
             if (!this.selectedDeviceId && !reloaded) {
                 await this.loadCameras({ start: false });
+            }
+
+            if (currentCameraRun(this) !== run) {
+                return;
             }
 
             if (!this.selectedDeviceId) {
@@ -346,7 +352,9 @@ export default function qrCollectorComponent({
                 await this.stopCollector();
             }
 
-            run ??= currentCameraRun(this);
+            if (currentCameraRun(this) !== run) {
+                return;
+            }
 
             let decoderModule;
             try {
@@ -636,7 +644,7 @@ export default function qrCollectorComponent({
                 this.offlineQueue?.kick();
             }
 
-            if (heldCount > 0 && accepted.length === 0) {
+            if (heldCount > 0 && accepted.length === 0 && !this.queuePaused) {
                 this.queueHeldFeedback();
                 this.queueAnnounce(this.queueText('queueHeldAnnouncement', { code: lastHeldCode }));
             }

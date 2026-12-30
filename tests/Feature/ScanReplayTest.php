@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Contracts\ScanLedger;
@@ -26,6 +27,7 @@ use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
+use Mmuqiitf\FilamentQrCode\Support\ScanCheckPipeline;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplay;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayGuard;
@@ -781,6 +783,19 @@ class ScanReplayCollectorHookHost extends Component
     }
 }
 
+class ScanReplayFalseCollectorHookHost extends Component
+{
+    public function handleCollectorScan(string $code): bool
+    {
+        return false;
+    }
+
+    public function render(): string
+    {
+        return '<div></div>';
+    }
+}
+
 it('dedupes collector handleCollectorScan calls in ScanLedger across ScanReplay::once and stale retries', function (): void {
     $this->actingAs(new GenericUser(['id' => 1]));
     Event::fake([ScanReplayDeduplicated::class]);
@@ -793,7 +808,7 @@ it('dedupes collector handleCollectorScan calls in ScanLedger across ScanReplay:
     $host->call('handleCollectorScan', 'OLD-1', $staleId, now()->subDays(3)->toIso8601String())
         ->assertSet('handled', [])
         ->assertSet('sideEffects', 0)
-        ->assertReturned(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
+        ->assertReturned(['passes' => false, 'expired' => true, 'message' => __('filament-qr-code::ui.scan_replay_expired')]);
 
     // First real call invokes hook and ScanReplay::once() once.
     $host->call('handleCollectorScan', 'COL-1', $scanId, now()->toIso8601String())
@@ -911,4 +926,28 @@ it('dedupes finishStep and finishWith replays on a GS1 repeat step without parsi
     ])
         ->assertSet('submissions', 1)
         ->assertReturned(fn (array $res): bool => ($res['duplicate'] ?? false) === true && $res['finished'] === true);
+});
+
+it('rejects scan ids with a trailing newline', function (): void {
+    expect(ScanReplayContext::fromClient("12345678-1234-1234-1234-1234567890ab\n"))->toBeNull()
+        ->and(ScanReplayContext::fromClient('12345678-1234-1234-1234-1234567890ab'))->toBeInstanceOf(ScanReplayContext::class);
+});
+
+it('rethrows ScanReplayInFlightException from ScanCheckPipeline instead of caching a failure', function (): void {
+    $pipeline = new ScanCheckPipeline(
+        closures: [fn () => throw new ScanReplayInFlightException('12345678-1234-1234-1234-1234567890ab')],
+    );
+
+    expect(fn () => $pipeline->run('SKU-1', ScanInput::Hardware, fn ($c) => $c(), 'SKU'))
+        ->toThrow(ScanReplayInFlightException::class);
+});
+
+it('treats a false return from handleCollectorScan as rejected', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $test = Livewire::test(ScanReplayFalseCollectorHookHost::class)
+        ->call('handleCollectorScan', 'BAD-1', (string) Str::uuid());
+
+    expect($test->effects['returns'][0] ?? null)
+        ->toMatchArray(['passes' => false]);
 });

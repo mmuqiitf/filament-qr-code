@@ -189,6 +189,7 @@ export default function qrScanSequenceComponent({
         },
 
         destroy() {
+            this.cancelPendingAnnouncements?.();
             this.unbindOnlineState?.();
             this.tearDownOfflineQueue();
             this.stopWatchingVisibility?.();
@@ -258,6 +259,7 @@ export default function qrScanSequenceComponent({
             this.manualStepSelection = false;
             this.finishedRepeatSteps = {};
             this.skippedOptionalSteps = {};
+            this.persistSequenceQueueMeta?.();
             this.applyDeferredFields();
             this.syncFinishedRepeatStepsFromSeeded();
             if (this.offlineQueue && this.queuedCount > 0) {
@@ -531,7 +533,12 @@ export default function qrScanSequenceComponent({
 
         repeatLocalCount(key) {
             const confirmed = Array.isArray(this.results[key]) ? this.results[key].length : 0;
-            const queued = this.offlineQueue ? this.pendingItemScansForStep(key).length : 0;
+            const queued = this.offlineQueue
+                ? this.pendingItemScansForStep(key).reduce(
+                      (sum, entry) => sum + (Array.isArray(entry.codes) ? entry.codes.length : 1),
+                      0,
+                  )
+                : 0;
 
             return confirmed + queued;
         },
@@ -919,6 +926,7 @@ export default function qrScanSequenceComponent({
             this.manualStepSelection = false;
             this.finishedRepeatSteps = {};
             this.skippedOptionalSteps = {};
+            this.persistSequenceQueueMeta?.();
             this.stepError = null;
             this.applyDeferredFields();
         },

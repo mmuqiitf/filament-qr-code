@@ -10,10 +10,18 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
             const { componentKey, scanFailedMessage } = this.options;
 
             if (Array.isArray(entry.codes)) {
+                const pending = this.offlineQueue?.queue.pending() ?? [];
+                const hasMorePending = pending.filter((candidate) => candidate.id !== entry.id).length > 0;
+
                 return requestSequenceCheck(this.$wire, {
                     componentKey,
                     method: 'handleFrameScans',
-                    args: { step: entry.step, codes: entry.codes, source: entry.source },
+                    args: {
+                        step: entry.step,
+                        codes: entry.codes,
+                        source: entry.source,
+                        ...(hasMorePending ? { deferCompletion: true } : {}),
+                    },
                     scanId: entry.id,
                     queuedAt: entry.queuedAt ?? null,
                     scanFailedMessage,
@@ -336,31 +344,54 @@ export function sequenceQueueRecoveryMixin({ normalizeValues }) {
         },
 
         async finishDeferredSequence() {
+            if (this.finishingDeferredSequence || (this.offlineQueue?.queue.size() ?? 0) > 0) {
+                return undefined;
+            }
+
+            this.finishingDeferredSequence = true;
+            clearTimeout(this.deferredCompletionTimer);
+            this.deferredCompletionTimer = null;
+
             const { componentKey, scanFailedMessage } = this.options;
             const lastField = this.fields[this.fields.length - 1] ?? { key: 'sequence' };
+            let result;
 
-            const result = await requestSequenceCheck(this.$wire, {
-                componentKey,
-                method: 'completeQueuedSequence',
-                args: {},
-                scanId: newScanId(),
-                scanFailedMessage,
-            });
+            try {
+                result = await requestSequenceCheck(this.$wire, {
+                    componentKey,
+                    method: 'completeQueuedSequence',
+                    args: {},
+                    scanId: newScanId(),
+                    scanFailedMessage,
+                });
 
-            if (result.failure === 'transient') {
-                this.deferredCompletionPending = true;
+                if (result.failure === 'transient') {
+                    this.deferredCompletionPending = true;
+                    this.persistSequenceQueueMeta?.();
+                    this.deferredCompletionTimer = setTimeout(() => {
+                        this.deferredCompletionTimer = null;
+                        if (this.deferredCompletionPending && !this.queuePaused && this.isOnline !== false) {
+                            this.finishDeferredSequence();
+                        }
+                    }, 1500);
 
-                return result;
+                    return result;
+                }
+
+                if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                    this.deferredCompletionPending = true;
+                    this.persistSequenceQueueMeta?.();
+                    this.queuePausedBy(result.failure);
+
+                    return result;
+                }
+
+                this.deferredCompletionPending = false;
+                this.persistSequenceQueueMeta?.();
+                this.settleServerResult(lastField, '', 'manual', result, { replayed: true });
+            } finally {
+                this.finishingDeferredSequence = false;
             }
-
-            if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
-                this.deferredCompletionPending = true;
-                this.queuePausedBy(result.failure);
-
-                return result;
-            }
-
-            this.settleServerResult(lastField, '', 'manual', result, { replayed: true });
 
             if (this.pendingCompletion) {
                 const completion = this.pendingCompletion;

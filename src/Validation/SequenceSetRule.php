@@ -12,11 +12,13 @@ use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanSequence;
  * Runs validateAllUsing() on submit once every required step has a value.
  * Registered on the last step; reports the failing step's message there.
  */
-final readonly class SequenceSetRule implements ValidationRule
+final class SequenceSetRule implements ValidationRule
 {
+    public bool $implicit = true;
+
     /** Submit-time rule that runs a sequence's validateAllUsing() check. */
     public function __construct(
-        private QrScanSequence $component,
+        private readonly QrScanSequence $component,
     ) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void

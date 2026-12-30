@@ -60,7 +60,7 @@ final class QrCaptionCompositor
         $draw->setFillColor(new ImagickPixel(HexColor::normalize($fontColor)));
         $draw->setTextAlignment(Imagick::ALIGN_CENTER);
 
-        if ($fontPath !== null && file_exists($fontPath)) {
+        if ($fontPath !== null && ! str_contains($fontPath, '://') && is_file($fontPath)) {
             $draw->setFont($fontPath);
         }
 

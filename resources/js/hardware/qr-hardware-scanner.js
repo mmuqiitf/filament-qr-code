@@ -246,8 +246,9 @@ export function qrHardwareScannerListenerComponent({
     offlineQueue = null,
     ...messageOptions
 } = {}) {
-    // Filament text inputs plus numeric / textarea fallbacks for cashier forms.
-    const SCANNABLE_SELECTOR = 'input[type="text"], input[type="search"], input[type="number"], textarea';
+    // Filament text inputs plus bare input / search / numeric / textarea fallbacks for cashier forms.
+    const SCANNABLE_SELECTOR =
+        'input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea';
 
     // GS1 mode: the server parses each burst and fills the mapped fields.
     const checksGs1 = Boolean(gs1 && componentKey);
@@ -308,7 +309,9 @@ export function qrHardwareScannerListenerComponent({
                 ownsFocus: (element) =>
                     isTextEntry(element) && (this.registeredFields.length === 0 || this.isRegisteredField(element)),
                 deliver: (scannedValue, { element, origin }) =>
-                    this.handleGlobalScan(scannedValue, isTextEntry(element) ? element : null, origin ?? null),
+                    this.handleGlobalScan(scannedValue, isTextEntry(element) ? element : null, origin ?? null, {
+                        emitUnrouted: false,
+                    }),
             });
         },
 
@@ -397,7 +400,14 @@ export function qrHardwareScannerListenerComponent({
                 method: 'handleGs1Scan',
             });
 
-            if (result.failure === 'transient' || result.failure === 'session_expired' || result.inFlight) {
+            if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
+                const held = queueIt({ id: scanId, code: scannedValue, source: 'hardware', queuedAt }, false);
+                this.queuePausedBy(result.failure);
+
+                return held;
+            }
+
+            if (result.failure === 'transient' || result.inFlight) {
                 return queueIt({ id: scanId, code: scannedValue, source: 'hardware', queuedAt }, true);
             }
 
@@ -420,6 +430,14 @@ export function qrHardwareScannerListenerComponent({
                 return result;
             }
 
+            if (replayed) {
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-replayed', {
+                        detail: { value: scannedValue, field: null, source: 'hardware', passes: true },
+                    }),
+                );
+            }
+
             this.rejectionMessage = '';
 
             if (!replayed) {
@@ -435,7 +453,7 @@ export function qrHardwareScannerListenerComponent({
             return result;
         },
 
-        handleGlobalScan(scannedValue, preferredInput = null, origin = null) {
+        handleGlobalScan(scannedValue, preferredInput = null, origin = null, { emitUnrouted = true } = {}) {
             if (checksGs1 && this.$wire) {
                 return this.handleGs1Scan(scannedValue);
             }
@@ -444,7 +462,7 @@ export function qrHardwareScannerListenerComponent({
             let targetFieldName = null;
             const active = document.activeElement;
 
-            if (preferredInput) {
+            if (preferredInput && isWritable(preferredInput)) {
                 targetInput = preferredInput;
                 targetFieldName = fieldNameOf(preferredInput);
             }
@@ -454,6 +472,7 @@ export function qrHardwareScannerListenerComponent({
             if (
                 !targetInput &&
                 isTextEntry(active) &&
+                isWritable(active) &&
                 (this.registeredFields.length === 0 || this.isRegisteredField(active))
             ) {
                 targetInput = active;
@@ -500,13 +519,15 @@ export function qrHardwareScannerListenerComponent({
             }
 
             if (!targetInput) {
-                window.dispatchEvent(
-                    new CustomEvent('qr-scan-unrouted', {
-                        detail: { value: scannedValue },
-                    }),
-                );
+                if (emitUnrouted) {
+                    window.dispatchEvent(
+                        new CustomEvent('qr-scan-unrouted', {
+                            detail: { value: scannedValue },
+                        }),
+                    );
+                }
 
-                return;
+                return false;
             }
 
             if (targetInput) {
@@ -570,7 +591,7 @@ export function qrHardwareScannerListenerComponent({
             const form = currentInput?.closest?.('form');
 
             if (!form) {
-                return;
+                return false;
             }
 
             const allInputs = Array.from(
@@ -579,7 +600,7 @@ export function qrHardwareScannerListenerComponent({
             const currentIndex = allInputs.indexOf(currentInput);
 
             if (currentIndex !== -1 && currentIndex < allInputs.length - 1) {
-                const nextInput = allInputs[currentIndex + 1];
+                const nextInput = allInputs.slice(currentIndex + 1).find((input) => !input.value);
                 if (nextInput) {
                     nextInput.focus();
                     if (typeof nextInput.select === 'function') {

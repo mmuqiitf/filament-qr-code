@@ -14,6 +14,7 @@ use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
+use Mmuqiitf\FilamentQrCode\Validation\CollectorQuantity;
 
 class ScanRulesLivewireComponent extends Component implements HasForms
 {
@@ -156,4 +157,23 @@ it('evaluates the distinctItems closure against live form state', function () {
         ->set('data.strict', true)
         ->call('submit')
         ->assertHasErrors(['data.codes']);
+});
+
+it('fails DistinctCodes when items contain malformed non-scalar entries', function () {
+    Livewire::test(DistinctItemsFormComponent::class)
+        ->set('data.strict', true)
+        ->set('data.codes', [['bad' => 1], 'A-1', 'A-1'])
+        ->call('submit')
+        ->assertHasErrors(['data.codes']);
+});
+
+it('rejects trailing newlines in CollectorQuantity string quantities', function () {
+    $rule = new CollectorQuantity(QrCollector::make('codes')->quantity());
+    $failed = false;
+
+    $rule->validate('codes', [['code' => 'PRD-1', 'qty' => "1\n"]], function () use (&$failed): void {
+        $failed = true;
+    });
+
+    expect($failed)->toBeTrue();
 });

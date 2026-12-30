@@ -1,4 +1,5 @@
 <div data-qr-part="sequence.step"
+    :aria-current="isStepCurrent(idx) ? 'step' : null"
     @click="setCurrentField(idx)"
     :data-qr-step-active="isActive(f.key) ? 'true' : 'false'"
     :style="isActive(f.key) ? '' : 'opacity: 0.5'"
@@ -9,7 +10,7 @@
             ? 'fi-qr-sequence-step-pending'
             : (isStepCurrent(idx)
                 ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 text-primary-900 dark:text-primary-100 ring-1 ring-primary-500 dark:border-primary-400 dark:ring-primary-400'
-                : (results[f.key] ? 'border-success-300 dark:border-success-800 bg-success-50/30 dark:bg-success-950/10' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')))"
+                : ((Array.isArray(results[f.key]) ? results[f.key].length > 0 : Boolean(results[f.key])) ? 'border-success-300 dark:border-success-800 bg-success-50/30 dark:bg-success-950/10' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900')))"
 >
     <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5">
@@ -42,7 +43,7 @@
                 <button
                     x-show="offlineQueue && stepOptions(f.key)?.optional && !isFilled(f.key) && !pendingForStep(f.key) && !haltedForStep(f.key) && !skippedOptionalSteps[f.key] && (!isRepeating(f.key) || repeatLocalCount(f.key) === 0)"
                     type="button"
-                    x-bind:aria-label="'{{ __('filament-qr-code::ui.queue_skip') }} ' + f.label"
+                    x-bind:aria-label="@js(__('filament-qr-code::ui.queue_skip')) + ' ' + f.label"
                     @click.stop="skipOptionalStep(f.key)"
                     class="rounded-md border border-gray-300 px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
                 >

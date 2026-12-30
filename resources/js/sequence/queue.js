@@ -35,13 +35,70 @@ export function sequenceQueueMixin({ capturedInView, normalizeValues }) {
 
             if (queue) {
                 this.attachQueue(queue);
+                this.restoreSequenceQueueMeta();
                 this.syncQueueCursor();
             } else {
                 this.refreshQueueView();
             }
         },
 
+        sequenceQueueMetaKey() {
+            const base = this.offlineQueue?.queue?.key;
+
+            return base ? `${base}:meta` : null;
+        },
+
+        persistSequenceQueueMeta() {
+            const key = this.sequenceQueueMetaKey();
+            const storage = this.offlineQueue?.queue?.storage;
+            if (!key || !storage) return;
+
+            const hasSkipped = Object.keys(this.skippedOptionalSteps ?? {}).length > 0;
+            const hasDeferred = Boolean(this.deferredCompletionPending);
+
+            try {
+                if (!hasSkipped && !hasDeferred) {
+                    storage.removeItem(key);
+
+                    return;
+                }
+
+                storage.setItem(
+                    key,
+                    JSON.stringify({
+                        skippedOptionalSteps: this.skippedOptionalSteps ?? {},
+                        deferredCompletionPending: hasDeferred,
+                    }),
+                );
+            } catch {
+                // Storage is best effort.
+            }
+        },
+
+        restoreSequenceQueueMeta() {
+            const key = this.sequenceQueueMetaKey();
+            const storage = this.offlineQueue?.queue?.storage;
+            if (!key || !storage) return;
+
+            try {
+                const raw = storage.getItem(key);
+                if (!raw) return;
+
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    if (parsed.skippedOptionalSteps && typeof parsed.skippedOptionalSteps === 'object') {
+                        this.skippedOptionalSteps = { ...parsed.skippedOptionalSteps };
+                    }
+                    this.deferredCompletionPending = Boolean(parsed.deferredCompletionPending);
+                }
+            } catch {
+                // Ignore corrupt metadata.
+            }
+        },
+
         tearDownOfflineQueue() {
+            clearTimeout(this.deferredCompletionTimer);
+            this.deferredCompletionTimer = null;
             this.detachQueue();
         },
 
@@ -179,6 +236,7 @@ export function sequenceQueueMixin({ capturedInView, normalizeValues }) {
             const next = { ...this.skippedOptionalSteps };
             delete next[key];
             this.skippedOptionalSteps = next;
+            this.persistSequenceQueueMeta();
         },
 
         skipOptionalStep(key) {
@@ -200,11 +258,15 @@ export function sequenceQueueMixin({ capturedInView, normalizeValues }) {
                         }
 
                         if (this.queuedCount === 0 && this.isOnline !== false && this.canReachServer()) {
+                            this.persistSequenceQueueMeta();
+
                             return this.finishDeferredSequence();
                         }
 
                         this.deferredCompletionPending = true;
                     }
+
+                    this.persistSequenceQueueMeta();
                 },
                 { fallbackToRoot: true },
             );
@@ -441,6 +503,7 @@ export function sequenceQueueMixin({ capturedInView, normalizeValues }) {
                 this.clearSkippedOptional(currentField.key);
                 if (this.stepOptions(currentField.key)?.optional) {
                     this.deferredCompletionPending = false;
+                    this.persistSequenceQueueMeta();
                 }
                 this.manualStepSelection = false;
                 this.stepError = null;

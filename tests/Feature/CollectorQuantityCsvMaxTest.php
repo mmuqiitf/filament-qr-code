@@ -152,6 +152,25 @@ it('exports collected items to CSV with or without qty column', function (): voi
     ]))->toBe("code,qty\nPRD-1,3\n\"PRD,2\",1\n");
 });
 
+it('prefixes spreadsheet formula triggers with a single quote on CSV export', function (): void {
+    $plain = QrCollector::make('items')->csvExport();
+    expect($plain->toCsv(['=1+1', '+44123', '-SKU', '@SUM(A1)', "\tcmd", "\rcmd", 'SAFE-1']))
+        ->toBe("code\n'=1+1\n'+44123\n'-SKU\n'@SUM(A1)\n'\tcmd\n\"'\rcmd\"\nSAFE-1\n");
+});
+
+it('rejects oversized CSV imports and disabled collectors on importCollectorCsv', function (): void {
+    $disabled = QrCollector::make('items')->csvImport()->disabled();
+    $disabledResult = $disabled->importCollectorCsv("PRD-1\n");
+    expect($disabledResult['items'])->toBe([])
+        ->and($disabledResult['added'])->toBe(0);
+
+    $collector = QrCollector::make('items')->csvImport();
+    $tooManyRows = "code\n".str_repeat("PRD-1\n", 10001);
+    $result = $collector->importCollectorCsv($tooManyRows);
+    expect($result['added'])->toBe(0)
+        ->and($result['rejected'])->toHaveCount(1);
+});
+
 it('imports CSV rows with normalizeWith, itemRules, duplicate handling, and maxItems', function (): void {
     $test = Livewire::test(CollectorQtyCsvMaxLivewireComponent::class)
         ->set('maxItems', 3)

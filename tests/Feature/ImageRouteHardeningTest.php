@@ -27,9 +27,15 @@ it('does not start a session or mark the image publicly cacheable', function () 
 
     $response->assertOk()
         ->assertHeader('X-Content-Type-Options', 'nosniff')
-        ->assertHeader('Cache-Control', 'immutable, max-age=86400, private');
+        ->assertHeader('Cache-Control', 'immutable, max-age=86400, private')
+        ->assertHeader('Content-Security-Policy', "default-src 'none'; sandbox");
 
     expect($response->headers->getCookies())->toBe([]);
+});
+
+it('rejects colours with multiple leading hashes', function () {
+    $this->get(URL::signedRoute('filamentQrCode.image', ['data' => 'C', 'foreground' => '####fff']))->assertStatus(422);
+    $this->get(URL::signedRoute('filamentQrCode.barcode', ['data' => '12345', 'foreground' => '####fff']))->assertStatus(422);
 });
 
 it('keeps 1.0.0 behaviour when no hardening is configured', function () {

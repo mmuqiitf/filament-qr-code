@@ -93,14 +93,23 @@ export function scannerModalMixin({ getStorageKey }) {
             );
         },
 
-        async startScan(run = null) {
+        async startScan(run = null, { preserveError = false } = {}) {
             if (!this.selectedDeviceId) return;
+
+            run ??= currentCameraRun(this);
 
             if (this.isScanning) {
                 await this.stopScan();
             }
 
-            run ??= currentCameraRun(this);
+            if (currentCameraRun(this) !== run) {
+                return;
+            }
+
+            if (!preserveError) {
+                this.hasError = false;
+                this.errorMessage = '';
+            }
 
             let decoder;
             try {
@@ -111,6 +120,10 @@ export function scannerModalMixin({ getStorageKey }) {
             } catch {
                 this.hasError = true;
                 this.errorMessage = this.options.decoderFailedMessage;
+                return;
+            }
+
+            if (currentCameraRun(this) !== run) {
                 return;
             }
 
@@ -261,7 +274,7 @@ export function scannerModalMixin({ getStorageKey }) {
                 this.errorMessage = this.options.fileScanFailedMessage;
 
                 if (resumeCamera && this.isModalOpen) {
-                    await this.startScan();
+                    await this.startScan(null, { preserveError: true });
                 }
 
                 return;
@@ -269,9 +282,14 @@ export function scannerModalMixin({ getStorageKey }) {
 
             for (const code of decodedCodes) {
                 if (this.isPaused) break;
-                await this.handleScanResult(code, 'upload');
+                const result = await this.handleScanResult(code, 'upload');
+                if (result?.ignored || result?.passes === false) {
+                    return;
+                }
             }
-            this.closeScannerModal();
+            if (!this.options.keepCameraOpen && !this.isPaused) {
+                this.closeScannerModal();
+            }
         },
     };
 }

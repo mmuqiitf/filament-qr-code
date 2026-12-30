@@ -45,6 +45,15 @@ trait HasSequenceActions
         $input = ScanInput::fromClient($source);
         $trimmed = trim($code);
 
+        if ($this->sequenceUnavailable()) {
+            return (new SequenceScanResult(
+                scan: ScanResult::reject($trimmed, $input, (string) __('filament-qr-code::ui.scan_rejected')),
+                step: $step,
+                nextStep: $step,
+                values: $this->getSequenceState(),
+            ))->toClient();
+        }
+
         return $this->runStepReplay(
             $scanId,
             $queuedAt,
@@ -73,9 +82,22 @@ trait HasSequenceActions
         string $source,
         ?string $scanId = null,
         ?string $queuedAt = null,
+        bool $deferCompletion = false,
     ): array {
         $input = ScanInput::fromClient($source);
         $first = isset($codes[0]) ? trim($codes[0]) : '';
+
+        if ($this->sequenceUnavailable()) {
+            return [
+                ...(new SequenceScanResult(
+                    scan: ScanResult::reject($first, $input, (string) __('filament-qr-code::ui.scan_rejected')),
+                    step: $step,
+                    nextStep: $step,
+                    values: $this->getSequenceState(),
+                ))->toClient(),
+                'accepted_steps' => [],
+            ];
+        }
 
         return $this->runStepReplay(
             $scanId,
@@ -84,7 +106,7 @@ trait HasSequenceActions
             $first,
             $input,
             fn (?ScanReplayAttempt $attempt): array => $this->sequenceEngine()
-                ->handleFrameScans($step, $codes, $source, $this->getSequenceState()),
+                ->handleFrameScans($step, $codes, $source, $this->getSequenceState(), $deferCompletion),
             ['accepted_steps' => []],
         );
     }
@@ -103,6 +125,15 @@ trait HasSequenceActions
     {
         $lastStep = $this->getLastStepKey();
         $step = $lastStep !== '' ? $lastStep : 'sequence';
+
+        if ($this->sequenceUnavailable()) {
+            return (new SequenceScanResult(
+                scan: ScanResult::reject('', ScanInput::Manual, (string) __('filament-qr-code::ui.scan_rejected')),
+                step: $step,
+                nextStep: $step,
+                values: $this->getSequenceState(),
+            ))->toClient();
+        }
 
         return $this->runStepReplay(
             $scanId,
@@ -131,6 +162,15 @@ trait HasSequenceActions
         ?string $queuedAt = null,
         bool $deferCompletion = false,
     ): array {
+        if ($this->sequenceUnavailable()) {
+            return (new SequenceScanResult(
+                scan: ScanResult::reject('', ScanInput::Manual, (string) __('filament-qr-code::ui.scan_rejected')),
+                step: $step,
+                nextStep: $step,
+                values: $this->getSequenceState(),
+            ))->toClient();
+        }
+
         return $this->runStepReplay(
             $scanId,
             $queuedAt,
@@ -154,6 +194,15 @@ trait HasSequenceActions
     #[Exposed]
     public function removeStepCode(string $step, int $index): array
     {
+        if ($this->sequenceUnavailable()) {
+            return (new SequenceScanResult(
+                scan: ScanResult::reject('', ScanInput::Manual, (string) __('filament-qr-code::ui.scan_rejected')),
+                step: $step,
+                nextStep: $step,
+                values: $this->getSequenceState(),
+            ))->toClient();
+        }
+
         return $this->sequenceEngine()
             ->removeStepCode($step, $index, $this->getSequenceState())
             ->toClient();
@@ -170,9 +219,29 @@ trait HasSequenceActions
     #[Exposed]
     public function clearStep(string $step): array
     {
+        if ($this->sequenceUnavailable()) {
+            return (new SequenceScanResult(
+                scan: ScanResult::reject('', ScanInput::Manual, (string) __('filament-qr-code::ui.scan_rejected')),
+                step: $step,
+                nextStep: $step,
+                values: $this->getSequenceState(),
+            ))->toClient();
+        }
+
         return $this->sequenceEngine()
             ->clearStep($step, $this->getSequenceState())
             ->toClient();
+    }
+
+    private function sequenceUnavailable(): bool
+    {
+        if (! isset($this->container)) {
+            return false;
+        }
+
+        return $this->isDisabled()
+            || $this->isHidden()
+            || (method_exists($this, 'isAuthorized') && ! $this->isAuthorized());
     }
 
     /**
@@ -320,6 +389,7 @@ trait HasSequenceActions
             : (is_string($outcome['step'] ?? null)
                 && is_string($outcome['code'] ?? null)
                 && ($outcome['finished'] ?? false) !== true
+                && ($outcome['reset'] ?? false) !== true
                 ? [['step' => $outcome['step'], 'code' => $outcome['code']]]
                 : []);
 

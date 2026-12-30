@@ -20,7 +20,7 @@ class QrFeedback {
             if (!ctx) return;
 
             if (ctx.state === 'suspended') {
-                ctx.resume();
+                ctx.resume()?.catch?.(() => {});
             }
 
             const osc = ctx.createOscillator();
@@ -58,7 +58,7 @@ class QrFeedback {
             if (!context) return;
 
             if (context.state === 'suspended') {
-                context.resume();
+                context.resume()?.catch?.(() => {});
             }
 
             tones.forEach(({ frequency, durationMs, delayMs = 0 }) => {

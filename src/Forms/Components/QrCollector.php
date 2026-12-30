@@ -160,7 +160,7 @@ class QrCollector extends Field
         $hasQuantity = $this->hasQuantity();
         $seed = $existing ?? $this->currentStateArray();
 
-        if (! $this->isCsvImportEnabled()) {
+        if (! $this->isCsvImportEnabled() || $this->collectorUnavailableForChecks()) {
             return [
                 'items' => CollectorCsv::normalizeExistingItems($seed, $hasQuantity),
                 'added' => 0,

@@ -143,12 +143,16 @@ final class CollectorHookReplayWindow
                     if ($guard->isStale($replay)) {
                         $attempt->dontRemember();
 
-                        return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
+                        return ['passes' => false, 'expired' => true, 'message' => (string) __('filament-qr-code::ui.scan_replay_expired')];
                     }
 
                     /** @var callable(mixed ...$args): mixed $handler */
                     $handler = [$component, self::HOOK];
                     $result = $handler(...$invocationParams);
+
+                    if ($result === false) {
+                        return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_rejected')];
+                    }
 
                     if (is_array($result) && array_key_exists('passes', $result)) {
                         if (($result['in_flight'] ?? false) === true || ($result['ledger_unavailable'] ?? false) === true) {

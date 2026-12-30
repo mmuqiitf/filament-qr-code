@@ -106,7 +106,7 @@ export function createNativeDecoderModule(Detector) {
         constructor(elementId, config = {}) {
             this.elementId = elementId;
             const formats = (config.formatsToSupport ?? []).filter(Boolean);
-            this.detector = new Detector(formats.length > 0 ? { formats } : undefined);
+            this.detector = new Detector({ formats: formats.length > 0 ? formats : ['qr_code'] });
             this.stream = null;
             this.video = null;
             this.frame = null;
@@ -116,8 +116,12 @@ export function createNativeDecoderModule(Detector) {
         static async getCameras() {
             const media = navigator.mediaDevices;
             const probe = await media.getUserMedia({ video: true });
-            probe.getTracks().forEach((track) => track.stop());
-            const devices = await media.enumerateDevices();
+            let devices;
+            try {
+                devices = await media.enumerateDevices();
+            } finally {
+                probe.getTracks().forEach((track) => track.stop());
+            }
 
             return devices
                 .filter((device) => device.kind === 'videoinput')

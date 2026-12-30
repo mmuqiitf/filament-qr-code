@@ -166,9 +166,14 @@ export function sequenceOptionsMixin() {
 
             if (!this.isRepeating(key)) return value !== undefined && value !== null && value !== '';
 
+            const repeat = this.stepOptions(key)?.repeat;
+            if (repeat === null || repeat === undefined) {
+                return false;
+            }
+
             const count = Array.isArray(value) ? value.length : 0;
 
-            return count >= (this.stepOptions(key)?.repeat ?? 1);
+            return count >= repeat;
         },
 
         isActive(key) {

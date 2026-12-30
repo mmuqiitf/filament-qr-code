@@ -92,9 +92,14 @@ it('stores a print document and serves it on the print route', function (): void
 
     $this->get($url)
         ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeader('Referrer-Policy', 'no-referrer')
+        ->assertHeader('Cache-Control', 'no-store, private')
         ->assertSee('PRINT-1', false)
         ->assertSee('filament-qr-label-sheet', false)
         ->assertSee('window.print()', false);
+
+    $this->get(url('filament-qr-code/labels/UPPERCASE123'))->assertNotFound();
 });
 
 it('forwards the smoke cache flag through artisan serve', function (): void {

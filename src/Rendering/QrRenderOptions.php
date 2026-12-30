@@ -38,7 +38,7 @@ final readonly class QrRenderOptions
 
     public function hasLogoFile(): bool
     {
-        return $this->logoPath !== null && file_exists($this->logoPath);
+        return $this->logoPath !== null && ! str_contains($this->logoPath, '://') && is_file($this->logoPath);
     }
 
     public function cacheKey(): string

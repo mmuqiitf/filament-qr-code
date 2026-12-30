@@ -371,7 +371,7 @@ it('fails in --2.0 strict mode on unhardened defaults and prints 2.0 migration n
         ->expectsOutputToContain('[FAIL] hardware_scanner.fallback_to_any_input is on')
         ->expectsOutputToContain('[FAIL] qr-code.generator.logo_base_paths is not set')
         ->expectsOutputToContain('[FAIL] Image route has no ttl or throttle')
-        ->expectsOutputToContain('[INFO] 2.0 note: zxing-wasm is a conditional replacement')
+        ->expectsOutputToContain('[INFO] 2.0 note: zxing-wasm will replace html5-qrcode as the default')
         ->expectsOutputToContain('[INFO] 2.0 note: QrCollector will reject invalid codes by default')
         ->expectsOutputToContain('[INFO] 2.0 note: Support\\QrZipArchive is deprecated');
 });
@@ -382,12 +382,13 @@ it('passes in --2.0 strict mode when 2.0 hardening config keys are set', functio
     config()->set('qr-code.generator.logo_base_paths', [$this->publicPath]);
     config()->set('qr-code.image_route.ttl', 60);
     config()->set('qr-code.image_route.throttle', '60,1');
+    config()->set('qr-code.image_route.strict_colors', true);
     config()->set('qr-code.camera.decoder', 'zxing-wasm');
     config()->set('qr-code.camera.zxing_wasm_url', 'https://assets.example.test/zxing_reader.wasm');
 
     $this->artisan('qr-code:doctor', ['--2.0' => true])
         ->assertSuccessful()
-        ->doesntExpectOutputToContain('2.0 note: zxing-wasm is a conditional replacement')
+        ->doesntExpectOutputToContain('2.0 note: zxing-wasm will replace html5-qrcode')
         ->expectsOutputToContain('[INFO] 2.0 note: QrCollector will reject invalid codes by default')
         ->expectsOutputToContain('[INFO] 2.0 note: Support\\QrZipArchive is deprecated');
 });

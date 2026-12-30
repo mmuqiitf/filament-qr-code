@@ -15,7 +15,11 @@ export function collectorCsvMixin({
 }) {
     return {
         escapeCsvCell(value) {
-            const str = String(value ?? '');
+            let str = String(value ?? '');
+            if (/^[=+\-@\t\r]/.test(str)) {
+                str = `'${str}`;
+            }
+
             if (/[",\r\n]/.test(str)) {
                 return `"${str.replace(/"/g, '""')}"`;
             }
@@ -50,7 +54,7 @@ export function collectorCsvMixin({
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         },
 
         async importCsvFile(event) {

@@ -116,7 +116,9 @@ export function createInputRouter({ win = window, doc = document } = {}) {
 
     const rememberOrigin = (event) => {
         const now = Date.now();
-        const startsSequence = now - lastKeyAt > currentSettings().burstThresholdMs;
+        const bufferEmpty =
+            !detector || (typeof detector.getBuffer === 'function' ? detector.getBuffer() === '' : true);
+        const startsSequence = bufferEmpty && now - lastKeyAt > currentSettings().burstThresholdMs;
         lastKeyAt = now;
 
         if (!startsSequence) {
@@ -217,15 +219,23 @@ export function createInputRouter({ win = window, doc = document } = {}) {
     };
 
     const routeBurst = (code) => {
-        const modalOwner = [...targets.values()].find(
-            (target) => typeof target.isModalOpen === 'function' && target.isModalOpen() && accepts(target, code),
+        const openModal = [...targets.values()].find(
+            (target) => typeof target.isModalOpen === 'function' && target.isModalOpen(),
         );
 
-        if (modalOwner && deliver(modalOwner, code, 'modal')) {
-            return;
+        if (openModal) {
+            if (accepts(openModal, code) && deliver(openModal, code, 'modal')) {
+                return;
+            }
+
+            if (typeof openModal.hold === 'function' && openModal.hold(code)) {
+                burstOrigin = null;
+
+                return;
+            }
         }
 
-        const tried = new Set(modalOwner ? [modalOwner] : []);
+        const tried = new Set(openModal ? [openModal] : []);
         const focused = focusedEntry();
 
         if (focused && accepts(focused.target, code)) {

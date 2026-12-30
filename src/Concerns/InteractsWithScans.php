@@ -52,7 +52,11 @@ trait InteractsWithScans
         $input = ScanInput::fromClient($source);
         $code = $this->normalizeScannedCode($code);
 
-        if ($this->isDisabled() || $this->isReadOnly()) {
+        if (
+            $this->isDisabled()
+            || $this->isReadOnly()
+            || (isset($this->container) && ($this->isHidden() || (method_exists($this, 'isAuthorized') && ! $this->isAuthorized())))
+        ) {
             return ScanResult::reject($code, $input, __('filament-qr-code::ui.scan_rejected'))->toClient();
         }
 

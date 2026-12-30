@@ -25,8 +25,8 @@ class BarcodeImageController
             'barWidth' => ['sometimes', 'integer', 'min:1', 'max:64'],
             'height' => ['sometimes', 'integer', 'min:10', 'max:2000'],
             'margin' => ['sometimes', 'integer', 'min:0', 'max:100'],
-            'foreground' => ['sometimes', 'string', 'max:7', 'regex:/^#*([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
-            'background' => ['sometimes', 'string', 'max:7', 'regex:/^#*([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
+            'foreground' => ['sometimes', 'string', 'max:7', 'regex:/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
+            'background' => ['sometimes', 'string', 'max:7', 'regex:/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
             'showText' => ['sometimes', 'boolean'],
         ]);
 

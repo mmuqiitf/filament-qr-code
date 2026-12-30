@@ -70,6 +70,9 @@ export function createReplayer({
         timer = schedule(
             () => {
                 timer = null;
+                if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                    return;
+                }
                 replayer.kick({ force: true });
             },
             retryDelay(Math.max(0, attempts - 1), { lockSeconds, random }),
@@ -112,6 +115,7 @@ export function createReplayer({
                 }
 
                 if (result?.failure === 'session_expired' || result?.failure === 'unauthorized') {
+                    queuedKick = false;
                     onPaused(result.failure, entry);
 
                     return;
@@ -125,11 +129,13 @@ export function createReplayer({
                     onSettled(entry, result);
                 } else if (haltOnFailure) {
                     const failure = {
-                        reason: result?.ledgerUnavailable
-                            ? 'ledger_unavailable'
-                            : result?.failure === 'fatal'
-                              ? 'error'
-                              : 'rejected',
+                        reason: result?.expired
+                            ? 'expired'
+                            : result?.ledgerUnavailable
+                              ? 'ledger_unavailable'
+                              : result?.failure === 'fatal'
+                                ? 'error'
+                                : 'rejected',
                         message: result?.message ?? null,
                     };
                     queue.halt(entry.id, failure);
@@ -139,11 +145,13 @@ export function createReplayer({
                     return;
                 } else {
                     queue.fail(entry.id, {
-                        reason: result?.ledgerUnavailable
-                            ? 'ledger_unavailable'
-                            : result?.failure === 'fatal'
-                              ? 'error'
-                              : 'rejected',
+                        reason: result?.expired
+                            ? 'expired'
+                            : result?.ledgerUnavailable
+                              ? 'ledger_unavailable'
+                              : result?.failure === 'fatal'
+                                ? 'error'
+                                : 'rejected',
                         message: result?.message ?? null,
                     });
                     onSettled(entry, result);

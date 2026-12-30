@@ -170,7 +170,7 @@ class QrCodeService
     public function withText(string $text, int $fontSize = 16, string $fontColor = '#000000', ?string $fontPath = null): self
     {
         $this->overlayText = $text;
-        $this->fontSize = $fontSize;
+        $this->fontSize = max(6, $fontSize);
         $this->fontColor = $fontColor;
 
         if ($fontPath !== null) {
@@ -195,7 +195,7 @@ class QrCodeService
     public function logo(string $path, int $size = 50): self
     {
         $this->logoPath = $path;
-        $this->logoSize = $size;
+        $this->logoSize = max(1, $size);
         $this->errorCorrectionLevel = ErrorCorrectionLevel::H();
         $this->format = QrFormat::Png;
 

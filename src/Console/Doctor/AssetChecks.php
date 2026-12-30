@@ -30,12 +30,24 @@ final class AssetChecks
 
     public function distFreshness(DoctorReport $report): void
     {
-        $distJs = $this->packageRoot.'/resources/dist/filament-qr-code.js';
+        $bundles = [
+            'resources/dist/filament-qr-code.js',
+            'resources/dist/filament-qr-code-decoder.js',
+            'resources/dist/filament-qr-code-zxing.js',
+            'resources/dist/filament-qr-code.css',
+        ];
+        $oldestDist = PHP_INT_MAX;
 
-        if (! file_exists($distJs)) {
-            $report->fail('resources/dist/filament-qr-code.js is missing: run npm run build.');
+        foreach ($bundles as $bundle) {
+            $path = $this->packageRoot.'/'.$bundle;
 
-            return;
+            if (! file_exists($path)) {
+                $report->fail("{$bundle} is missing: run npm run build.");
+
+                return;
+            }
+
+            $oldestDist = min($oldestDist, (int) filemtime($path));
         }
 
         $newestSource = 0;
@@ -61,7 +73,7 @@ final class AssetChecks
             }
         }
 
-        if ($newestSource > filemtime($distJs)) {
+        if ($newestSource > $oldestDist) {
             $report->fail('resources/js or resources/css is newer than resources/dist: run npm run build and php artisan filament:assets.');
 
             return;
@@ -125,6 +137,13 @@ final class AssetChecks
         }
 
         if ($customUrl !== null) {
+            $scheme = strtolower((string) parse_url($customUrl, PHP_URL_SCHEME));
+            if ($scheme !== '' && ! in_array($scheme, ['http', 'https'], true)) {
+                $report->fail("qr-code.camera.zxing_wasm_url must be a relative path or http(s) URL (got scheme '{$scheme}').");
+
+                return;
+            }
+
             $report->pass("zxing-wasm decoder configured with custom URL ({$customUrl}). Allow 'wasm-unsafe-eval' in your script-src CSP.");
 
             return;

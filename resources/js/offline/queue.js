@@ -232,11 +232,15 @@ export function createOfflineQueue({
 
         /** Remove only a failed entry matching `id` (safe when retrying with the same scanId). */
         removeFailed(id) {
-            writeEntries(
-                storage,
-                key,
-                entries().filter((entry) => !(entry.id === id && isFailed(entry))),
-            );
+            try {
+                writeEntries(
+                    storage,
+                    key,
+                    entries().filter((entry) => !(entry.id === id && isFailed(entry))),
+                );
+            } catch {
+                // Storage is best effort during cleanup.
+            }
         },
 
         update(id, patch) {

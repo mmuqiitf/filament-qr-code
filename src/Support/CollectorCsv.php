@@ -14,6 +14,10 @@ use Closure;
  */
 final class CollectorCsv
 {
+    private const MAX_IMPORT_BYTES = 2_097_152;
+
+    private const MAX_IMPORT_ROWS = 10_000;
+
     /**
      * Format collected items as an RFC 4180 CSV string (includes a `qty` column in quantity mode).
      *
@@ -63,7 +67,32 @@ final class CollectorCsv
         Closure $translate,
     ): array {
         $items = self::normalizeExistingItems($existing, $hasQuantity);
+
+        if (strlen($csv) > self::MAX_IMPORT_BYTES) {
+            return [
+                'items' => $items,
+                'added' => 0,
+                'rejected' => [[
+                    'row' => 1,
+                    'code' => '',
+                    'reason' => $translate('filament-qr-code::ui.scan_rejected', []),
+                ]],
+            ];
+        }
+
         $rows = self::parseRows($csv);
+
+        if (count($rows) > self::MAX_IMPORT_ROWS) {
+            return [
+                'items' => $items,
+                'added' => 0,
+                'rejected' => [[
+                    'row' => 1,
+                    'code' => '',
+                    'reason' => $translate('filament-qr-code::ui.scan_rejected', []),
+                ]],
+            ];
+        }
 
         if ($rows === []) {
             return [
@@ -326,6 +355,10 @@ final class CollectorCsv
 
     private static function escapeCell(string $value): string
     {
+        if (preg_match('/^[=+\-@\t\r]/', $value) === 1) {
+            $value = "'".$value;
+        }
+
         if (preg_match('/[",\r\n]/', $value) === 1) {
             return '"'.str_replace('"', '""', $value).'"';
         }

@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode\Forms\Components;
 use Closure;
 use Filament\Schemas\Components\Component;
 use Filament\Support\Components\Attributes\Exposed;
+use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Concerns\HasFeedback;
 use Mmuqiitf\FilamentQrCode\Concerns\HasGs1Scan;
@@ -118,7 +119,10 @@ class QrHardwareScannerListener extends Component
     {
         $code = self::sanitizeScannedValue($code);
 
-        if (! $this->isGs1()) {
+        if (
+            ! $this->isGs1()
+            || (isset($this->container) && ($this->isDisabled() || $this->isHidden() || (method_exists($this, 'isAuthorized') && ! $this->isAuthorized())))
+        ) {
             return ['passes' => false, 'code' => $code, 'message' => (string) __('filament-qr-code::ui.scan_rejected')];
         }
 
@@ -324,8 +328,25 @@ class QrHardwareScannerListener extends Component
                 $livewireClass = null;
             }
 
+            $slot = (string) $key;
+
+            try {
+                $record = $this->getRecord(false);
+            } catch (Throwable) {
+                $record = null;
+            }
+
+            if ($record instanceof Model) {
+                $recordKey = $record->getKey();
+                if (is_scalar($recordKey) && $recordKey !== '') {
+                    $slot .= '|'.$record::class.'#'.(string) $recordKey;
+                }
+            } elseif (is_array($record) && isset($record['id']) && is_scalar($record['id']) && $record['id'] !== '') {
+                $slot .= '|array#'.(string) $record['id'];
+            }
+
             $payload['offline'] = 'queue';
-            $payload['offlineQueue'] = OfflineQueueOptions::payload(null, null, $livewireClass, (string) $key);
+            $payload['offlineQueue'] = OfflineQueueOptions::payload(null, null, $livewireClass, $slot);
             $payload = [...$payload, ...ScanMessages::forQueue()];
         }
 
