@@ -79,6 +79,12 @@ final class AssetChecks
             return;
         }
 
+        if (! file_exists($this->packageRoot.'/resources/dist/zxing_reader.wasm')) {
+            $report->warn('resources/dist/zxing_reader.wasm is missing from the package build.');
+
+            return;
+        }
+
         $report->pass('Compiled assets are newer than sources.');
     }
 
@@ -128,6 +134,21 @@ final class AssetChecks
         $configuredUrl = config('qr-code.camera.zxing_wasm_url');
         $customUrl = is_string($configuredUrl) && trim($configuredUrl) !== '' ? trim($configuredUrl) : null;
 
+        if ($customUrl !== null) {
+            $scheme = strtolower((string) parse_url($customUrl, PHP_URL_SCHEME));
+            if ($scheme !== '' && ! in_array($scheme, ['http', 'https'], true)) {
+                $report->fail("qr-code.camera.zxing_wasm_url must be a relative path or http(s) URL (got scheme '{$scheme}').");
+
+                return;
+            }
+
+            $appUrl = config('app.url');
+            $appScheme = is_string($appUrl) ? strtolower((string) parse_url($appUrl, PHP_URL_SCHEME)) : '';
+            if ($scheme === 'http' && $appScheme === 'https') {
+                $report->warn("qr-code.camera.zxing_wasm_url uses http:// ({$customUrl}) while APP_URL is https:// (browsers will block mixed content).");
+            }
+        }
+
         if (! $usesZxing) {
             if (is_file($publishedWasm) && is_file($packageWasm) && md5_file($publishedWasm) !== md5_file($packageWasm)) {
                 $report->warn('Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
@@ -137,13 +158,6 @@ final class AssetChecks
         }
 
         if ($customUrl !== null) {
-            $scheme = strtolower((string) parse_url($customUrl, PHP_URL_SCHEME));
-            if ($scheme !== '' && ! in_array($scheme, ['http', 'https'], true)) {
-                $report->fail("qr-code.camera.zxing_wasm_url must be a relative path or http(s) URL (got scheme '{$scheme}').");
-
-                return;
-            }
-
             $report->pass("zxing-wasm decoder configured with custom URL ({$customUrl}). Allow 'wasm-unsafe-eval' in your script-src CSP.");
 
             return;
@@ -155,7 +169,13 @@ final class AssetChecks
             return;
         }
 
-        if (is_file($packageWasm) && md5_file($publishedWasm) !== md5_file($packageWasm)) {
+        if (! is_file($packageWasm)) {
+            $report->warn('resources/dist/zxing_reader.wasm is missing; cannot verify published checksum.');
+
+            return;
+        }
+
+        if (md5_file($publishedWasm) !== md5_file($packageWasm)) {
             $report->warn('Published zxing_reader.wasm is out of date (vendor/filament-qr-code/zxing_reader.wasm): run php artisan vendor:publish --tag=filament-qr-code-wasm --force.');
 
             return;

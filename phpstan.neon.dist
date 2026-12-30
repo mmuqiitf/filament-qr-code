@@ -6,6 +6,6 @@ parameters:
         - tests/Types
 
     level: 9
-    phpVersion: 80500
+    phpVersion: 80400
 
     reportUnmatchedIgnoredErrors: true

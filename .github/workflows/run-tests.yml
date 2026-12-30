@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main, '0.*.x', '1.*.x']
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -92,7 +95,7 @@ jobs:
         run: vendor/bin/pest --parallel
 
   coverage:
-    # On pull_request, coverage runs inside the P8.4 / L13.* / prefer-stable matrix job.
+    # On pull_request, coverage runs inside the P8.5 / L13.* / prefer-stable matrix job.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     name: P8.5 - L13.* - prefer-stable - Coverage
