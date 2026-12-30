@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Filament\Support\Facades\FilamentView;
+use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Js;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\ViewsRenderComponent;
 use Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook;
@@ -100,4 +102,34 @@ it('keeps wire:ignore on every camera DOM surface and exposes accessible modal a
         ->and($pageHtml)->toContain('role="dialog"')
         ->and($pageHtml)->toContain('aria-modal="true"')
         ->and($pageHtml)->toContain('aria-hidden="true"');
+});
+
+it('escapes apostrophes safely inside sequence @js() attributes under fr locale', function (): void {
+    $previousLocale = app()->getLocale();
+    app()->setLocale('fr');
+    Lang::addLines([
+        'ui.queue_skip' => "Passer l'étape",
+        'ui.remove_code' => "Retirer l'article",
+        'ui.done' => "C'est fini",
+    ], 'fr', 'filament-qr-code');
+
+    try {
+        $stepHtml = view('filament-qr-code::components.sequence.step', [
+            'scanPayload' => ['offline' => 'queue'],
+            'statePath' => 'data.receipt',
+            'renderHookScopes' => [],
+        ])->render();
+        $valueHtml = view('filament-qr-code::components.sequence.step-value', [
+            'scanPayload' => ['offline' => 'queue'],
+        ])->render();
+    } finally {
+        app()->setLocale($previousLocale);
+    }
+
+    expect($stepHtml)->toContain(Js::from("Passer l'étape")->toHtml())
+        ->and($valueHtml)->toContain(Js::from("Retirer l'article")->toHtml())
+        ->and($valueHtml)->toContain(Js::from("C'est fini")->toHtml())
+        ->and($stepHtml)->not->toContain("Passer l'étape")
+        ->and($valueHtml)->not->toContain("Retirer l'article")
+        ->and($valueHtml)->not->toContain("C'est fini");
 });

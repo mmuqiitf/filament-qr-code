@@ -459,6 +459,21 @@ it('re-runs the whole-set check on a normal submit', function (): void {
         ->assertSet('saves', 0);
 });
 
+it('runs the whole-set check on submit even when the trailing optional step is empty', function (): void {
+    SequenceScanTestComponent::$configure = fn (QrScanSequence $sequence) => $sequence
+        ->steps([
+            ScanStep::make('po'),
+            ScanStep::make('note')->optional(),
+        ])
+        ->validateAllUsing(fn (array $values): ?string => ($values['note'] ?? '') === '' ? 'Note required for audit.' : null);
+
+    Livewire::test(SequenceScanTestComponent::class)
+        ->set('data.receipt', ['po' => 'PO-1'])
+        ->call('save')
+        ->assertHasErrors(['data.receipt.note' => 'Note required for audit.'])
+        ->assertSet('saves', 0);
+});
+
 it('leaves an empty optional step and missing steps to the form', function (): void {
     Livewire::test(SequenceScanTestComponent::class)
         ->set('data.receipt', ['po' => 'PO-1'])

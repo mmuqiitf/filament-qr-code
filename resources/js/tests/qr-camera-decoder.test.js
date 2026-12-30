@@ -580,6 +580,68 @@ describe('zxing-wasm decoder adapter contract', () => {
         expect(stopTrack).toHaveBeenCalledTimes(2);
     });
 
+    it('uses uniform object-fit: cover scaling for mismatched video and viewfinder aspect ratios', async () => {
+        const { createZxingWasmDecoderModule } = await import('../zxing-wasm-decoder.js');
+        const readBarcodes = vi.fn(async () => []);
+        const mod = createZxingWasmDecoderModule({ readBarcodes });
+        const drawImage = vi.fn();
+        const getImageData = vi.fn((_x, _y, width, height) => ({
+            width,
+            height,
+            data: new Uint8ClampedArray(width * height * 4),
+        }));
+
+        const makeVideo = (videoWidth, videoHeight, clientWidth, clientHeight) => ({
+            setAttribute: vi.fn(),
+            style: {},
+            play: vi.fn(async () => {}),
+            remove: vi.fn(),
+            readyState: 4,
+            videoWidth,
+            videoHeight,
+            clientWidth,
+            clientHeight,
+        });
+
+        let video = makeVideo(1280, 720, 320, 320);
+        let rafCallback = null;
+        vi.stubGlobal('document', {
+            getElementById: () => ({ appendChild: vi.fn() }),
+            createElement: (tag) =>
+                tag === 'canvas' ? { width: 0, height: 0, getContext: () => ({ drawImage, getImageData }) } : video,
+        });
+        vi.stubGlobal('navigator', {
+            mediaDevices: {
+                getUserMedia: vi.fn(async () => {
+                    const track = { stop: vi.fn() };
+
+                    return { getTracks: () => [track], getVideoTracks: () => [track] };
+                }),
+            },
+        });
+        vi.stubGlobal('requestAnimationFrame', (fn) => {
+            rafCallback = fn;
+
+            return 1;
+        });
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        // 1280x720 displayed cover-fitted in 320x320 -> scale = min(4, 2.25) = 2.25; 160x160 box -> 360x360 centered at (460, 180).
+        const landscape = new mod.Html5Qrcode('reader', {});
+        await landscape.start('cam-1', { fps: 10, qrbox: { width: 160, height: 160 } }, vi.fn(), vi.fn());
+        await rafCallback(100);
+        expect(drawImage).toHaveBeenLastCalledWith(expect.anything(), 460, 180, 360, 360, 0, 0, 360, 360);
+        await landscape.stop();
+
+        // Portrait 720x1280 in 320x320 -> scale = min(2.25, 4) = 2.25; 160x160 box -> 360x360 centered at (180, 460).
+        video = makeVideo(720, 1280, 320, 320);
+        const portrait = new mod.Html5Qrcode('reader', {});
+        await portrait.start('cam-1', { fps: 10, qrbox: { width: 160, height: 160 } }, vi.fn(), vi.fn());
+        await rafCallback(250);
+        expect(drawImage).toHaveBeenLastCalledWith(expect.anything(), 180, 460, 360, 360, 0, 0, 360, 360);
+        await portrait.stop();
+    });
+
     it('clears the cached prepareZXingModule promise after a transient failure so retries succeed', async () => {
         const { createZxingWasmDecoderModule } = await import('../zxing-wasm-decoder.js');
         const prepareZXingModule = vi

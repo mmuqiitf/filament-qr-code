@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { qrFeedback } from '../camera/audio-feedback.js';
 import { inputRouter } from '../hardware/input-router.js';
-import { resolveStorage } from '../offline/queue.js';
+import { purgeExpiredQueues, resolveStorage } from '../offline/queue.js';
 import qrScanSequenceComponent from '../sequence/qr-sequence.js';
 import { createWireSpy, mountComponent } from './alpine-test-harness.js';
 
@@ -1357,5 +1357,175 @@ describe('qrScanSequence counted repeat() offline queue', () => {
         await pause(100);
         expect(completions).toBe(1);
         expect(sequence.isCompleted).toBe(true);
+    });
+
+    it('guards finishDeferredSequence() against re-entrancy and retries transient failures with the same scanId', async () => {
+        const trailingFields = [
+            { key: 'po', label: 'PO' },
+            { key: 'note', label: 'Note' },
+        ];
+        const trailingSteps = [
+            { key: 'po', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
+            {
+                key: 'note',
+                optional: true,
+                sticky: false,
+                repeating: false,
+                repeat: null,
+                advance: false,
+                active: true,
+            },
+        ];
+        const scanIds = [];
+        let calls = 0;
+
+        const { sequence } = mountQueuedSequence({
+            fields: trailingFields,
+            steps: trailingSteps,
+            offlineQueue: { key: 'seq-deferred-mutex' },
+            respond: (_key, method, args) => {
+                if (method === 'completeQueuedSequence') {
+                    calls++;
+                    scanIds.push(args.scanId);
+                    if (calls === 1) {
+                        return Promise.reject({ status: 503 });
+                    }
+
+                    return Promise.resolve({
+                        passes: true,
+                        code: '',
+                        source: 'manual',
+                        message: null,
+                        step: 'note',
+                        skipped: ['note'],
+                        next_step: null,
+                        completed: true,
+                        invalid_step: null,
+                        submitted: true,
+                        reset: false,
+                        finished: false,
+                        values: { po: 'PO-1' },
+                    });
+                }
+
+                return {
+                    passes: true,
+                    code: args.code,
+                    source: args.source,
+                    message: null,
+                    step: args.step,
+                    skipped: [],
+                    next_step: 'note',
+                    completed: false,
+                    invalid_step: null,
+                    submitted: null,
+                    reset: false,
+                    finished: false,
+                    values: { po: args.code },
+                };
+            },
+        });
+        await settle();
+
+        setOnline(false);
+        await sequence.processScan('PO-1', 'hardware');
+        // Non-empty queue prevents premature finishDeferredSequence().
+        expect(await sequence.finishDeferredSequence()).toBeUndefined();
+        expect(calls).toBe(0);
+
+        sequence.skipOptionalStep('note');
+        setOnline(true);
+        await pause(100);
+        // Transient 503 scheduled retry timer and kept deferredCompletionPending = true.
+        expect(calls).toBe(1);
+        expect(sequence.deferredCompletionPending).toBe(true);
+        expect(sequence.deferredCompletionTimer).not.toBeNull();
+
+        // While a call is in-flight, a second call is blocked by the re-entrancy mutex.
+        sequence.finishingDeferredSequence = true;
+        expect(await sequence.finishDeferredSequence()).toBeUndefined();
+        sequence.finishingDeferredSequence = false;
+
+        // Retry fires after 1500ms and preserves the exact same scanId.
+        await pause(1600);
+        expect(calls).toBe(2);
+        expect(scanIds[1]).toBe(scanIds[0]);
+        expect(sequence.deferredCompletionPending).toBe(false);
+        expect(sequence.isCompleted).toBe(true);
+    });
+
+    it('persists skippedOptionalSteps and deferredCompletionPending across remounts and clears on discard/reset', async () => {
+        const key = `seq-meta-persist-${Date.now()}`;
+        const local = resolveStorage('local');
+        const trailingFields = [
+            { key: 'po', label: 'PO' },
+            { key: 'note', label: 'Note' },
+        ];
+        const trailingSteps = [
+            { key: 'po', optional: false, sticky: false, repeating: false, repeat: null, advance: false, active: true },
+            {
+                key: 'note',
+                optional: true,
+                sticky: false,
+                repeating: false,
+                repeat: null,
+                advance: false,
+                active: true,
+            },
+        ];
+
+        let queueStorageKey = key;
+        let metaKey = `${key}:meta`;
+        try {
+            setOnline(false);
+            const first = mountQueuedSequence({
+                fields: trailingFields,
+                steps: trailingSteps,
+                offlineQueue: { key, storage: 'local' },
+                respond: linearServer(),
+            });
+            await settle();
+            queueStorageKey = first.sequence.offlineQueue.queue.key;
+            metaKey = first.sequence.sequenceQueueMetaKey();
+
+            await first.sequence.processScan('PO-1', 'hardware');
+            first.sequence.skipOptionalStep('note');
+            expect(first.sequence.skippedOptionalSteps).toEqual({ note: true });
+            expect(first.sequence.deferredCompletionPending).toBe(true);
+            purgeExpiredQueues(local, { skip: queueStorageKey });
+            expect(local.getItem(metaKey)).not.toBeNull();
+            first.sequence.destroy();
+
+            // Remount with the same local storage key restores :meta state.
+            const second = mountQueuedSequence({
+                fields: trailingFields,
+                steps: trailingSteps,
+                offlineQueue: { key, storage: 'local' },
+                respond: linearServer(),
+            });
+            await settle();
+            expect(second.sequence.skippedOptionalSteps).toEqual({ note: true });
+            expect(second.sequence.deferredCompletionPending).toBe(true);
+
+            // Reset removes persisted metadata.
+            second.sequence.resetSequence();
+            expect(local.getItem(metaKey)).toBeNull();
+            second.sequence.destroy();
+
+            // Corrupt metadata JSON is ignored without throwing.
+            local.setItem(metaKey, '{bad-json');
+            const third = mountQueuedSequence({
+                fields: trailingFields,
+                steps: trailingSteps,
+                offlineQueue: { key, storage: 'local' },
+                respond: linearServer(),
+            });
+            await settle();
+            expect(third.sequence.skippedOptionalSteps).toEqual({});
+            expect(third.sequence.deferredCompletionPending).toBe(false);
+        } finally {
+            local.removeItem(queueStorageKey);
+            local.removeItem(metaKey);
+        }
     });
 });

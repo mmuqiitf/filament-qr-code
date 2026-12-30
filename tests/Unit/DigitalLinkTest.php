@@ -121,6 +121,7 @@ it('rejects Digital Link URIs that break the standard rules', function (string $
 })->with([
     'wrong check digit' => ['https://id.gs1.org/01/09521101530002', 'check digit'],
     'unknown AI in the query' => ['https://id.gs1.org/01/09521101530001?05=1234', 'unknown application identifier'],
+    'non-attribute AI in the query' => ['https://id.gs1.org/01/09521101530001?03=09521101530001', 'not allowed'],
     'qualifier in the wrong order' => ['https://id.gs1.org/01/09521101530001/10/LOT-1/22/AB', 'order'],
     'mixed qualifier alternatives' => ['https://id.gs1.org/01/09521101530001/10/LOT-1/235/SERIAL', 'qualifier'],
     'no primary key' => ['https://id.gs1.org/10/LOT-1?17=251231', 'primary key'],
@@ -129,9 +130,9 @@ it('rejects Digital Link URIs that break the standard rules', function (string $
     'compressed-looking extra path segment' => ['https://id.gs1.org/01/09521101530001/ASadw', 'not supported'],
 ]);
 
-it('rejects a build that cannot make a valid Digital Link URI', function (array $elements, string $reason): void {
+it('rejects a build that cannot make a valid Digital Link URI', function (array $elements, string $reason, string $domain = 'https://id.gs1.org'): void {
     try {
-        DigitalLink::build($elements);
+        DigitalLink::build($elements, $domain);
     } catch (InvalidGs1Exception $e) {
         expect($e->getMessage())->toContain($reason);
 
@@ -144,6 +145,9 @@ it('rejects a build that cannot make a valid Digital Link URI', function (array 
     'two primary keys' => [['01' => DL_GTIN, '00' => '006141411234567890'], 'one primary key'],
     'mixed qualifier alternatives' => [['01' => DL_GTIN, '10' => 'LOT-1', '235' => 'SERIAL'], 'qualifier'],
     'wrong check digit' => [['01' => '09521101530002'], 'check digit'],
+    'domain with query string' => [['01' => DL_GTIN], 'domain', 'https://id.gs1.org?foo=1'],
+    'domain with fragment' => [['01' => DL_GTIN], 'domain', 'https://id.gs1.org#frag'],
+    'domain with trailing newline' => [['01' => DL_GTIN], 'domain', "https://id.gs1.org\n"],
 ]);
 
 it('encodes a Digital Link QR through QrCodeService', function (): void {

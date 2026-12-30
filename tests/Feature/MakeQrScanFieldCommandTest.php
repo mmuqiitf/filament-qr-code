@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\File;
+use Mmuqiitf\FilamentQrCode\Enums\ScanMode;
+use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
 
 beforeEach(function (): void {
     File::deleteDirectory(app_path('Filament/Forms/Components'));
@@ -24,7 +26,16 @@ it('generates a QrScanner subclass with a setUp() stub', function (): void {
         file_put_contents($snapshot, (string) file_get_contents($path));
     }
 
-    expect(file_get_contents($path))->toBe(file_get_contents($snapshot));
+    $contents = (string) file_get_contents($path);
+
+    expect($contents)->toBe(file_get_contents($snapshot));
+
+    preg_match_all('/->([a-zA-Z_][a-zA-Z0-9_]*)\(/', $contents, $matches);
+    foreach (array_unique($matches[1]) as $method) {
+        expect(method_exists(QrScanner::class, $method))->toBeTrue("Stub references missing QrScanner::{$method}()");
+    }
+
+    expect(defined(ScanMode::class.'::Continuous'))->toBeTrue();
 });
 
 it('generates a QrScanSequence subclass with --sequence', function (): void {

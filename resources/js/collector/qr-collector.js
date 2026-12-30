@@ -360,12 +360,23 @@ export default function qrCollectorComponent({
             try {
                 decoderModule = await resolveDecoderModule(formats, { decoder, wasmUrl });
             } catch {
+                if (currentCameraRun(this) !== run) {
+                    return;
+                }
                 this.hasError = true;
                 this.errorMessage = messages.decoderFailedMessage;
                 return;
             }
 
+            if (currentCameraRun(this) !== run) {
+                return;
+            }
+
             await this.waitForViewfinderLayout();
+
+            if (currentCameraRun(this) !== run) {
+                return;
+            }
 
             if (!this.html5Qrcode) {
                 const decoderFormats = decoderModule.Html5QrcodeSupportedFormats;

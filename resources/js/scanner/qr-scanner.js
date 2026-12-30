@@ -413,13 +413,13 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
                 // scans under the same id so a scan that did land is not applied twice.
                 if (this.offlineQueue) {
                     if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
-                        this.queueScan({ id: scanId, code, source, queuedAt: scannedAt }, field, {
+                        const held = this.queueScan({ id: scanId, code, source, queuedAt: scannedAt }, field, {
                             failed: true,
                             kick: false,
                         });
                         this.queuePausedBy(result.failure);
 
-                        return { passes: false, queued: true, code, source, scanId };
+                        return held;
                     }
 
                     if (result.failure === 'transient' || result.inFlight) {
@@ -794,9 +794,9 @@ export default function qrScannerComponent({ state = null, statePath = null, ...
         },
 
         /** A scan held back: pending, not applied. A full queue rejects the new scan. */
-        queueScan(scan, field, { failed = false } = {}) {
+        queueScan(scan, field, { failed = false, kick = true } = {}) {
             const { code, source } = scan;
-            const held = this.holdForQueue(scan, { failed });
+            const held = this.holdForQueue(scan, { failed, kick });
 
             if (!held.ok) {
                 const rejected = {
