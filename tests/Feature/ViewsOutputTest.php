@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Js;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\ViewsRenderComponent;
 use Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook;
@@ -125,9 +126,10 @@ it('escapes apostrophes safely inside sequence @js() attributes under fr locale'
         app()->setLocale($previousLocale);
     }
 
-    expect($stepHtml)->toContain('Passer l\\u0027étape')
-        ->and($valueHtml)->toContain('Retirer l\\u0027article')
-        ->and($valueHtml)->toContain('C\\u0027est fini')
-        ->and($stepHtml)->not->toContain("aria-label=\"Passer l'étape\"")
-        ->and($valueHtml)->not->toContain("aria-label=\"Retirer l'article\"");
+    expect($stepHtml)->toContain(Js::from("Passer l'étape")->toHtml())
+        ->and($valueHtml)->toContain(Js::from("Retirer l'article")->toHtml())
+        ->and($valueHtml)->toContain(Js::from("C'est fini")->toHtml())
+        ->and($stepHtml)->not->toContain("Passer l'étape")
+        ->and($valueHtml)->not->toContain("Retirer l'article")
+        ->and($valueHtml)->not->toContain("C'est fini");
 });
