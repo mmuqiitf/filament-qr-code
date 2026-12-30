@@ -25,6 +25,11 @@ const budgets = [
         maxRawBytes: 20 * kib,
         maxGzipBytes: 5 * kib,
     },
+    {
+        file: 'resources/dist/zxing_reader.wasm',
+        maxRawBytes: 1024 * kib,
+        maxGzipBytes: 450 * kib,
+    },
 ];
 
 function formatKib(bytes) {

@@ -31,15 +31,25 @@ beforeEach(function () {
     File::ensureDirectoryExists($this->publicPath);
     app()->usePublicPath($this->publicPath);
 
-    // git checkout can write sources after the bundle; keep the
+    // git checkout can write sources after the bundles; keep the
     // unrelated dist freshness check out of these assertions.
-    $this->distJs = __DIR__.'/../../resources/dist/filament-qr-code.js';
-    $this->distMtime = (int) filemtime($this->distJs);
-    touch($this->distJs, time() + 60);
+    $this->distMtimes = [];
+    foreach ([
+        'resources/dist/filament-qr-code.js',
+        'resources/dist/filament-qr-code-decoder.js',
+        'resources/dist/filament-qr-code-zxing.js',
+        'resources/dist/filament-qr-code.css',
+    ] as $bundle) {
+        $path = __DIR__.'/../../'.$bundle;
+        $this->distMtimes[$path] = (int) filemtime($path);
+        touch($path, time() + 60);
+    }
 });
 
 afterEach(function () {
-    touch($this->distJs, $this->distMtime);
+    foreach ($this->distMtimes as $path => $mtime) {
+        touch($path, $mtime);
+    }
     app()->usePublicPath($this->originalPublicPath);
     File::deleteDirectory($this->publicPath);
 });
@@ -361,6 +371,44 @@ it('checks zxing_reader.wasm publishing and CSP hints based on camera.decoder', 
     $this->artisan('qr-code:doctor')
         ->assertSuccessful()
         ->expectsOutputToContain("[PASS] zxing-wasm decoder configured with custom URL (https://assets.example.test/zxing_reader.wasm). Allow 'wasm-unsafe-eval' in your script-src CSP.");
+
+    // Invalid URL scheme fails even when camera.decoder is back on auto.
+    config()->set('qr-code.camera.decoder', 'auto');
+    config()->set('qr-code.camera.zxing_wasm_url', 'javascript:alert(1)');
+
+    $this->artisan('qr-code:doctor')
+        ->assertFailed()
+        ->expectsOutputToContain("qr-code.camera.zxing_wasm_url must be a relative path or http(s) URL (got scheme 'javascript').");
+
+    // http:// URL warns when APP_URL is https://.
+    config()->set('app.url', 'https://app.example.test');
+    config()->set('qr-code.camera.zxing_wasm_url', 'http://cdn.example.test/zxing_reader.wasm');
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('mixed content');
+});
+
+it('warns on invalid extended config values and verifies filamentQrCode.labels route', function () {
+    publishDoctorAssets();
+    config()->set('qr-code.hardware_scanner.min_fast_keys', 0);
+    config()->set('qr-code.hardware_scanner.default_scope', 'global');
+    config()->set('qr-code.scan.queue.storage', 'cookie');
+    config()->set('qr-code.generator.format', 'webp');
+    config()->set('qr-code.generator.error_correction', 'Z');
+    config()->set('qr-code.sequence.on_invalid', 'ignore');
+    config()->set('qr-code.gs1.digital_link.domain', 'https://id.gs1.org?x=1');
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[PASS] Signed preview route registered with an app key (QR, barcode, and labels).')
+        ->expectsOutputToContain('[WARN] qr-code.hardware_scanner.min_fast_keys should be at least 1.')
+        ->expectsOutputToContain('[WARN] qr-code.hardware_scanner.default_scope must be focus or page.')
+        ->expectsOutputToContain('[WARN] qr-code.scan.queue.storage must be local or memory.')
+        ->expectsOutputToContain('[WARN] qr-code.generator.format must be svg or png.')
+        ->expectsOutputToContain('[WARN] qr-code.generator.error_correction must be L, M, Q, or H.')
+        ->expectsOutputToContain('[WARN] qr-code.sequence.on_invalid must be jump_to_step or restart.')
+        ->expectsOutputToContain('[WARN] qr-code.gs1.digital_link.domain must be an http or https URL without query or fragment.');
 });
 
 it('fails in --2.0 strict mode on unhardened defaults and prints 2.0 migration notes', function () {

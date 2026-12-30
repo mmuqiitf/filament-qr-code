@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode\Console\Doctor;
 use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
+use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
 use Mmuqiitf\FilamentQrCode\Support\LogoPathGuard;
 use Mmuqiitf\FilamentQrCode\Support\ScanRegion;
@@ -25,18 +26,24 @@ final class RouteAndConfigChecks
             $router = app('router');
             $hasQr = $router->has('filamentQrCode.image');
             $hasBarcode = $router->has('filamentQrCode.barcode');
+            $hasLabels = $router->has('filamentQrCode.labels');
         } catch (Throwable) {
             $hasQr = false;
             $hasBarcode = false;
+            $hasLabels = false;
         }
 
-        if (! $hasQr || ! $hasBarcode) {
+        if (! $hasQr || ! $hasBarcode || ! $hasLabels) {
             if (! $hasQr) {
                 $report->fail('Route filamentQrCode.image is not registered: lazy table previews will fall back to inline data-URIs.', countAsFailure: false);
             }
 
             if (! $hasBarcode) {
                 $report->fail('Route filamentQrCode.barcode is not registered: barcode columns will fall back to inline data-URIs.', countAsFailure: false);
+            }
+
+            if (! $hasLabels) {
+                $report->fail('Route filamentQrCode.labels is not registered: label print sheets cannot be served.', countAsFailure: false);
             }
 
             $report->addFailures(1);
@@ -52,7 +59,7 @@ final class RouteAndConfigChecks
             return;
         }
 
-        $report->pass('Signed preview route registered with an app key (QR and barcode).');
+        $report->pass('Signed preview route registered with an app key (QR, barcode, and labels).');
     }
 
     public function configValues(DoctorReport $report): void
@@ -105,9 +112,84 @@ final class RouteAndConfigChecks
             $problems++;
         }
 
+        $problems += $this->validateExtendedConfigValues($report);
+
         if ($problems === 0) {
             $report->pass('Config values are sane.');
         }
+    }
+
+    private function validateExtendedConfigValues(DoctorReport $report): int
+    {
+        $problems = 0;
+
+        if ($this->intConfig('qr-code.hardware_scanner.min_fast_keys', 3) < 1) {
+            $report->warn('qr-code.hardware_scanner.min_fast_keys should be at least 1.');
+            $problems++;
+        }
+
+        if ($this->intConfig('qr-code.hardware_scanner.min_barcode_length', 2) < 1) {
+            $report->warn('qr-code.hardware_scanner.min_barcode_length should be at least 1.');
+            $problems++;
+        }
+
+        $defaultScope = config('qr-code.hardware_scanner.default_scope', 'focus');
+        if (! in_array($defaultScope, ['focus', 'page'], true)) {
+            $report->warn('qr-code.hardware_scanner.default_scope must be focus or page.');
+            $problems++;
+        }
+
+        $queueStorage = config('qr-code.scan.queue.storage', 'local');
+        if (! in_array($queueStorage, ['local', 'memory'], true)) {
+            $report->warn('qr-code.scan.queue.storage must be local or memory.');
+            $problems++;
+        }
+
+        if ($this->intConfig('qr-code.scan.queue.max_items', 200) < 1) {
+            $report->warn('qr-code.scan.queue.max_items should be at least 1.');
+            $problems++;
+        }
+
+        if ($this->intConfig('qr-code.scan.queue.ttl_minutes', 720) < 1) {
+            $report->warn('qr-code.scan.queue.ttl_minutes should be at least 1.');
+            $problems++;
+        }
+
+        if ($this->intConfig('qr-code.scan.queue.ledger.lock_seconds', 120) < 1) {
+            $report->warn('qr-code.scan.queue.ledger.lock_seconds should be at least 1.');
+            $problems++;
+        }
+
+        $format = config('qr-code.generator.format', QrFormat::Svg->value);
+        if (! $format instanceof QrFormat && ! in_array($format, ['svg', 'png'], true)) {
+            $report->warn('qr-code.generator.format must be svg or png.');
+            $problems++;
+        }
+
+        if ($this->intConfig('qr-code.generator.size', 300) < 1) {
+            $report->warn('qr-code.generator.size should be at least 1.');
+            $problems++;
+        }
+
+        $errorCorrection = config('qr-code.generator.error_correction', 'M');
+        if (! is_string($errorCorrection) || ! in_array(strtoupper($errorCorrection), ['L', 'M', 'Q', 'H'], true)) {
+            $report->warn('qr-code.generator.error_correction must be L, M, Q, or H.');
+            $problems++;
+        }
+
+        $onInvalid = config('qr-code.sequence.on_invalid', 'jump_to_step');
+        if (! in_array($onInvalid, ['jump_to_step', 'restart'], true)) {
+            $report->warn('qr-code.sequence.on_invalid must be jump_to_step or restart.');
+            $problems++;
+        }
+
+        $domain = config('qr-code.gs1.digital_link.domain', 'https://id.gs1.org');
+        if (! is_string($domain) || preg_match('~^https?://[^/?#\s]+(?:/[^?#\s]*)?\z~i', rtrim($domain, '/')) !== 1) {
+            $report->warn('qr-code.gs1.digital_link.domain must be an http or https URL without query or fragment.');
+            $problems++;
+        }
+
+        return $problems;
     }
 
     public function hardwareFallback(DoctorReport $report, bool $strict20 = false): void
