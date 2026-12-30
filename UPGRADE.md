@@ -1,5 +1,13 @@
 # Upgrade guide
 
+## From 1.6.0 to 1.6.1
+
+Run `php artisan filament:assets` to publish the updated JavaScript, CSS, and Blade views from `#148`.
+
+- **No breaking API changes.** All fixes are drop-in `1.6.x` security, replay, camera, sequence, GS1, print, doctor, and Blade hardening.
+- **Notable behavior tightenings:** CSV exports prefix cells starting with `=`, `+`, `-`, `@`, `\t`, or `\r` with `'`; stale replay responses include `'expired' => true`; `qr-code:doctor --2.0` (opt-in) now also fails when `image_route.strict_colors` is off or a configured `logo_base_paths` directory is missing; `QrColumn` renders its modal inside `<template x-teleport="body">` + `<template x-if="isModalOpen">` with a `<button>` trigger (preserving `alt="QR Code"` and `role="dialog"`).
+- **Published views check.** If you published `components/qr-column.blade.php`, `components/sequence/step.blade.php`, `components/sequence/step-value.blade.php`, or `components/sequence/steps.blade.php`, sync them with the package copies.
+
 ## From 1.5.2 to 1.6.0
 
 - **PHP `^8.4` required.** PHP `8.2` and `8.3` are no longer supported. Local tooling and CI now default to PHP `8.5` (`.php-version`), and `composer.json` no longer pins `config.platform.php`.
@@ -28,14 +36,14 @@ Run `php artisan filament:assets`. The updated JavaScript, CSS, and Blade views 
 
 ## Preparing for 2.0
 
-These breaking defaults and changes are planned for `2.0` (none change in `1.5.0`). Run `php artisan qr-code:doctor` to spot settings that will tighten:
+These breaking defaults and changes are planned for `2.0` (none change in `1.6.x`). Run `php artisan qr-code:doctor --2.0` to spot settings that will tighten:
 
 - `hardware_scanner.fallback_to_any_input` will default to `false` (use `fallbackToAnyInput(true)` to keep the old behavior, or `fallbackExcludeSearchAndPassword()` in `1.x`).
 - `generator.logo_base_paths` will default to `[storage_path('app/qr-logos')]`.
-- `image_route.ttl` and `image_route.throttle` will default to finite expiration and rate limiting.
+- `image_route.ttl`, `image_route.throttle`, and `image_route.strict_colors` will default to finite expiration, rate limiting, and `#rrggbb` (`true`).
 - `QrCollector` will reject invalid codes by default (`keepInvalid()` stays opt-in).
 - `Support\QrZipArchive` (`@internal`, `@deprecated`) is scheduled for removal in favor of `Rendering\QrZipArchiver::pack()`.
-- `zxing-wasm` is a conditional go to replace `html5-qrcode` as the non-native fallback once a `.wasm` asset publish path and CSP upgrade notes ship. `chillerlan/php-qrcode` was evaluated and remains a no-go for `1.5`.
+- `zxing-wasm` will replace `html5-qrcode` as the default non-native camera decoder fallback in `2.0`, while `html5-qrcode` remains selectable via `CameraDecoder::Html5Qrcode` (requires `php artisan vendor:publish --tag=filament-qr-code-wasm` and `script-src 'wasm-unsafe-eval'`). `chillerlan/php-qrcode` was evaluated and remains a no-go for `1.x`.
 
 ## From 1.4.2 to 1.4.3
 
