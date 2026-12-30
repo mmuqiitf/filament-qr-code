@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\URL;
 use Mmuqiitf\FilamentQrCode\Concerns\HasQrRendering;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
+use Mmuqiitf\FilamentQrCode\Support\ImageRouteSupport;
 use Mmuqiitf\FilamentQrCode\Support\QrRenderSpec;
 
 class QrColumn extends Column
@@ -205,10 +206,10 @@ class QrColumn extends Column
 
         try {
             $params = $this->getRenderSpec((int) $this->evaluate($this->modalSize))->toSignedParams($data);
-            $ttl = config('qr-code.image_route.ttl');
+            $ttlSeconds = ImageRouteSupport::ttlSeconds();
 
-            return is_numeric($ttl) && (int) $ttl > 0
-                ? URL::temporarySignedRoute('filamentQrCode.image', now()->addMinutes((int) $ttl), $params)
+            return $ttlSeconds !== null
+                ? URL::temporarySignedRoute('filamentQrCode.image', now()->addSeconds($ttlSeconds), $params)
                 : URL::signedRoute('filamentQrCode.image', $params);
         } catch (\Throwable) {
             return $this->getModalDataUri();

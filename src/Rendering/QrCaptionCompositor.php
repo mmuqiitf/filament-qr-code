@@ -97,6 +97,12 @@ final class QrCaptionCompositor
         $qrWidth = imagesx($qrImage);
         $qrHeight = imagesy($qrImage);
 
+        if (preg_match('/[^\x00-\x7F]/', $text) === 1 && function_exists('logger')) {
+            logger()->warning('filament-qr-code: falling back to GD bitmap font for non-ASCII caption text; install Imagick and a TrueType font for proper UTF-8 rendering.', [
+                'text' => $text,
+            ]);
+        }
+
         $fontId = min(5, max(1, (int) floor($fontSize / 4)));
         $textWidth = strlen($text) * imagefontwidth($fontId);
         $textHeight = imagefontheight($fontId);

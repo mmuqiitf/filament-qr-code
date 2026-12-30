@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Rendering\HexColor;
+use Mmuqiitf\FilamentQrCode\Rendering\QrCaptionCompositor;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 
 it('can generate an SVG QR code', function () {
@@ -76,6 +78,27 @@ it('supports custom font path and graceful GD fallback for text overlay', functi
 
     $raw = $service->getRaw();
     expect(str_starts_with($raw, "\x89PNG\r\n\x1a\n"))->toBeTrue();
+});
+
+it('logs a warning when GD bitmap fallback renders non-ASCII UTF-8 caption text', function () {
+    Log::spy();
+
+    $canvas = imagecreatetruecolor(80, 80);
+    $white = imagecolorallocate($canvas, 255, 255, 255);
+    imagefill($canvas, 0, 0, $white);
+    ob_start();
+    imagepng($canvas);
+    $png = (string) ob_get_clean();
+    $canvas = null;
+
+    $compositor = new QrCaptionCompositor;
+    $method = new ReflectionMethod($compositor, 'withGd');
+    $rendered = $method->invoke($compositor, $png, 'Café', 12, '#000000', '#ffffff');
+
+    expect(str_starts_with($rendered, "\x89PNG\r\n\x1a\n"))->toBeTrue();
+    Log::shouldHaveReceived('warning')
+        ->once()
+        ->withArgs(fn (string $message): bool => str_contains($message, 'GD bitmap font') && str_contains($message, 'non-ASCII'));
 });
 
 it('keeps PNG output when format is set after withText', function () {

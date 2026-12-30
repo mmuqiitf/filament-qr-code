@@ -30,11 +30,11 @@ class FilamentQrCodePlugin implements Plugin
     }
 
     /**
-     * Intentionally a no-op: JS/CSS are registered once globally by
-     * FilamentQrCodeServiceProvider::registerAssetsOnce(), so every panel,
-     * table, and infolist gets them without per-panel wiring. Keeping this
-     * plugin class (and its README install step) preserves backwards
-     * compatibility for apps that already call ->plugin(...).
+     * Calls FilamentQrCodeServiceProvider::registerAssetsOnce() idempotently.
+     * Assets are normally registered once globally by the service provider, so
+     * every panel, table, and infolist gets them without per-panel wiring;
+     * keeping this plugin class (and its README install step) preserves
+     * backwards compatibility for apps that already call ->plugin(...).
      */
     public function register(Panel $panel): void
     {

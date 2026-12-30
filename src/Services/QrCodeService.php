@@ -87,7 +87,7 @@ class QrCodeService
         return QrRenderCache::resolve()->effectiveTtl();
     }
 
-    /** Create a renderer seeded with the `generator` config defaults. */
+    /** Create a renderer instance with default options (error correction M). */
     public function __construct()
     {
         $this->errorCorrectionLevel = ErrorCorrectionLevel::M();
@@ -99,7 +99,7 @@ class QrCodeService
         return new self;
     }
 
-    /** Start a fresh 1D barcode render (`FilamentQrCode::barcode()`). */
+    /** Start a fresh 1D or 2D barcode render (`FilamentQrCode::barcode()`). */
     public function barcode(): BarcodeService
     {
         return BarcodeService::make();
@@ -183,7 +183,7 @@ class QrCodeService
         return $this;
     }
 
-    /** TrueType font file for withText() overlays. */
+    /** TrueType font file for withText() overlays (Imagick only; GD falls back to bitmap fonts). */
     public function font(string $fontPath): self
     {
         $this->fontPath = $fontPath;

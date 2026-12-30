@@ -68,6 +68,22 @@ it('signs expiring URLs and caps max-age when a ttl is set', function () {
     $this->get($url)->assertForbidden();
 });
 
+it('handles fractional minute ttls instead of truncating to non-expiring URLs', function () {
+    config()->set('qr-code.image_route.ttl', 0.5);
+
+    $url = QrColumn::make('qr')->data('TTL-HALF')->getModalUrl();
+
+    expect($url)->toContain('expires=');
+    $this->get($url)->assertOk()->assertHeader('Cache-Control', 'immutable, max-age=30, private');
+
+    $this->travel(31)->seconds();
+    $this->get($url)->assertForbidden();
+
+    config()->set('qr-code.image_route.ttl', 1.5);
+    $url90 = QrColumn::make('qr')->data('TTL-90')->getModalUrl();
+    $this->get($url90)->assertOk()->assertHeader('Cache-Control', 'immutable, max-age=90, private');
+});
+
 it('never raises max-age above a day for long ttls', function () {
     config()->set('qr-code.image_route.ttl', 60 * 24 * 7);
 

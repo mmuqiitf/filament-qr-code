@@ -68,10 +68,21 @@ final class ImageRouteSupport
         return new Response($content, 200, $headers);
     }
 
-    private static function maxAge(): int
+    public static function ttlSeconds(): ?int
     {
         $ttl = config('qr-code.image_route.ttl');
 
-        return is_numeric($ttl) && (int) $ttl > 0 ? min(86400, (int) $ttl * 60) : 86400;
+        if (! is_numeric($ttl) || (float) $ttl <= 0) {
+            return null;
+        }
+
+        return max(1, (int) round((float) $ttl * 60));
+    }
+
+    private static function maxAge(): int
+    {
+        $seconds = self::ttlSeconds();
+
+        return $seconds !== null ? min(86400, $seconds) : 86400;
     }
 }

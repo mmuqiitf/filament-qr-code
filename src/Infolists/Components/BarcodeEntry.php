@@ -7,7 +7,7 @@ namespace Mmuqiitf\FilamentQrCode\Infolists\Components;
 use Filament\Infolists\Components\Entry;
 use Mmuqiitf\FilamentQrCode\Concerns\HasBarcodeOptions;
 
-/** Infolist entry that shows a 1D barcode of its state or data(). */
+/** Infolist entry that shows a 1D or 2D barcode of its state or data(). */
 class BarcodeEntry extends Entry
 {
     use HasBarcodeOptions;

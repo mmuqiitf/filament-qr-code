@@ -97,6 +97,13 @@ it('stores a print document and serves it on the print route', function (): void
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertSee('PRINT-1', false)
         ->assertSee('filament-qr-label-sheet', false)
+        ->assertSee('data-fq-print', false)
+        ->assertSee('/filament-qr-code/labels-print.js', false)
+        ->assertDontSee('onclick="window.print()"', false);
+
+    $this->get('/filament-qr-code/labels-print.js')
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
         ->assertSee('window.print()', false);
 
     $this->get(url('filament-qr-code/labels/UPPERCASE123'))->assertNotFound();

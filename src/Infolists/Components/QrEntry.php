@@ -103,7 +103,7 @@ class QrEntry extends Entry
         return $this;
     }
 
-    /** Caption text under the QR (forces PNG). */
+    /** Caption text under the QR (rendered as HTML on preview; baked into the download PNG). */
     public function caption(?string $text): static
     {
         $this->captionText = $text;

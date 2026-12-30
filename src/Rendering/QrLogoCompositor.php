@@ -72,6 +72,13 @@ final class QrLogoCompositor
             $dstX = (int) ((imagesx($qrImage) - $dstWidth) / 2);
             $dstY = (int) ((imagesy($qrImage) - $dstHeight) / 2);
 
+            if (! imageistruecolor($qrImage)) {
+                imagepalettetotruecolor($qrImage);
+            }
+
+            imagealphablending($qrImage, true);
+            imagesavealpha($qrImage, true);
+
             imagecopyresampled(
                 $qrImage,
                 $logoImage,

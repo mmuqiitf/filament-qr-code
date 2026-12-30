@@ -16,7 +16,7 @@
 [![PHPStan Level 9](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 [![Total Downloads](https://img.shields.io/packagist/dt/mmuqiitf/filament-qr-code.svg?style=flat-square)](https://packagist.org/packages/mmuqiitf/filament-qr-code)
 
-**Filament QR & Barcode** scans QR codes and barcodes (camera, image upload and handheld scanners) and generates QR codes and 1D barcodes, built exclusively for **Filament v5** and **Laravel 12 / 13**. Install it as `mmuqiitf/filament-qr-code`.
+**Filament QR & Barcode** scans QR codes and barcodes (camera, image upload and handheld scanners) and generates QR codes and 1D/2D barcodes, built exclusively for **Filament v5** and **Laravel 12 / 13**. Install it as `mmuqiitf/filament-qr-code`.
 
 Features:
 
@@ -28,7 +28,7 @@ Features:
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
 > [!NOTE]
-> **New in 1.5:** validation parity (`validateItemUsing()`, `keepInvalid()`) across `QrCollector` and `QrCollectAction` with automatic scan-ledger deduplication for `handleCollectorScan()`, offline queueing for bounded `repeat(n)` `QrScanSequence` steps, opt-in strict GS1 syntax linters (`strict: true`), an opt-in `zxing-wasm` decoder adapter, and form-scoped Station Listener fallback (`fallbackExcludeSearchAndPassword()`). See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
+> **New in 1.6:** requires PHP `^8.4` and Filament `^5.12.1`, ships an opt-in self-hosted `zxing-wasm` decoder (`vendor:publish --tag=filament-qr-code-wasm` + `CameraDecoder::ZxingWasm`), offline queueing for static `optional()` and open-ended `repeat()` `QrScanSequence` steps, `[data-qr-guard-submit]` / `submitGuard.guardActions()` for non-form Livewire actions, thermal `LabelSheet` presets, and `qr-code:doctor --2.0`. See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
 
 ---
 
@@ -189,7 +189,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger |
 | [Generating](docs/generating.md) | display components, download actions, ZIP export, facade, payloads |
 | [Label printing](docs/printing.md) | table print actions, Avery-style sheets, Digital Link and 2D barcodes on a label |
-| [Barcodes](docs/barcodes.md) | 1D barcodes: types, components, invalid values, accessibility, PHP API |
+| [Barcodes](docs/barcodes.md) | 1D & 2D barcodes: types, components, invalid values, accessibility, PHP API |
 | [GS1 element strings](docs/gs1.md) | `Gs1::parse()` and `Gs1::build()` for application identifiers, scanning GS1 labels with `->gs1()` on the scanner, collector and sequence, and [Digital Link](docs/gs1.md#digital-link) URIs |
 | [Customizing](docs/customizing.md) | custom lookups, normalization, check stages, hooks, auditing, macros, styling, render hooks, views |
 | [Extension points](docs/extending.md) | every seam in one table: PHP closures, contracts, macros, render hooks, CSS variables, JS decoder, router, events |
@@ -266,7 +266,7 @@ Please review [our security policy](../../security/policy) on how to report secu
 This package stands on two open-source encoders:
 
 - [BaconQR](https://github.com/Bacon/BaconQrCode) (`bacon/bacon-qr-code`, BSD-2-Clause) by Ben Scholzen encodes every QR code.
-- [tc-lib-barcode](https://github.com/tecnickcom/tc-lib-barcode) (`tecnickcom/tc-lib-barcode`, LGPL-3.0-or-later) by Nicola Asuni / Tecnick.com encodes the 1D barcodes.
+- [tc-lib-barcode](https://github.com/tecnickcom/tc-lib-barcode) (`tecnickcom/tc-lib-barcode`, LGPL-3.0-or-later) by Nicola Asuni / Tecnick.com encodes the 1D and 2D barcodes.
 
 tc-lib-barcode is licensed under the LGPL. It is installed as a separate, unmodified Composer dependency, so you can update or replace it in your own `vendor/` directory; the LGPL does not extend to this package's MIT code or to your application. If you redistribute tc-lib-barcode itself (for example in a bundled build), include its licence and keep it replaceable.
 
@@ -2682,7 +2682,7 @@ This guide is written for agents that build *with* the package. Agents working *
 | a GS1 date or weight/price as a usable value | `ElementString::date()` (`CarbonImmutable`) / `ElementString::decimal()` (exact string) | `Mmuqiitf\FilamentQrCode\Gs1` |
 | draw a GS1-128 barcode | `BarcodeType::Gs1128` (`type('gs1-128')`) | `Mmuqiitf\FilamentQrCode\Enums` |
 | draw a Data Matrix, GS1 DataMatrix or PDF417 | `BarcodeType::DataMatrix` / `Gs1DataMatrix` / `Pdf417` / `Pdf417Compact` | `Mmuqiitf\FilamentQrCode\Enums` |
-| show a 1D barcode in a table | `BarcodeColumn` (signed `filamentQrCode.barcode` image; `->embedded()` for a data URI) | `…\Tables\Columns` |
+| show a 1D or 2D barcode in a table | `BarcodeColumn` (signed `filamentQrCode.barcode` image; `->embedded()` for a data URI) | `…\Tables\Columns` |
 | check a GTIN, SSCC, GLN or EAN check digit | `CheckDigit` / `ValidCheckDigit` | `…\Gs1`, `…\Validation` |
 | a Wi-Fi, vCard, mailto, SMS or geo payload | `QrPayload` | `Mmuqiitf\FilamentQrCode\Support` |
 
@@ -3029,7 +3029,7 @@ The package's print stylesheet lays out `.filament-qr-label-sheet` / `.filament-
 
 ## Notes
 
-- PNG needs the `gd` or `imagick` extension. QR codes use GD when it is loaded, and Imagick only when GD is absent. Logos, captions and 1D barcode PNGs still prefer Imagick. `php artisan qr-code:doctor` prints the QR choice. SVG has no requirements.
+- PNG needs the `gd` or `imagick` extension. QR codes use GD when it is loaded, and Imagick only when GD is absent. Logos, captions and barcode PNGs still prefer Imagick. `php artisan qr-code:doctor` prints the QR choice. SVG has no requirements.
 - Validate user-chosen colours and sizes before passing them on, as above.
 - Generated codes aren't stored; for many labels, cache `previewDataUri()` per code and style.
 - To print what a scanner reads, keep the label value identical to what your `lookup()` column holds (or what `normalizeWith()` produces).
@@ -3984,14 +3984,14 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 
 Measured with `zxing-wasm@3.1.9` vs bundled `html5-qrcode@2.3.9` in headless Chromium (`640×480` frames generated by `QrCodeService` and `BarcodeService`):
 
-### Asset weight
+### Asset weight (built `resources/dist/` bundles, gzip level 9)
 
-| Artifact | Raw | Gzip |
-| --- | --- | --- |
-| Bundled `filament-qr-code-decoder.js` (`html5-qrcode`) | `495.3 KiB` (`507,173 B`) | `115.5 KiB` |
-| `zxing-wasm/reader` JS (`index.js` + `share.js`) | `61.8 KiB` (`63,282 B`) | `17.2 KiB` |
-| `zxing_reader.wasm` | `936.3 KiB` (`958,792 B`) | `403.1 KiB` |
-| **`zxing-wasm` total (`JS + .wasm`)** | **`998.1 KiB`** | **`420.3 KiB`** |
+| Artifact | Raw | Gzip (lvl 9) |
+| --- | ---: | ---: |
+| `filament-qr-code-decoder.js` (`html5-qrcode`) | `496.0 KiB` (`507,870 B`) | `115.9 KiB` |
+| `filament-qr-code-zxing.js` (`zxing-wasm/reader`) | `62.5 KiB` (`64,038 B`) | `17.0 KiB` |
+| `zxing_reader.wasm` | `936.3 KiB` (`958,792 B`) | `405.9 KiB` |
+| **`zxing-wasm` total (`JS + .wasm`)** | **`998.9 KiB` (`1,022,830 B`)** | **`422.9 KiB`** |
 
 - WASM initialization on localhost: `~12.3 ms`.
 
@@ -4016,8 +4016,8 @@ Measured with `zxing-wasm@3.1.9` vs bundled `html5-qrcode@2.3.9` in headless Chr
 
 ## 2.0 Go / No-Go recommendation
 
-- **1.x decision:** **Stay opt-in (do not replace the default `html5-qrcode` fallback in 1.x).** Shipping `zxing_reader.wasm` as the default fallback would triple the gzipped decoder payload (`420 KiB` vs `115.5 KiB`), require `'wasm-unsafe-eval'` CSP changes on existing apps, and run into `php artisan filament:assets` having no `.wasm` asset publisher.
-- **2.0 recommendation:** **Conditional Go as the non-native fallback (replacing `html5-qrcode`)**, keeping native `BarcodeDetector` as the primary zero-payload path and adopting `zxing-wasm` when:
+- **1.x decision:** **Stay opt-in (do not replace the default `html5-qrcode` fallback in 1.x).** Shipping `zxing_reader.wasm` as the default fallback would more than triple the gzipped decoder payload (`422.9 KiB` vs `115.9 KiB`), require `'wasm-unsafe-eval'` CSP changes on existing apps, and run into `php artisan filament:assets` having no `.wasm` asset publisher.
+- **2.0 decision:** **Default non-native fallback (keeping `html5-qrcode` selectable via `CameraDecoder::Html5Qrcode`)**, keeping native `BarcodeDetector` as the primary zero-payload path:
   1. *(Done in 1.6)* The package ships a documented `.wasm` publish path (`vendor:publish --tag=filament-qr-code-wasm`) alongside `filament:assets`,
   2. `2.0` release/upgrade notes explicitly document `script-src 'wasm-unsafe-eval'`, and
   3. *(Done in 1.6)* `zxing-wasm-decoder.js` (including `textMode: 'Plain'` and `UPC_A` normalization) serves as the built-in opt-in adapter.
@@ -4381,7 +4381,7 @@ Getters (read the resolved option; used by the views): `getModalDataUri()`, `get
 | Method | Purpose |
 | --- | --- |
 | `backgroundColor(Closure\|string $hexColor): static` | Background colour as hex. |
-| `caption(?string $text): static` | Caption text under the QR (forces PNG). |
+| `caption(?string $text): static` | Caption text under the QR (rendered as HTML on preview; baked into the download PNG). |
 | `color(Closure\|string $hexColor): static` | Foreground colour as hex. |
 | `data(Closure\|string\|null $data): static` | Value to encode; a closure receives the record. |
 | `downloadable(Closure\|bool $condition = true): static` | Show a download link under the QR. |
@@ -4435,7 +4435,7 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getDownl
 
 ### `BarcodeDisplay`
 
-`Mmuqiitf\FilamentQrCode\Forms\Components\BarcodeDisplay` — Read-only form field that shows a 1D barcode of its state or data().
+`Mmuqiitf\FilamentQrCode\Forms\Components\BarcodeDisplay` — Read-only form field that shows a 1D or 2D barcode of its state or data().
 
 | Method | Purpose |
 | --- | --- |
@@ -4454,7 +4454,7 @@ Getters (read the resolved option; used by the views): `getBarcodeData()`, `getB
 
 ### `BarcodeEntry`
 
-`Mmuqiitf\FilamentQrCode\Infolists\Components\BarcodeEntry` — Infolist entry that shows a 1D barcode of its state or data().
+`Mmuqiitf\FilamentQrCode\Infolists\Components\BarcodeEntry` — Infolist entry that shows a 1D or 2D barcode of its state or data().
 
 | Method | Purpose |
 | --- | --- |
@@ -4473,7 +4473,7 @@ Getters (read the resolved option; used by the views): `getBarcodeData()`, `getB
 
 ### `BarcodeColumn`
 
-`Mmuqiitf\FilamentQrCode\Tables\Columns\BarcodeColumn` — Table column that shows a compact 1D barcode of its state or data() through the signed filamentQrCode.barcode route. Defaults are bar width 1, 32px high and no text line.
+`Mmuqiitf\FilamentQrCode\Tables\Columns\BarcodeColumn` — Table column that shows a compact 1D or 2D barcode of its state or data() through the signed filamentQrCode.barcode route. Defaults are bar width 1, 32px high and no text line.
 
 | Method | Purpose |
 | --- | --- |
@@ -4594,7 +4594,7 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getHeadi
 
 ### `FilamentQrCode`
 
-`Mmuqiitf\FilamentQrCode\Facades\FilamentQrCode` — Static entry point to QrCodeService. Start every QR with make() and every 1D barcode with barcode(): the facade root is cached, so these are what give each code its own builder.
+`Mmuqiitf\FilamentQrCode\Facades\FilamentQrCode` — Static entry point to QrCodeService. Start every QR with make() and every 1D or 2D barcode with barcode(): the facade root is cached, so these are what give each code its own builder.
 
 
 ### `QrCodeService`
@@ -4603,9 +4603,9 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getHeadi
 
 | Method | Purpose |
 | --- | --- |
-| `__construct()` | Create a renderer seeded with the `generator` config defaults. |
+| `__construct()` | Create a renderer instance with default options (error correction M). |
 | `backgroundColor(string $hexColor): QrCodeService` | Background colour as hex. |
-| `barcode(): BarcodeService` | Start a fresh 1D barcode render (`FilamentQrCode::barcode()`). |
+| `barcode(): BarcodeService` | Start a fresh 1D or 2D barcode render (`FilamentQrCode::barcode()`). |
 | `static cacheStore(?string $store): void` | Laravel cache store for the persistent render cache; null uses the default store. |
 | `static cacheTtl(int\|false\|null $seconds): void` | Override generator.cache_ttl at runtime: seconds to keep persistent (L2) entries, false to turn the L2 cache off, null to clear the override and use the config again. |
 | `color(string $hexColor): QrCodeService` | Foreground colour as hex. |
@@ -4616,7 +4616,7 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getHeadi
 | `fileName(string $fileName): QrCodeService` | File name used by download() and stream(). |
 | `static flushPersistentCache(): void` | Retire the persistent render-cache generation and clear the in-process cache. Other keys in the Laravel cache store are left alone. Retired entries expire with generator.cache_ttl; a null TTL leaves them until that store is flushed. |
 | `static flushRenderCache(): void` | Clear the in-process render cache. |
-| `font(string $fontPath): QrCodeService` | TrueType font file for withText() overlays. |
+| `font(string $fontPath): QrCodeService` | TrueType font file for withText() overlays (Imagick only; GD falls back to bitmap fonts). |
 | `format(QrFormat\|string $format): QrCodeService` | Output SVG or PNG. |
 | `generate(string $data): QrCodeService` | Render the QR and return the raw SVG or PNG bytes. |
 | `logo(string $path, int $size = 50): QrCodeService` | Embed a logo image in the centre (forces PNG). |

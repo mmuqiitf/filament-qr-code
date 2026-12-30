@@ -8,10 +8,11 @@ use Filament\Tables\Columns\Column;
 use Illuminate\Support\Facades\URL;
 use Mmuqiitf\FilamentQrCode\Concerns\HasBarcodeOptions;
 use Mmuqiitf\FilamentQrCode\Exceptions\InvalidBarcodeException;
+use Mmuqiitf\FilamentQrCode\Support\ImageRouteSupport;
 use Throwable;
 
 /**
- * Table column that shows a compact 1D barcode of its state or data()
+ * Table column that shows a compact 1D or 2D barcode of its state or data()
  * through the signed filamentQrCode.barcode route. Defaults are bar
  * width 1, 32px high and no text line.
  */
@@ -72,9 +73,9 @@ class BarcodeColumn extends Column
 
         try {
             $params = $spec->toSignedParams($data);
-            $ttl = config('qr-code.image_route.ttl');
-            $uri = is_numeric($ttl) && (int) $ttl > 0
-                ? URL::temporarySignedRoute('filamentQrCode.barcode', now()->addMinutes((int) $ttl), $params)
+            $ttlSeconds = ImageRouteSupport::ttlSeconds();
+            $uri = $ttlSeconds !== null
+                ? URL::temporarySignedRoute('filamentQrCode.barcode', now()->addSeconds($ttlSeconds), $params)
                 : URL::signedRoute('filamentQrCode.barcode', $params);
         } catch (Throwable) {
             return $this->renderInlineBarcode();
