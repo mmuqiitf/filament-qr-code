@@ -1,5 +1,4 @@
 <div data-qr-part="sequence.step"
-    :aria-current="isStepCurrent(idx) ? 'step' : null"
     @click="setCurrentField(idx)"
     :data-qr-step-active="isActive(f.key) ? 'true' : 'false'"
     :style="isActive(f.key) ? '' : 'opacity: 0.5'"
@@ -14,8 +13,17 @@
 >
     <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5">
-            @include('filament-qr-code::components.sequence.step-chip')
-            <span class="font-medium" x-text="f.label"></span>
+            <button
+                type="button"
+                data-qr-part="sequence.step-select"
+                class="fi-qr-sequence-step-select"
+                :aria-current="isStepCurrent(idx) ? 'step' : null"
+                :aria-disabled="haltedScan && haltedScan.step !== f.key ? 'true' : null"
+                @click.stop="setCurrentField(idx)"
+            >
+                @include('filament-qr-code::components.sequence.step-chip')
+                <span class="font-medium" x-text="f.label"></span>
+            </button>
             {{ \Filament\Support\Facades\FilamentView::renderHook(\Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook::SEQUENCE_STEP_HEADER, scopes: $renderHookScopes) }}
             <span
                 x-show="stepProgress(f.key) !== null"
