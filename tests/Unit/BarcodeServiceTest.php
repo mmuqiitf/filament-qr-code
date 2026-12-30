@@ -9,6 +9,7 @@ use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Exceptions\InvalidBarcodeException;
 use Mmuqiitf\FilamentQrCode\Rendering\BarcodeRenderer;
 use Mmuqiitf\FilamentQrCode\Rendering\BarcodeRenderOptions;
+use Mmuqiitf\FilamentQrCode\Rendering\QrRenderCache;
 use Mmuqiitf\FilamentQrCode\Services\BarcodeService;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
 
@@ -339,6 +340,47 @@ it('reads cached barcode renders from L2 and L1 stores instead of re-rendering',
 
         $spy->flush();
         expect(BarcodeService::make()->generate('CACHE-BARCODE')->getRaw())->toBe('<svg>CACHED-BARCODE-SENTINEL</svg>');
+
+        // Cached envelope preserves normalized text (e.g. EAN-13 check digit) across L2 and L1 hits.
+        $ean = BarcodeService::make()->type(BarcodeType::Ean13)->generate('400638133393');
+        $eanRaw = $ean->getRaw();
+        expect($ean->getText())->toBe('4006381333931');
+        BarcodeService::flushRenderCache();
+        $fromL2 = BarcodeService::make()->type(BarcodeType::Ean13)->generate('400638133393');
+        expect($fromL2->getRaw())->toBe($eanRaw)
+            ->and($fromL2->getText())->toBe('4006381333931')
+            ->and($fromL2->getAccessibleName())->toBe('EAN-13 barcode: 4006381333931');
+
+        // Binary PNG bytes survive the cache envelope intact.
+        $png = BarcodeService::make()->format(QrFormat::Png)->generate('BIN-PNG-1');
+        $pngRaw = $png->getRaw();
+        BarcodeService::flushRenderCache();
+        $pngFromL2 = BarcodeService::make()->format(QrFormat::Png)->generate('BIN-PNG-1');
+        expect($pngFromL2->getRaw())->toBe($pngRaw)
+            ->and($pngFromL2->getText())->toBe('BIN-PNG-1');
+
+        // A cached envelope skips BarcodeSymbol::encode() completely on cache hit.
+        $invalidOptions = new BarcodeRenderOptions(
+            data: 'NOT-AN-EAN',
+            type: BarcodeType::Ean13,
+            format: QrFormat::Svg,
+            barWidth: 2,
+            height: 60,
+            margin: 10,
+            foregroundColor: '#000000',
+            backgroundColor: '#ffffff',
+            showText: true,
+            fontSize: 14,
+            fontPath: null,
+        );
+        $service = BarcodeService::make()->type(BarcodeType::Ean13);
+        $envelope = "\0fqc-bc1\0".strlen('HIT-TEXT').':HIT-TEXT:<svg>HIT-RAW</svg>';
+        QrRenderCache::resolve()->remember(
+            $invalidOptions->cacheKey(),
+            static fn (): string => $envelope,
+        );
+        expect($service->generate('NOT-AN-EAN')->getRaw())->toBe('<svg>HIT-RAW</svg>')
+            ->and($service->getText())->toBe('HIT-TEXT');
     } finally {
         QrCodeService::cacheStore(null);
         BarcodeService::flushRenderCache();

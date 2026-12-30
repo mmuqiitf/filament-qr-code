@@ -22,6 +22,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class BarcodeService
 {
+    private const CACHE_ENVELOPE_PREFIX = "\0fqc-bc1\0";
+
     protected BarcodeType $type = BarcodeType::Code128;
 
     protected QrFormat $format = QrFormat::Svg;
@@ -151,13 +153,62 @@ class BarcodeService
     {
         $options = $this->toRenderOptions($data);
 
-        $this->text = BarcodeSymbol::encode($this->type, $data)->text;
-        $this->rawResult = QrRenderCache::resolve()->remember(
+        $cached = QrRenderCache::resolve()->remember(
             $options->cacheKey(),
-            static fn (): string => (new BarcodeRenderer)->render($options),
+            static function () use ($options): string {
+                $symbol = BarcodeSymbol::encode($options->type, $options->data);
+                $raw = (new BarcodeRenderer)->renderSymbol($symbol, $options);
+
+                return self::encodeCacheEnvelope($symbol->text, $raw);
+            },
         );
 
+        [$raw, $text] = self::decodeCacheEnvelope($cached);
+        $this->text = $text ?? BarcodeSymbol::encode($this->type, $data)->text;
+        $this->rawResult = $raw;
+
         return $this;
+    }
+
+    private static function encodeCacheEnvelope(string $text, string $raw): string
+    {
+        return self::CACHE_ENVELOPE_PREFIX.strlen($text).':'.$text.':'.$raw;
+    }
+
+    /**
+     * @return array{0: string, 1: ?string}
+     */
+    private static function decodeCacheEnvelope(string $cached): array
+    {
+        if (! str_starts_with($cached, self::CACHE_ENVELOPE_PREFIX)) {
+            return [$cached, null];
+        }
+
+        $rest = substr($cached, strlen(self::CACHE_ENVELOPE_PREFIX));
+        $colon = strpos($rest, ':');
+
+        if ($colon === false) {
+            return [$cached, null];
+        }
+
+        $lengthString = substr($rest, 0, $colon);
+
+        if ($lengthString === '' || ! ctype_digit($lengthString)) {
+            return [$cached, null];
+        }
+
+        $length = (int) $lengthString;
+        $textStart = $colon + 1;
+        $separatorOffset = $textStart + $length;
+
+        if (strlen($rest) <= $separatorOffset || $rest[$separatorOffset] !== ':') {
+            return [$cached, null];
+        }
+
+        return [
+            substr($rest, $separatorOffset + 1),
+            substr($rest, $textStart, $length),
+        ];
     }
 
     /**

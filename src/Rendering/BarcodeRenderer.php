@@ -28,8 +28,11 @@ final class BarcodeRenderer
 
     public function render(BarcodeRenderOptions $options): string
     {
-        $symbol = BarcodeSymbol::encode($options->type, $options->data);
+        return $this->renderSymbol(BarcodeSymbol::encode($options->type, $options->data), $options);
+    }
 
+    public function renderSymbol(BarcodeSymbol $symbol, BarcodeRenderOptions $options): string
+    {
         return $options->format === QrFormat::Svg
             ? $this->svg($symbol, $options)
             : $this->png($symbol, $options);
