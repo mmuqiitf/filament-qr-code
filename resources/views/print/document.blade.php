@@ -20,7 +20,7 @@
 </head>
 <body>
     <div class="filament-qr-no-print">
-        <button type="button" onclick="window.print()">{{ __('filament-qr-code::ui.print_sheet') }}</button>
+        <button type="button" data-fq-print>{{ __('filament-qr-code::ui.print_sheet') }}</button>
     </div>
     {!! $sheetHtml !!}
 </body>

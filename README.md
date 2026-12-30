@@ -7,7 +7,7 @@
 [![PHPStan Level 9](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 [![Total Downloads](https://img.shields.io/packagist/dt/mmuqiitf/filament-qr-code.svg?style=flat-square)](https://packagist.org/packages/mmuqiitf/filament-qr-code)
 
-**Filament QR & Barcode** scans QR codes and barcodes (camera, image upload and handheld scanners) and generates QR codes and 1D barcodes, built exclusively for **Filament v5** and **Laravel 12 / 13**. Install it as `mmuqiitf/filament-qr-code`.
+**Filament QR & Barcode** scans QR codes and barcodes (camera, image upload and handheld scanners) and generates QR codes and 1D/2D barcodes, built exclusively for **Filament v5** and **Laravel 12 / 13**. Install it as `mmuqiitf/filament-qr-code`.
 
 Features:
 
@@ -19,7 +19,7 @@ Features:
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
 > [!NOTE]
-> **New in 1.5:** validation parity (`validateItemUsing()`, `keepInvalid()`) across `QrCollector` and `QrCollectAction` with automatic scan-ledger deduplication for `handleCollectorScan()`, offline queueing for bounded `repeat(n)` `QrScanSequence` steps, opt-in strict GS1 syntax linters (`strict: true`), an opt-in `zxing-wasm` decoder adapter, and form-scoped Station Listener fallback (`fallbackExcludeSearchAndPassword()`). See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
+> **New in 1.6:** requires PHP `^8.4` and Filament `^5.12.1`, ships an opt-in self-hosted `zxing-wasm` decoder (`vendor:publish --tag=filament-qr-code-wasm` + `CameraDecoder::ZxingWasm`), offline queueing for static `optional()` and open-ended `repeat()` `QrScanSequence` steps, `[data-qr-guard-submit]` / `submitGuard.guardActions()` for non-form Livewire actions, thermal `LabelSheet` presets, and `qr-code:doctor --2.0`. See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
 
 ---
 
@@ -180,7 +180,7 @@ The full walkthrough, with config publishing, symbologies and a first server che
 | [Offline queue](docs/offline.md) | opt-in offline queueing, idempotent replay and the scan ledger |
 | [Generating](docs/generating.md) | display components, download actions, ZIP export, facade, payloads |
 | [Label printing](docs/printing.md) | table print actions, Avery-style sheets, Digital Link and 2D barcodes on a label |
-| [Barcodes](docs/barcodes.md) | 1D barcodes: types, components, invalid values, accessibility, PHP API |
+| [Barcodes](docs/barcodes.md) | 1D & 2D barcodes: types, components, invalid values, accessibility, PHP API |
 | [GS1 element strings](docs/gs1.md) | `Gs1::parse()` and `Gs1::build()` for application identifiers, scanning GS1 labels with `->gs1()` on the scanner, collector and sequence, and [Digital Link](docs/gs1.md#digital-link) URIs |
 | [Customizing](docs/customizing.md) | custom lookups, normalization, check stages, hooks, auditing, macros, styling, render hooks, views |
 | [Extension points](docs/extending.md) | every seam in one table: PHP closures, contracts, macros, render hooks, CSS variables, JS decoder, router, events |
@@ -257,7 +257,7 @@ Please review [our security policy](../../security/policy) on how to report secu
 This package stands on two open-source encoders:
 
 - [BaconQR](https://github.com/Bacon/BaconQrCode) (`bacon/bacon-qr-code`, BSD-2-Clause) by Ben Scholzen encodes every QR code.
-- [tc-lib-barcode](https://github.com/tecnickcom/tc-lib-barcode) (`tecnickcom/tc-lib-barcode`, LGPL-3.0-or-later) by Nicola Asuni / Tecnick.com encodes the 1D barcodes.
+- [tc-lib-barcode](https://github.com/tecnickcom/tc-lib-barcode) (`tecnickcom/tc-lib-barcode`, LGPL-3.0-or-later) by Nicola Asuni / Tecnick.com encodes the 1D and 2D barcodes.
 
 tc-lib-barcode is licensed under the LGPL. It is installed as a separate, unmodified Composer dependency, so you can update or replace it in your own `vendor/` directory; the LGPL does not extend to this package's MIT code or to your application. If you redistribute tc-lib-barcode itself (for example in a bundled build), include its licence and keep it replaceable.
 

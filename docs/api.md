@@ -352,7 +352,7 @@ Getters (read the resolved option; used by the views): `getModalDataUri()`, `get
 | Method | Purpose |
 | --- | --- |
 | `backgroundColor(Closure\|string $hexColor): static` | Background colour as hex. |
-| `caption(?string $text): static` | Caption text under the QR (forces PNG). |
+| `caption(?string $text): static` | Caption text under the QR (rendered as HTML on preview; baked into the download PNG). |
 | `color(Closure\|string $hexColor): static` | Foreground colour as hex. |
 | `data(Closure\|string\|null $data): static` | Value to encode; a closure receives the record. |
 | `downloadable(Closure\|bool $condition = true): static` | Show a download link under the QR. |
@@ -406,7 +406,7 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getDownl
 
 ### `BarcodeDisplay`
 
-`Mmuqiitf\FilamentQrCode\Forms\Components\BarcodeDisplay` — Read-only form field that shows a 1D barcode of its state or data().
+`Mmuqiitf\FilamentQrCode\Forms\Components\BarcodeDisplay` — Read-only form field that shows a 1D or 2D barcode of its state or data().
 
 | Method | Purpose |
 | --- | --- |
@@ -425,7 +425,7 @@ Getters (read the resolved option; used by the views): `getBarcodeData()`, `getB
 
 ### `BarcodeEntry`
 
-`Mmuqiitf\FilamentQrCode\Infolists\Components\BarcodeEntry` — Infolist entry that shows a 1D barcode of its state or data().
+`Mmuqiitf\FilamentQrCode\Infolists\Components\BarcodeEntry` — Infolist entry that shows a 1D or 2D barcode of its state or data().
 
 | Method | Purpose |
 | --- | --- |
@@ -444,7 +444,7 @@ Getters (read the resolved option; used by the views): `getBarcodeData()`, `getB
 
 ### `BarcodeColumn`
 
-`Mmuqiitf\FilamentQrCode\Tables\Columns\BarcodeColumn` — Table column that shows a compact 1D barcode of its state or data() through the signed filamentQrCode.barcode route. Defaults are bar width 1, 32px high and no text line.
+`Mmuqiitf\FilamentQrCode\Tables\Columns\BarcodeColumn` — Table column that shows a compact 1D or 2D barcode of its state or data() through the signed filamentQrCode.barcode route. Defaults are bar width 1, 32px high and no text line.
 
 | Method | Purpose |
 | --- | --- |
@@ -565,7 +565,7 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getHeadi
 
 ### `FilamentQrCode`
 
-`Mmuqiitf\FilamentQrCode\Facades\FilamentQrCode` — Static entry point to QrCodeService. Start every QR with make() and every 1D barcode with barcode(): the facade root is cached, so these are what give each code its own builder.
+`Mmuqiitf\FilamentQrCode\Facades\FilamentQrCode` — Static entry point to QrCodeService. Start every QR with make() and every 1D or 2D barcode with barcode(): the facade root is cached, so these are what give each code its own builder.
 
 
 ### `QrCodeService`
@@ -574,9 +574,9 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getHeadi
 
 | Method | Purpose |
 | --- | --- |
-| `__construct()` | Create a renderer seeded with the `generator` config defaults. |
+| `__construct()` | Create a renderer instance with default options (error correction M). |
 | `backgroundColor(string $hexColor): QrCodeService` | Background colour as hex. |
-| `barcode(): BarcodeService` | Start a fresh 1D barcode render (`FilamentQrCode::barcode()`). |
+| `barcode(): BarcodeService` | Start a fresh 1D or 2D barcode render (`FilamentQrCode::barcode()`). |
 | `static cacheStore(?string $store): void` | Laravel cache store for the persistent render cache; null uses the default store. |
 | `static cacheTtl(int\|false\|null $seconds): void` | Override generator.cache_ttl at runtime: seconds to keep persistent (L2) entries, false to turn the L2 cache off, null to clear the override and use the config again. |
 | `color(string $hexColor): QrCodeService` | Foreground colour as hex. |
@@ -587,7 +587,7 @@ Getters (read the resolved option; used by the views): `getCaption()`, `getHeadi
 | `fileName(string $fileName): QrCodeService` | File name used by download() and stream(). |
 | `static flushPersistentCache(): void` | Retire the persistent render-cache generation and clear the in-process cache. Other keys in the Laravel cache store are left alone. Retired entries expire with generator.cache_ttl; a null TTL leaves them until that store is flushed. |
 | `static flushRenderCache(): void` | Clear the in-process render cache. |
-| `font(string $fontPath): QrCodeService` | TrueType font file for withText() overlays. |
+| `font(string $fontPath): QrCodeService` | TrueType font file for withText() overlays (Imagick only; GD falls back to bitmap fonts). |
 | `format(QrFormat\|string $format): QrCodeService` | Output SVG or PNG. |
 | `generate(string $data): QrCodeService` | Render the QR and return the raw SVG or PNG bytes. |
 | `logo(string $path, int $size = 50): QrCodeService` | Embed a logo image in the centre (forces PNG). |

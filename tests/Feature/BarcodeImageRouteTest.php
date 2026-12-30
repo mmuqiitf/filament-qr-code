@@ -64,6 +64,18 @@ it('expires column urls and caps max-age when a ttl is set', function () {
     $this->get($uri)->assertForbidden();
 });
 
+it('handles fractional minute ttls on barcode column urls', function () {
+    config()->set('qr-code.image_route.ttl', 0.5);
+
+    $uri = BarcodeColumn::make('code')->data('TTL-HALF')->getBarcodeRender()['uri'];
+
+    expect($uri)->toContain('expires=');
+    $this->get($uri)->assertOk()->assertHeader('Cache-Control', 'immutable, max-age=30, private');
+
+    $this->travel(31)->seconds();
+    $this->get($uri)->assertForbidden();
+});
+
 it('rejects an unsigned barcode url', function () {
     $this->get(route('filamentQrCode.barcode', ['data' => 'X']))->assertForbidden();
 });

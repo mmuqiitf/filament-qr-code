@@ -62,6 +62,56 @@ it('draws a wide logo shorter than a square on the GD path', function () {
     expect($width)->toBeGreaterThan($height * 2);
 });
 
+it('blends RGBA logo alpha on palette QR PNGs and preserves transparent canvases on the GD path', function () {
+    $qrPalette = imagecreate(80, 80);
+    $black = imagecolorallocate($qrPalette, 0, 0, 0);
+    imagefill($qrPalette, 0, 0, $black);
+    ob_start();
+    imagepng($qrPalette);
+    $paletteBytes = (string) ob_get_clean();
+    $qrPalette = null;
+
+    $logo = imagecreatetruecolor(40, 40);
+    imagealphablending($logo, false);
+    imagesavealpha($logo, true);
+    $transparentGreen = imagecolorallocatealpha($logo, 0, 255, 0, 127);
+    imagefill($logo, 0, 0, $transparentGreen);
+    $opaqueBlue = imagecolorallocatealpha($logo, 0, 0, 255, 0);
+    imagefilledrectangle($logo, 15, 15, 25, 25, $opaqueBlue);
+    $path = tempnam(sys_get_temp_dir(), 'qr-logo-alpha-');
+    imagepng($logo, $path);
+    $logo = null;
+
+    $composited = (new QrLogoCompositor)->applyGd($paletteBytes, (string) $path, 40);
+    $result = imagecreatefromstring($composited);
+    expect($result)->not->toBeFalse();
+    $cornerRgb = imagecolorsforindex($result, (int) imagecolorat($result, 22, 22));
+    $centerRgb = imagecolorsforindex($result, (int) imagecolorat($result, 40, 40));
+    expect($cornerRgb['red'])->toBe(0)
+        ->and($cornerRgb['green'])->toBe(0)
+        ->and($cornerRgb['blue'])->toBe(0)
+        ->and($centerRgb['blue'])->toBe(255);
+    $result = null;
+
+    $transparentQr = imagecreatetruecolor(80, 80);
+    imagealphablending($transparentQr, false);
+    imagesavealpha($transparentQr, true);
+    $clear = imagecolorallocatealpha($transparentQr, 255, 255, 255, 127);
+    imagefill($transparentQr, 0, 0, $clear);
+    ob_start();
+    imagepng($transparentQr);
+    $transparentBytes = (string) ob_get_clean();
+    $transparentQr = null;
+
+    $compositedTransparent = (new QrLogoCompositor)->applyGd($transparentBytes, (string) $path, 40);
+    unlink((string) $path);
+    $resultTransparent = imagecreatefromstring($compositedTransparent);
+    expect($resultTransparent)->not->toBeFalse();
+    $outerAlpha = imagecolorsforindex($resultTransparent, (int) imagecolorat($resultTransparent, 2, 2));
+    expect($outerAlpha['alpha'])->toBe(127);
+    $resultTransparent = null;
+});
+
 it('misses the render cache when a logo file is replaced', function () {
     $source = (string) realpath(__DIR__.'/../Fixtures/logos/inside/logo.png');
     $path = tempnam(sys_get_temp_dir(), 'qr-logo-cache-');

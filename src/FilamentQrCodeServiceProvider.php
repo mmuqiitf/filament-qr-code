@@ -159,6 +159,16 @@ class FilamentQrCodeServiceProvider extends PackageServiceProvider
                 ->name('filamentQrCode.barcode');
         });
 
+        Route::get('filament-qr-code/labels-print.js', static fn () => response(
+            "document.addEventListener('click',function(e){if(e.target&&e.target.closest&&e.target.closest('[data-fq-print]')){window.print();}});",
+            200,
+            [
+                'Content-Type' => 'application/javascript; charset=UTF-8',
+                'Cache-Control' => 'public, max-age=86400',
+                'X-Content-Type-Options' => 'nosniff',
+            ],
+        ))->name('filamentQrCode.labelsPrintScript');
+
         Route::middleware('web')->group(function (): void {
             Route::get('filament-qr-code/labels/{token}', LabelSheetController::class)
                 ->where('token', '[a-z0-9]+')
