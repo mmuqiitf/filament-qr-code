@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\URL;
 use Mmuqiitf\FilamentQrCode\FilamentQrCodeServiceProvider;
 use Mmuqiitf\FilamentQrCode\Http\Middleware\ThrottleQrImage;
 use Mmuqiitf\FilamentQrCode\Services\QrCodeService;
+use Mmuqiitf\FilamentQrCode\Support\FontPathGuard;
+use Mmuqiitf\FilamentQrCode\Support\LogoPathGuard;
 use Mmuqiitf\FilamentQrCode\Tables\Columns\QrColumn;
 
 beforeEach(function () {
@@ -229,4 +231,59 @@ it('serves locked SVG bytes and rejects unsigned or tampered image URLs', functi
     $unsigned = URL::signedRoute('filamentQrCode.image', ['data' => 'GOLDEN-1.0.0']);
     $this->get(str_replace('GOLDEN', 'TAMPER', $unsigned))->assertForbidden();
     $this->get(route('filamentQrCode.image', ['data' => 'GOLDEN-1.0.0']))->assertForbidden();
+});
+
+it('encodes logo paths as deterministic opaque tokens in signed URLs and rotates via previous_keys', function () {
+    $logo = hardenedLogo();
+    $url = QrColumn::make('qr')->data('LOGO-TOKEN')->logo($logo)->getModalUrl();
+
+    expect($url)->toContain('logoToken=')
+        ->and($url)->not->toContain('logo=')
+        ->and($url)->not->toContain(urlencode($logo));
+
+    $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
+
+    // Deterministic across calls for stable caching / Livewire morphing.
+    $token = LogoPathGuard::encodeToken($logo);
+    expect($token)->toBe(LogoPathGuard::encodeToken($logo))
+        ->and(LogoPathGuard::decodeToken((string) $token))->toBe($logo);
+
+    // Tampered token returns 422.
+    $tampered = URL::signedRoute('filamentQrCode.image', ['data' => 'LOGO-TOKEN', 'logoToken' => substr((string) $token, 0, -2).'AA']);
+    $this->get($tampered)->assertStatus(422);
+
+    // Rotating app.key keeps old tokens valid when old key is in app.previous_keys.
+    $oldKey = config('app.key');
+    config()->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
+    config()->set('app.previous_keys', [$oldKey]);
+    expect(LogoPathGuard::decodeToken((string) $token))->toBe($logo);
+
+    // Token still honors logo_base_paths after decoding.
+    config()->set('qr-code.generator.logo_base_paths', [dirname(hardenedLogo('inside'))]);
+    $outsideToken = LogoPathGuard::encodeToken(hardenedLogo('outside'));
+    $this->get(URL::signedRoute('filamentQrCode.image', ['data' => 'L', 'logoToken' => $outsideToken]))->assertStatus(422);
+});
+
+it('restricts custom font files to generator.font_base_paths and allowed extensions', function () {
+    $dir = sys_get_temp_dir().'/fqc-fonts-'.uniqid();
+    mkdir($dir, 0777, true);
+    $ttf = $dir.'/custom.ttf';
+    $txt = $dir.'/notes.txt';
+    file_put_contents($ttf, 'font-bytes');
+    file_put_contents($txt, 'plain-text');
+
+    try {
+        config()->set('qr-code.generator.font_base_paths', null);
+        expect(FontPathGuard::allows($ttf))->toBeTrue();
+
+        config()->set('qr-code.generator.font_base_paths', [$dir]);
+        expect(FontPathGuard::allows($ttf))->toBeTrue()
+            ->and(FontPathGuard::allows($txt))->toBeFalse()
+            ->and(FontPathGuard::allows('http://example.test/font.ttf'))->toBeFalse()
+            ->and(FontPathGuard::allows(__FILE__))->toBeFalse();
+    } finally {
+        @unlink($ttf);
+        @unlink($txt);
+        @rmdir($dir);
+    }
 });

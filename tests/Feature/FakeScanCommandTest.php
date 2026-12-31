@@ -35,3 +35,43 @@ it('rejects a GS1 label that is missing a required AI', function (): void {
         ->expectsOutputToContain('Rejected: Missing AI (17)')
         ->assertFailed();
 });
+
+it('enforces strict GS1 checks when --strict is passed', function (): void {
+    $this->artisan('qr-code:fake-scan', [
+        'code' => '(10)ABC',
+        '--strict' => true,
+    ])
+        ->expectsOutputToContain('Rejected:')
+        ->assertFailed();
+});
+
+it('validates barcode symbologies with --barcode and refuses combining with --gs1', function (): void {
+    $this->artisan('qr-code:fake-scan', [
+        'code' => '4006381333931',
+        '--barcode' => 'ean13',
+    ])
+        ->expectsOutputToContain('Accepted: 4006381333931')
+        ->assertSuccessful();
+
+    $this->artisan('qr-code:fake-scan', [
+        'code' => '4006381333932',
+        '--barcode' => 'ean13',
+    ])
+        ->expectsOutputToContain('Rejected:')
+        ->assertFailed();
+
+    $this->artisan('qr-code:fake-scan', [
+        'code' => '4006381333931',
+        '--barcode' => 'unknown',
+    ])
+        ->expectsOutputToContain('Unknown barcode type')
+        ->assertFailed();
+
+    $this->artisan('qr-code:fake-scan', [
+        'code' => '4006381333931',
+        '--barcode' => 'ean13',
+        '--gs1' => true,
+    ])
+        ->expectsOutputToContain('Cannot combine --barcode')
+        ->assertFailed();
+});

@@ -8,11 +8,15 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Schemas\Schema;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
+use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
+use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
 
@@ -155,4 +159,66 @@ it('refuses a GS1 scan when gs1() is off', function (): void {
 it('renders an inline status line for GS1 rejections', function (): void {
     Livewire::test(ListenerGs1TestComponent::class)
         ->assertSeeHtml('data-qr-part="listener.status"');
+});
+
+class ListenerLookupTestComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    /** @var list<string> */
+    public array $events = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                QrHardwareScannerListener::make()
+                    ->lookupUsing(fn (string $code): ?array => $code === 'SKU-1' ? ['id' => 7, 'name' => 'Widget'] : null)
+                    ->validateUsing(fn (string $code): bool|string => $code !== 'BAD' ? true : 'Blocked SKU.')
+                    ->onScanned(function (string $code, array $record): void {
+                        $this->events[] = "accepted:{$code}:{$record['id']}";
+                    })
+                    ->onRejected(function (string $code): void {
+                        $this->events[] = "rejected:{$code}";
+                    }),
+            ])
+            ->statePath('data');
+    }
+
+    public function listenerKey(): string
+    {
+        return $this->form->getComponent(fn ($component): bool => $component instanceof QrHardwareScannerListener)->getKey();
+    }
+}
+
+it('handles headless lookup bursts in one round-trip with replay deduplication', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    Event::fake([QrCodeScanned::class, ScanAccepted::class, ScanRejected::class]);
+    $test = Livewire::test(ListenerLookupTestComponent::class);
+    $listener = $test->instance()->form->getComponent(fn ($component): bool => $component instanceof QrHardwareScannerListener);
+    $key = $test->instance()->listenerKey();
+
+    expect($listener->hasLookup())->toBeTrue()
+        ->and($listener->getComponentScanPayload())->toMatchArray(['lookup' => true, 'gs1' => false, 'componentKey' => $key]);
+
+    $scanId = (string) Str::uuid();
+    $queuedAt = now()->toIso8601String();
+
+    $test->call('callSchemaComponentMethod', $key, 'handleLookupScan', ['code' => 'SKU-1', 'scanId' => $scanId, 'queuedAt' => $queuedAt])
+        ->assertReturned(fn (array $result): bool => $result['passes'] === true && $result['record_key'] === 7)
+        ->assertSet('events', ['accepted:SKU-1:7']);
+
+    // Replaying the same scanId returns duplicate: true without firing callbacks or events a second time.
+    $test->call('callSchemaComponentMethod', $key, 'handleLookupScan', ['code' => 'SKU-1', 'scanId' => $scanId, 'queuedAt' => $queuedAt])
+        ->assertReturned(fn (array $result): bool => $result['passes'] === true && ($result['duplicate'] ?? false) === true)
+        ->assertSet('events', ['accepted:SKU-1:7']);
+
+    $test->call('callSchemaComponentMethod', $key, 'handleLookupScan', ['code' => 'MISSING'])
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false)
+        ->assertSet('events', ['accepted:SKU-1:7', 'rejected:MISSING']);
+
+    $test->assertSeeHtml('data-qr-part="listener.status"');
+    Event::assertDispatchedTimes(ScanAccepted::class, 1);
+    Event::assertDispatchedTimes(ScanRejected::class, 1);
+    Event::assertDispatchedTimes(QrCodeScanned::class, 1);
 });

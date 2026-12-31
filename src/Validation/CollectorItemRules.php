@@ -26,13 +26,24 @@ final readonly class CollectorItemRules implements ValidationRule
             return;
         }
 
+        $reportAll = $this->collector->shouldReportAllInvalid();
+        $failures = [];
+
         foreach ($value as $item) {
             $code = $this->codeFrom($item);
 
             if ($code === null) {
-                $fail((string) __('filament-qr-code::ui.scan_rejected'));
+                $message = (string) __('filament-qr-code::ui.scan_rejected');
 
-                return;
+                if (! $reportAll) {
+                    $fail($message);
+
+                    return;
+                }
+
+                $failures[] = $message;
+
+                continue;
             }
 
             $result = $this->collector->checkCollectorItem($code);
@@ -41,9 +52,19 @@ final readonly class CollectorItemRules implements ValidationRule
                 continue;
             }
 
-            $fail($result['message'] ?? __('filament-qr-code::ui.scan_failed'));
+            $message = (string) ($result['message'] ?? __('filament-qr-code::ui.scan_failed'));
 
-            return;
+            if (! $reportAll) {
+                $fail($message);
+
+                return;
+            }
+
+            $failures[] = $code !== '' ? "{$code}: {$message}" : $message;
+        }
+
+        if ($failures !== []) {
+            $fail(implode(' ', $failures));
         }
     }
 

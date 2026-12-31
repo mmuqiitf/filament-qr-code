@@ -51,3 +51,48 @@ it('logs scans only when auditing is enabled', function () {
 
     config()->set('qr-code.audit.enabled', false);
 });
+
+class TestAuditRedactor
+{
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function __invoke(array $payload): array
+    {
+        $payload['code'] = '[REDACTED]';
+
+        return $payload;
+    }
+}
+
+it('redacts audit log payloads via config class-string or redactUsing callback', function () {
+    $logged = [];
+
+    Log::listen(function (MessageLogged $message) use (&$logged): void {
+        if ($message->message === 'filament-qr-code.scan') {
+            $logged[] = $message->context;
+        }
+    });
+
+    config()->set('qr-code.audit.enabled', true);
+    config()->set('qr-code.audit.redactor', TestAuditRedactor::class);
+
+    (new LogQrCodeScanListener)->handle(new QrCodeScanned('SECRET-1', 'scanner-field', 'sku'));
+    expect($logged[0]['code'])->toBe('[REDACTED]');
+
+    LogQrCodeScanListener::redactUsing(function (array $payload): array {
+        $payload['code'] = 'MASKED:'.strlen((string) $payload['code']);
+
+        return $payload;
+    });
+
+    try {
+        (new LogQrCodeScanListener)->handle(new QrCodeScanned('SECRET-2', 'scanner-field', 'sku'));
+        expect($logged[1]['code'])->toBe('MASKED:8');
+    } finally {
+        LogQrCodeScanListener::redactUsing(null);
+        config()->set('qr-code.audit.enabled', false);
+        config()->set('qr-code.audit.redactor', null);
+    }
+});

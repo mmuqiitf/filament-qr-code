@@ -254,6 +254,62 @@ describe('qrScanner offline queue: what the operator sees', () => {
         expect(dropped).toEqual([expect.objectContaining({ value: 'F-2', reason: 'discarded' })]);
     });
 
+    it('retries all failed scans in FIFO order, stops cleanly when full, and discards all failed scans', async () => {
+        let reply = rejectedBy('Temporary reject');
+        const { scanner, wire } = mountQueued({
+            offlineQueue: { maxItems: 2 },
+            respond: (...args) => reply(...args),
+        });
+        const dropped = capture('qr-scan-queue-dropped');
+        await settle();
+
+        setOnline(false);
+        await scanner.handleScanResult('B-1', 'manual');
+        await scanner.handleScanResult('B-2', 'manual');
+        setOnline(true);
+        await settle();
+        await settle();
+        expect(scanner.failedScans.map((entry) => entry.code)).toEqual(['B-1', 'B-2']);
+
+        // Stop cleanly when the pending queue cannot fit another failed scan.
+        setOnline(false);
+        scanner.offlineQueue.queue.enqueue({ id: 'hold-1', code: 'H-1', source: 'manual' });
+        scanner.retryAllFailed();
+
+        expect(scanner.failedScans.map((entry) => entry.code)).toEqual(['B-2']);
+        expect(scanner.offlineQueue.queue.pending().map((entry) => entry.code)).toEqual(['H-1', 'B-1']);
+
+        // Discarding all clears remaining failed entries and dispatches qr-scan-queue-dropped per item.
+        scanner.failedOpen = true;
+        scanner.discardAllFailed();
+        expect(scanner.failedScans).toEqual([]);
+        expect(scanner.failedOpen).toBe(false);
+        expect(dropped).toEqual([expect.objectContaining({ value: 'B-2', reason: 'discarded' })]);
+
+        // Re-enqueueing while online sends all failed items once in FIFO order.
+        reply = (key, method, { code }) =>
+            Promise.resolve({ passes: true, code, source: 'manual', message: null, record_key: null });
+        setOnline(true);
+        await settle();
+        await settle();
+        wire.methodCalls.length = 0;
+
+        scanner.offlineQueue.queue.enqueue({ id: 'f1', code: 'R-1', source: 'manual' });
+        scanner.offlineQueue.queue.fail('f1', { reason: 'rejected', message: 'No' });
+        scanner.offlineQueue.queue.enqueue({ id: 'f2', code: 'R-2', source: 'manual' });
+        scanner.offlineQueue.queue.fail('f2', { reason: 'error', message: 'Boom' });
+        scanner.refreshQueueView();
+
+        scanner.retryAllFailed();
+        await settle();
+        await settle();
+
+        expect(wire.methodCalls.map(([, , args]) => args.code)).toEqual(['R-1', 'R-2']);
+        expect(wire.methodCalls[0][2].scanId).not.toBe('f1');
+        expect(wire.methodCalls[1][2].scanId).toBe('f2');
+        expect(scanner.failedScans).toEqual([]);
+    });
+
     it('preserves scanId when retrying ambiguous error or ledger_unavailable failures', async () => {
         let mode = 'fatal';
         const { scanner, wire } = mountQueued({

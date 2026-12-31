@@ -440,3 +440,22 @@ it('passes in --2.0 strict mode when 2.0 hardening config keys are set', functio
         ->expectsOutputToContain('[INFO] 2.0 note: QrCollector will reject invalid codes by default')
         ->expectsOutputToContain('[INFO] 2.0 note: Support\\QrZipArchive is deprecated');
 });
+
+it('warns on non-persistent default cache store for label sheets, invalid audit redactor, and checks font_base_paths', function () {
+    publishDoctorAssets();
+    config()->set('cache.default', 'array');
+    config()->set('qr-code.audit.redactor', 'App\\Missing\\Redactor');
+    config()->set('qr-code.generator.font_base_paths', [$this->publicPath]);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[WARN] Label print sheets use the default cache store [array]')
+        ->expectsOutputToContain('[WARN] qr-code.audit.redactor must be an invokable class-string or null.')
+        ->expectsOutputToContain('[PASS] Custom fonts restricted to qr-code.generator.font_base_paths.');
+
+    config()->set('qr-code.generator.font_base_paths', ['/definitely/missing/fonts']);
+
+    $this->artisan('qr-code:doctor')
+        ->assertSuccessful()
+        ->expectsOutputToContain('[WARN] Font base path does not exist: /definitely/missing/fonts');
+});

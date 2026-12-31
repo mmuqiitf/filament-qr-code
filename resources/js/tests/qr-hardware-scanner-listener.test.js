@@ -305,4 +305,45 @@ describe('qrHardwareScannerListener focused-input routing', () => {
 
         listener.destroy();
     });
+
+    it('routes headless lookup bursts to handleLookupScan in one call and reports accept/reject events', async () => {
+        const scanned = [];
+        const rejected = [];
+        const onScanned = (event) => scanned.push(event.detail);
+        const onRejected = (event) => rejected.push(event.detail);
+        window.addEventListener('qr-hardware-scanned', onScanned);
+        window.addEventListener('qr-scan-rejected', onRejected);
+
+        const wire = createWireSpy({
+            respond: async (_key, _method, { code }) =>
+                code === 'SKU-1'
+                    ? { passes: true, code: 'SKU-1', source: 'hardware', message: null, record_key: 9 }
+                    : { passes: false, code, source: 'hardware', message: 'Not found', record_key: null },
+        });
+        const element = document.createElement('div');
+        document.body.appendChild(element);
+        const listener = mountComponent(
+            qrHardwareScannerListenerComponent({
+                lookup: true,
+                componentKey: 'qrLookupListener',
+                sound: false,
+                vibrate: false,
+                autoFocusNext: false,
+            }),
+            { element, wire },
+        );
+
+        await listener.handleGlobalScan('SKU-1');
+        expect(wire.methodCalls).toEqual([['qrLookupListener', 'handleLookupScan', { code: 'SKU-1' }]]);
+        expect(scanned).toEqual([{ value: 'SKU-1', field: null, lookup: true, recordKey: 9 }]);
+        expect(listener.rejectionMessage).toBe('');
+
+        await listener.handleGlobalScan('MISS');
+        expect(listener.rejectionMessage).toBe('Not found');
+        expect(rejected).toEqual([{ value: 'MISS', field: null, source: 'hardware', message: 'Not found' }]);
+
+        window.removeEventListener('qr-hardware-scanned', onScanned);
+        window.removeEventListener('qr-scan-rejected', onRejected);
+        listener.destroy();
+    });
 });

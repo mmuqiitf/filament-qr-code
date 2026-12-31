@@ -257,6 +257,27 @@ final class SequenceEngineTest extends TestCase
         $dupRaw = $repeatEngine->handleScan('labels', '010950600013435210LOT7'."\x1d".'17261231', ScanInput::Hardware, $first->values);
         $this->assertFalse($dupRaw->scan->passes);
         $this->assertStringContainsString('already scanned in this step', (string) $dupRaw->scan->message);
+
+        // Standalone evaluator honors strict GS1 rules and injects ElementString into validateUsing().
+        $seenGtin = null;
+        $strictEngine = new SequenceEngine(
+            steps: [
+                ScanStep::make('label')
+                    ->gs1(require: ['01'], strict: true)
+                    ->validateUsing(function (ElementString $gs1) use (&$seenGtin): bool {
+                        $seenGtin = $gs1->get('01');
+
+                        return true;
+                    }),
+            ],
+        );
+
+        $invalidStrict = $strictEngine->handleScan('label', '(01)09506000134352(7003)2612312400', ScanInput::Hardware, []);
+        $this->assertFalse($invalidStrict->scan->passes);
+
+        $validStrict = $strictEngine->handleScan('label', '(01)09506000134352(17)261231', ScanInput::Hardware, []);
+        $this->assertTrue($validStrict->scan->passes);
+        $this->assertSame('09506000134352', $seenGtin);
     }
 
     public function test_invalid_whole_set_jump_and_restart_with_sticky_and_state_merging(): void

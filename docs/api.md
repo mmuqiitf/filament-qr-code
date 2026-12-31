@@ -34,6 +34,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `beepFrequency(Closure\|int $hertz): static` | Beep pitch in hertz (config `feedback.beep_frequency`). |
 | `blockWhenOffline(Closure\|bool $condition = true): static` | Reject new scans while the browser is offline, and show the offline banner. |
 | `cameraControls(Closure\|bool $condition = true): static` | Torch and zoom controls appear when the running camera supports them; pass false to keep the viewfinder free of them. |
+| `clearGs1FieldsOnReject(Closure\|bool $condition = true): static` | Clear mapped GS1 `fill:` fields to null when a scan is rejected (distinct from `clearOnReject()`, which clears the scanner field itself). |
 | `clearOnReject(Closure\|bool $condition = true): static` | Clear the field when a live scan is rejected (config `scan.clear_on_reject`). |
 | `continuousDisplay(ContinuousDisplay\|Closure $display): static` | What a continuous field shows after an accepted scan: empty or the last code. |
 | `cooldown(Closure\|int $milliseconds): static` | Ignore the same code scanned again within this many milliseconds. |
@@ -42,7 +43,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `formatScannedValue(string $rawValue): mixed` | Run the scanFormat() closure on a value (programmatic only; live scans use normalizeUsing()). |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
-| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
+| `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false, Closure\|bool $clearMappedOnReject = false): static` | Read every scan as a GS1 element string (GS1-128, GS1 DataMatrix, GS1 QR, raw with group separators or bracketed, or an uncompressed GS1 Digital Link URI). The field stores the normalized bracketed form, such as `(01)09506000134352(17)261231(10)ABC`. |
 | `handleScan(string $code, string $source, ?string $scanId = null, ?string $queuedAt = null): array` | Run the server checks for a scan; called by the field JS, usable from tests. |
 | `hardwareInput(HardwareInputScope\|Closure $scope = HardwareInputScope::Focus, Closure\|bool $enabled = true): static` | Focus: wedge scans reach this field only while it has focus (default). Page: the field also catches wedge scans when no scan field has focus. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
@@ -83,7 +84,7 @@ Artisan commands: `php artisan qr-code:doctor` (environment checks), `php artisa
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 | `wasmUrl(Closure\|string\|null $url): static` | Override the URL for `zxing_reader.wasm` when `CameraDecoder::ZxingWasm` is active (config `camera.zxing_wasm_url`). Pass null to use the published default path. |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getContinuousDisplay()`, `getCooldownMs()`, `getDecoder()`, `getEffectiveFps()`, `getErrorFeedback()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareInputScope()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getMode()`, `getNextField()`, `getOfflineMode()`, `getOptionsSync()`, `getOptionsSyncScanPayload()`, `getOutcomeFeedbackScanPayload()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanCheckPipeline()`, `getScanChecksScanPayload()`, `getScanModeScanPayload()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSequentialScanPayload()`, `getSuccessFeedback()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasServerScanChecks()`, `hasSound()`, `hasVibration()`, `isContinuous()`, `isGs1()`, `isHardwareScannerEnabled()`, `isMultiCode()`, `isPreferRearCamera()`, `isUploadAllowed()`, `shouldClearOnReject()`, `shouldKeepCameraOpen()`, `shouldKeepMissingGs1Fields()`, `shouldPauseOnReject()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getContinuousDisplay()`, `getCooldownMs()`, `getDecoder()`, `getEffectiveFps()`, `getErrorFeedback()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareInputScope()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getMode()`, `getNextField()`, `getOfflineMode()`, `getOptionsSync()`, `getOptionsSyncScanPayload()`, `getOutcomeFeedbackScanPayload()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanCheckPipeline()`, `getScanChecksScanPayload()`, `getScanModeScanPayload()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSequentialScanPayload()`, `getSuccessFeedback()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasServerScanChecks()`, `hasSound()`, `hasVibration()`, `isContinuous()`, `isGs1()`, `isHardwareScannerEnabled()`, `isMultiCode()`, `isPreferRearCamera()`, `isUploadAllowed()`, `shouldClearMappedOnReject()`, `shouldClearOnReject()`, `shouldKeepCameraOpen()`, `shouldKeepMissingGs1Fields()`, `shouldPauseOnReject()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
 
 ### `QrHardwareScannerListener`
 
@@ -94,24 +95,32 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `autoFocusNext(Closure\|bool $condition = true): static` | Focus the next registered field after each routed scan. |
 | `beepDuration(Closure\|int $milliseconds): static` | Beep length in milliseconds (config `feedback.beep_duration_ms`). |
 | `beepFrequency(Closure\|int $hertz): static` | Beep pitch in hertz (config `feedback.beep_frequency`). |
+| `checkScan(string $code, ScanInput $source = ScanInput::Hardware): ScanResult` | Run a code through this listener's GS1 (when enabled) and ScanCheckPipeline checks without needing a throwaway QrScanner instance. |
 | `fallbackExcludeSearchAndPassword(Closure\|bool $condition = true): static` | Exclude `search` and `password` inputs from fallbackToAnyInput() matching (config `hardware_scanner.fallback_exclude_search_and_password`). |
 | `fallbackToAnyInput(Closure\|bool $condition = true): static` | Fill the first empty input in this listener's form when no registered field is free; false dispatches `qr-scan-unrouted` (config `hardware_scanner.fallback_to_any_input`). |
 | `fields(Closure\|array $fields): static` | Field names (dot paths allowed) the listener routes scans into. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|string\|null $store = null, Closure\|bool $strict = false): static` | Read every gun burst as a GS1 label (including an uncompressed Digital Link URI) and fill the mapped fields on the server instead of typing the burst into an input. Same `$fill` and `$require` rules as QrScanner::gs1(); paths are relative to the listener's schema. A rejected label fills nothing and shows its reason under the listener. Give each GS1 listener on one page its own key(). |
 | `handleGs1Scan(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Check a gun burst as GS1 and fill the mapped fields; called by the listener JS, usable from tests. |
+| `handleLookupScan(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Run a server-checked lookup burst in a single Livewire round-trip; called by the listener JS and usable directly in tests. Supports ScanReplayRunner deduplication when `$scanId` is provided. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
+| `lookup(Closure\|string $model, Closure\|string $column = 'code', ?Closure $modifyQueryUsing = null): static` | Find a model by the scanned hardware burst; unmatched scans are rejected. Reuses ScanCheckPipeline and handles the burst in a single Livewire call. |
+| `lookupUsing(?Closure $resolver, bool $fallback = false): static` | Resolve a hardware burst with a custom lookup closure (replaces lookup() unless $fallback is true). Return null or false for "not found". |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
 | `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null, QueueSubmitGuard\|Closure\|null $submitGuard = null): static` | GS1 mode: queue while offline with this listener's own limits (`maxItems`, `ttlMinutes`) and form submit guard (`submitGuard`). Null falls back to `qr-code.scan.queue.*`. |
+| `onRejected(?Closure $callback): static` | Callback run when a server-checked listener scan is rejected. |
+| `onScanned(?Closure $callback): static` | Callback run when a server-checked listener scan passes. |
+| `pipe(ScanCheckStage\|string ...$stages): static` | Add custom scan check stages that run after rules, lookup, and closures. |
 | `queueSubmitGuard(QueueSubmitGuard\|Closure\|null $guard): static` | GS1 mode: what a form submit does while this listener holds queued bursts: Block (default), Warn (confirm first), or Off. Config: `qr-code.scan.queue.submit_guard`. |
 | `queueWhenOffline(Closure\|bool $condition = true): static` | GS1 mode: keep bursts in the browser while the server cannot be reached and send them in order once it can, each with a scan id so a burst the server already applied is not applied twice. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
 | `sound(Closure\|bool $condition = true): static` | Play the synthesized beep on a successful scan (config `feedback.sound`). |
+| `validateUsing(ValidationRule\|Closure\|array $rules): static` | Laravel validation rules or a closure each server-checked hardware burst must pass. |
 | `vibrate(Closure\|bool $condition = true, ?array $success = null, ?array $error = null): static` | Vibrate on a successful scan; success / error patterns apply to server-checked fields. |
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getComponentScanPayload()`, `getFeedbackScanPayload()`, `getFields()`, `getGs1StorePath()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getScanPayload()`, `getScanTimeoutMs()`, `getTerminators()`, `getVibrateDurationMs()`, `hasSound()`, `hasVibration()`, `isAutoFocusNext()`, `isGs1()`, `isHardwareScannerEnabled()`, `shouldFallbackExcludeSearchAndPassword()`, `shouldFallbackToAnyInput()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldQueueWhenOffline()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getComponentScanPayload()`, `getFeedbackScanPayload()`, `getFields()`, `getGs1StorePath()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getScanCheckPipeline()`, `getScanPayload()`, `getScanTimeoutMs()`, `getTerminators()`, `getVibrateDurationMs()`, `hasLookup()`, `hasSound()`, `hasVibration()`, `isAutoFocusNext()`, `isGs1()`, `isHardwareScannerEnabled()`, `shouldFallbackExcludeSearchAndPassword()`, `shouldFallbackToAnyInput()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldQueueWhenOffline()`
 
 ### `QrScanSequence`
 
@@ -252,6 +261,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `quantity(Closure\|bool $condition = true): static` | Track a quantity per unique code so rescans increment the count instead of rejecting duplicates. |
 | `queueSubmitGuard(QueueSubmitGuard\|Closure\|null $guard): static` | What a form submit does while this surface still holds queued scans: Block (default), Warn (confirm first) or Off. Config: `qr-code.scan.queue.submit_guard`. |
 | `queueWhenOffline(Closure\|bool $condition = true): static` | Keep server-checked scans in the browser while the server cannot be reached (offline, or the request failed on the way), and send them in order once it can. Same as offline(OfflineMode::Queue). |
+| `reportAllInvalid(Closure\|bool $condition = true): static` | Opt-in submit validation mode: report every invalid collected item in one joined summary message instead of stopping at the first failure. Defaults to `false` in `1.x`. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanRegion(Closure\|int\|float\|null $width = null, Closure\|int\|float\|null $height = null): static` | Explicit decode box and reticle dimensions (config `camera.scan_region`). Values <= 1.0 are viewfinder ratios (e.g. 0.85, 0.35); integers > 1 are pixel maxima. Pass `scanRegion()` or `scanRegion(null, null)` to clear a preset or config region. |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
@@ -262,7 +272,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 | `wasmUrl(Closure\|string\|null $url): static` | Override the URL for `zxing_reader.wasm` when `CameraDecoder::ZxingWasm` is active (config `camera.zxing_wasm_url`). Pass null to use the published default path. |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getCsvFileName()`, `getDecoder()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasItemRules()`, `hasOnItemAccepted()`, `hasQuantity()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isCsvExportEnabled()`, `isCsvImportEnabled()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getCsvFileName()`, `getDecoder()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasItemRules()`, `hasOnItemAccepted()`, `hasQuantity()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isCsvExportEnabled()`, `isCsvImportEnabled()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldReportAllInvalid()`, `shouldWarnUnrestrictedPerformance()`
 
 ### `QrCollectAction`
 
@@ -359,7 +369,7 @@ Getters (read the resolved option; used by the views): `getModalDataUri()`, `get
 | Method | Purpose |
 | --- | --- |
 | `backgroundColor(Closure\|string $hexColor): static` | Background colour as hex. |
-| `caption(?string $text): static` | Caption text under the QR (rendered as HTML on preview; baked into the download PNG). |
+| `caption(Closure\|string\|null $text): static` | Caption text under the QR (rendered as HTML on preview; baked into the download PNG). |
 | `color(Closure\|string $hexColor): static` | Foreground colour as hex. |
 | `data(Closure\|string\|null $data): static` | Value to encode; a closure receives the record. |
 | `downloadable(Closure\|bool $condition = true): static` | Show a download link under the QR. |
@@ -480,7 +490,7 @@ Getters (read the resolved option; used by the views): `getBarcodeData()`, `getB
 | `barcodeData(Closure\|string $data, BarcodeType\|string $type = BarcodeType::Code128): static` | Value and symbology for the barcode beside the QR; a closure receives the record. |
 | `caption(Closure\|string $caption): static` | Caption under the symbols; a closure receives the record. |
 | `copies(Closure\|int $copies): static` | Print each record this many times (default 1). |
-| `digitalLink(Closure\|array $elements): static` | Encode a GS1 Digital Link URI as the QR payload. A closure receives the record. |
+| `digitalLink(Closure\|array $elements, Closure\|string\|null $domain = null): static` | Encode a GS1 Digital Link URI as the QR payload. A closure receives the record. |
 | `format(QrFormat\|Closure $format): static` | Symbol format; use PNG when a PDF engine cannot paint SVG. |
 | `heading(Closure\|string $heading): static` | Heading above the symbols; a closure receives the record. |
 | `labelForRecord(mixed $record): ?Label` | One label for a record, or null when it has no QR or barcode data. |
@@ -502,7 +512,7 @@ Getters (read the resolved option; used by the views): `getSheet()`
 | `barcodeData(Closure\|string $data, BarcodeType\|string $type = BarcodeType::Code128): static` | Value and symbology for the barcode beside the QR; a closure receives the record. |
 | `caption(Closure\|string $caption): static` | Caption under the symbols; a closure receives the record. |
 | `copies(Closure\|int $copies): static` | Print each record this many times (default 1). |
-| `digitalLink(Closure\|array $elements): static` | Encode a GS1 Digital Link URI as the QR payload. A closure receives the record. |
+| `digitalLink(Closure\|array $elements, Closure\|string\|null $domain = null): static` | Encode a GS1 Digital Link URI as the QR payload. A closure receives the record. |
 | `format(QrFormat\|Closure $format): static` | Symbol format; use PNG when a PDF engine cannot paint SVG. |
 | `heading(Closure\|string $heading): static` | Heading above the symbols; a closure receives the record. |
 | `labelForRecord(mixed $record): ?Label` | One label for a record, or null when it has no QR or barcode data. |
@@ -540,16 +550,24 @@ Getters (read the resolved option; used by the views): `getSheet()`
 
 | Method | Purpose |
 | --- | --- |
+| `backgroundColor(string $hexColor): Label` | Background colour as hex for QR and barcode symbols (default #ffffff). |
 | `barcode(?string $data, BarcodeType\|string $type = BarcodeType::Code128): Label` | Draw a barcode of this symbology, including 2D types. |
+| `barcodeBarWidth(?int $pixels): Label` | Narrowest barcode bar (or 2D module) width in pixels (null uses 2 for 2D, 1 for 1D). |
 | `barcodeDataUri(?QrFormat $format = null): ?string` | Data URI for the barcode `<img>`, or null when there is no barcode. |
+| `barcodeHeight(?int $pixels): Label` | 1D barcode height in pixels (null uses 24). |
+| `barcodeMargin(?int $modules): Label` | Barcode quiet-zone margin in modules (null uses the symbology default). |
 | `caption(?string $text): Label` | Text under the symbols. |
+| `color(string $hexColor): Label` | Foreground colour as hex for QR and barcode symbols (default #000000). |
 | `digitalLink(ElementString\|array $elements, ?string $domain = null): Label` | Encode an uncompressed GS1 Digital Link URI as the QR payload. |
 | `heading(?string $text): Label` | Text above the symbols. |
 | `static make(): Label` | Start a blank label. |
 | `qr(?string $data): Label` | Encode this string as a QR code. |
 | `qrDataUri(?QrFormat $format = null): ?string` | Data URI for the QR `<img>`, or null when there is no QR. |
+| `qrErrorCorrection(?string $level): Label` | QR error-correction level: L, M, Q, or H (null uses generator default). |
+| `qrMargin(int $modules): Label` | QR quiet-zone margin in modules (default 0). |
 | `qrPayload(): ?string` | The string encoded in the QR, including a Digital Link URI. |
 | `qrSize(int $pixels): Label` | QR module size in pixels (default 80). |
+| `showBarcodeText(?bool $show = true): Label` | Toggle human-readable text under the barcode (null uses BarcodeService default). |
 
 Getters (read the resolved option; used by the views): `getCaption()`, `getHeading()`, `isEmpty()`
 
@@ -736,7 +754,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 | Method | Purpose |
 | --- | --- |
-| `__construct(string $code, ?ScanInput $source, mixed $record, ?object $component = null, ?ScanStep $step = null, array $values = [])` | Built by the package; read its properties in a check stage. |
+| `__construct(string $code, ?ScanInput $source, mixed $record, ?object $component = null, ?ScanStep $step = null, array $values = [], ?ElementString $gs1 = null)` | Built by the package; read its properties in a check stage. |
 
 ### `ScanReplay`
 
@@ -1045,6 +1063,7 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `generator.cache_ttl` | `86400` |
 | `generator.cache_store` | `null` |
 | `generator.logo_base_paths` | `null` |
+| `generator.font_base_paths` | `null` |
 | `image_route.ttl` | `null` |
 | `image_route.throttle` | `null` |
 | `image_route.strict_colors` | `false` |
@@ -1052,3 +1071,4 @@ Every key in `config/qr-code.php` (prefix `qr-code.`). Meanings: [reference.md](
 | `gs1.digital_link.domain` | `'https://id.gs1.org'` |
 | `audit.enabled` | `false` |
 | `audit.channel` | `null` |
+| `audit.redactor` | `null` |

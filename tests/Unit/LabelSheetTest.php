@@ -141,3 +141,27 @@ it('can rasterize symbols as PNG for PDF engines that do not paint SVG', functio
 
     expect($html)->toContain('data:image/png;base64,');
 });
+
+it('applies optional QR and barcode styling setters without changing defaults', function (): void {
+    $defaultLabel = Label::make()->qr('SKU-1')->barcode('123456', BarcodeType::Code128);
+    $styledLabel = Label::make()
+        ->qr('SKU-1')
+        ->qrSize(120)
+        ->qrMargin(3)
+        ->qrErrorCorrection('H')
+        ->barcode('123456', BarcodeType::Code128)
+        ->barcodeBarWidth(2)
+        ->barcodeHeight(40)
+        ->barcodeMargin(4)
+        ->showBarcodeText(false)
+        ->color('#0f172a')
+        ->backgroundColor('#f8fafc');
+
+    $styledQr = (string) $styledLabel->qrDataUri();
+    $styledBarcode = (string) $styledLabel->barcodeDataUri();
+
+    expect($styledQr)->not->toBe($defaultLabel->qrDataUri())
+        ->and($styledBarcode)->not->toBe($defaultLabel->barcodeDataUri())
+        ->and(base64_decode(substr($styledQr, strpos($styledQr, ',') + 1)))->toContain('#0f172a')
+        ->and(base64_decode(substr($styledBarcode, strpos($styledBarcode, ',') + 1)))->toContain('#0f172a');
+});

@@ -330,6 +330,9 @@ final class StepEvaluator
      */
     public function prepareStepGs1(ScanStep $step, string $code, ?ScanInput $source, ?Gs1ScanCheck $defaultGs1 = null): ScanResult|string
     {
+        $this->lastGs1Key = null;
+        $this->lastGs1Elements = null;
+
         $check = $this->gs1CheckFor($step, $defaultGs1);
 
         if ($check === null) {
@@ -339,13 +342,23 @@ final class StepEvaluator
         if ($this->hasTranslator()) {
             $elements = $check->inspect($code);
 
-            return is_string($elements)
-                ? ScanResult::reject($code, $source, $elements)
-                : $elements->bracketed();
+            if (is_string($elements)) {
+                return ScanResult::reject($code, $source, $elements);
+            }
+
+            $bracketed = $elements->bracketed();
+            $this->lastGs1Key = ($check->strict ? '1' : '0').'|'.$bracketed;
+            $this->lastGs1Elements = $elements;
+
+            return $bracketed;
         }
 
         return $this->inspectGs1Standalone($check, $code, $source);
     }
+
+    private ?string $lastGs1Key = null;
+
+    private ?ElementString $lastGs1Elements = null;
 
     /**
      * Resolve the GS1 field-fill plan for an accepted bracketed label.
@@ -368,10 +381,16 @@ final class StepEvaluator
             ? (bool) $this->evaluateStepValue($step->getGs1KeepMissing(), $step)
             : $defaultKeepMissing;
 
-        try {
-            $elements = Gs1::parse($bracketed, strict: $check->strict);
-        } catch (InvalidGs1Exception) {
-            return null;
+        $cacheKey = ($check->strict ? '1' : '0').'|'.$bracketed;
+
+        if ($this->lastGs1Key === $cacheKey && $this->lastGs1Elements instanceof ElementString) {
+            $elements = $this->lastGs1Elements;
+        } else {
+            try {
+                $elements = Gs1::parse($bracketed, strict: $check->strict);
+            } catch (InvalidGs1Exception) {
+                return null;
+            }
         }
 
         return [
@@ -449,12 +468,21 @@ final class StepEvaluator
             return ScanResult::reject($prepared, $source, $this->translate('filament-qr-code::ui.scan_empty'));
         }
 
+        $context = ['step' => $step, 'values' => $values];
+
+        if (
+            $this->lastGs1Elements instanceof ElementString
+            && $this->lastGs1Elements->bracketed() === $prepared
+        ) {
+            $context['gs1'] = $this->lastGs1Elements;
+        }
+
         return $step->checkPipeline($component)->run(
             $prepared,
             $source,
             fn (Closure $closure, array $named = [], array $typed = []): mixed => $this->evaluateValue($closure, $named, $typed),
             $step->getLabel(),
-            ['step' => $step, 'values' => $values],
+            $context,
         );
     }
 
@@ -586,7 +614,7 @@ final class StepEvaluator
         }
 
         try {
-            $elements = Gs1::parse($code);
+            $elements = Gs1::parse($code, strict: $check->strict);
         } catch (InvalidGs1Exception $exception) {
             $ai = $exception->ai;
             $message = $ai === null
@@ -607,7 +635,11 @@ final class StepEvaluator
             }
         }
 
-        return $elements->bracketed();
+        $bracketed = $elements->bracketed();
+        $this->lastGs1Key = ($check->strict ? '1' : '0').'|'.$bracketed;
+        $this->lastGs1Elements = $elements;
+
+        return $bracketed;
     }
 
     /**

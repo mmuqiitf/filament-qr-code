@@ -12,6 +12,7 @@ use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
 use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
+use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Support\ScanReplayRunner;
@@ -256,17 +257,28 @@ trait InteractsWithScans
             return;
         }
 
-        $this->evaluate($callback, [
+        $named = [
             'result' => $result,
             'code' => $result->code,
             'record' => $result->record,
             'source' => $result->source,
             'scanId' => $this->scanReplay?->scanId,
             'replay' => $this->scanReplay,
-        ], [
+        ];
+        $typed = [
             ScanResult::class => $result,
             ScanInput::class => $result->source,
-        ]);
+        ];
+
+        $extra = $this->scanCheckContext();
+
+        if (array_key_exists('gs1', $extra)) {
+            $gs1 = $extra['gs1'] instanceof ElementString ? $extra['gs1'] : null;
+            $named['gs1'] = $gs1;
+            $typed[ElementString::class] = $gs1;
+        }
+
+        $this->evaluate($callback, $named, $typed);
     }
 
     /** Callback run on a rejected server-checked scan (injects $code, $record, $source, $result, and $scanId or $replay when the browser sent a scan id). */

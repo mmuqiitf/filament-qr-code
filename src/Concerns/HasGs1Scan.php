@@ -6,6 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Concerns;
 
 use Closure;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
+use Mmuqiitf\FilamentQrCode\Gs1\Gs1;
 use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
 
 /**
@@ -27,6 +28,10 @@ trait HasGs1Scan
 
     protected bool|Closure $gs1Strict = false;
 
+    protected ?string $lastParsedGs1Key = null;
+
+    protected ?ElementString $lastParsedGs1 = null;
+
     /**
      * @param  array<int|string, mixed>|Closure  $fill
      * @param  array<int|string, mixed>|Closure  $require
@@ -43,6 +48,25 @@ trait HasGs1Scan
         $this->gs1Require = $require;
         $this->gs1KeepMissing = $keepMissing;
         $this->gs1Strict = $strict;
+    }
+
+    protected function rememberParsedGs1(ElementString $elements, bool $strict): ElementString
+    {
+        $this->lastParsedGs1Key = ($strict ? '1' : '0').'|'.$elements->bracketed();
+        $this->lastParsedGs1 = $elements;
+
+        return $elements;
+    }
+
+    protected function parseGs1Cached(string $bracketed, bool $strict): ElementString
+    {
+        $key = ($strict ? '1' : '0').'|'.$bracketed;
+
+        if ($this->lastParsedGs1Key === $key && $this->lastParsedGs1 instanceof ElementString) {
+            return $this->lastParsedGs1;
+        }
+
+        return $this->rememberParsedGs1(Gs1::parse($bracketed, strict: $strict), $strict);
     }
 
     /** Whether mapped fields keep their value when an accepted label lacks their AI. */

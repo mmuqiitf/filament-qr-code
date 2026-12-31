@@ -126,3 +126,15 @@ it('returns null instead of a URL when every record is empty', function (): void
         ['sku' => null],
     ])))->toBeNull();
 });
+
+it('supports custom Digital Link domains and builds named filamentQrCode.labels URLs', function (): void {
+    $elements = ['01' => '09506000134352', '10' => 'LOT-1'];
+    $action = PrintLabelsAction::make()
+        ->digitalLink($elements, domain: fn (): string => 'https://labels.example.test');
+
+    $labels = $action->labelsForRecords(new Collection([['sku' => 'SKU-1']]));
+    $url = $action->storePrint(new Collection([['sku' => 'SKU-1']]));
+
+    expect($labels[0]->qrPayload())->toStartWith('https://labels.example.test/')
+        ->and($url)->toStartWith(route('filamentQrCode.labels', ['token' => basename((string) parse_url((string) $url, PHP_URL_PATH))]));
+});

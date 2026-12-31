@@ -28,7 +28,7 @@ class QrEntry extends Entry
 
     protected string|Closure $backgroundColor = '#ffffff';
 
-    protected ?string $captionText = null;
+    protected string|Closure|null $captionText = null;
 
     protected string|Closure|null $errorCorrectionLevel = null;
 
@@ -104,7 +104,7 @@ class QrEntry extends Entry
     }
 
     /** Caption text under the QR (rendered as HTML on preview; baked into the download PNG). */
-    public function caption(?string $text): static
+    public function caption(string|Closure|null $text): static
     {
         $this->captionText = $text;
 
@@ -113,7 +113,9 @@ class QrEntry extends Entry
 
     public function getCaption(): ?string
     {
-        return $this->captionText;
+        $caption = $this->evaluate($this->captionText);
+
+        return is_scalar($caption) && (string) $caption !== '' ? (string) $caption : null;
     }
 
     /** Show a download link under the QR. */
@@ -150,7 +152,7 @@ class QrEntry extends Entry
             errorCorrection: $this->errorCorrectionLevel === null ? null : (string) $this->evaluate($this->errorCorrectionLevel),
             logoPath: $this->logoPath === null ? null : (string) $this->evaluate($this->logoPath),
             logoSize: (int) $this->evaluate($this->logoSize),
-            caption: $this->captionText,
+            caption: $this->getCaption(),
         );
     }
 

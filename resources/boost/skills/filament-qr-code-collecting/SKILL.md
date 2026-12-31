@@ -7,8 +7,9 @@ description: Collect many scanned codes in a Filament v5 form or table action wi
 
 Read `vendor/mmuqiitf/filament-qr-code/docs/collecting.md`.
 
-- `QrCollector` stores a list on the form. `QrCollectAction` opens the same camera in an action modal and shares `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, and `keepInvalid()`.
-- `->validateItemUsing(?Closure)` runs custom item validation after normalization, `gs1()`, and `itemRules()`. Add `->keepInvalid()` to keep failing live scans flagged in the list while still rejecting on submit and CSV import.
+- `QrCollector` stores a list on the form. `QrCollectAction` opens the same camera in an action modal and shares `normalizeWith()`, `gs1()`, `itemRules()`, `validateItemUsing()`, `keepInvalid()`, `delayBetweenScans()`, and `maxItems()` (client-only on `QrCollectAction`).
+- `->validateItemUsing(?Closure)` runs custom item validation after normalization, `gs1()`, and `itemRules()`. Add `->keepInvalid()` to keep failing live scans flagged in the list while still rejecting on submit and CSV import. Add `->reportAllInvalid()` on `QrCollector` to join all invalid codes into one submit error message.
+- `->onItemAccepted(?Closure)` runs on accepted collected items (takes precedence over a host `handleCollectorScan()` method when both exist).
 - `->quantity()` switches state to `{code, qty}`. `->maxItems()` caps the list in the browser and on submit.
 - `->csv()` imports and exports rows through the same normalizer, GS1 check, and item validation as a scan.
 - `->gs1(require: [...])` stores the bracketed label. There is no `fill` on the collector.

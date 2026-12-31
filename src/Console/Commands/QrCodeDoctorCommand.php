@@ -33,6 +33,7 @@ class QrCodeDoctorCommand extends Command
         $routesAndConfig->configValues($report);
         $environment->secureContext($report);
         $environment->cacheStore($report);
+        $environment->labelSheetStore($report);
         $ledger->run($report);
         $routesAndConfig->hardwareFallback($report, $strict20);
         $routesAndConfig->imageRouteHardening($report, $strict20);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCodeDisplay;
 use Mmuqiitf\FilamentQrCode\Infolists\Components\QrEntry;
+use Mmuqiitf\FilamentQrCode\Support\LogoPathGuard;
 use Mmuqiitf\FilamentQrCode\Support\QrRenderSpec;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\DownloadQrAction;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\DownloadQrBulkAction;
@@ -29,7 +30,8 @@ it('carries logo and caption through the spec into data URIs and signed params',
 
     expect($spec->logoPath)->toBe('non-existent-logo.png')
         ->and($spec->caption)->toBe('SPEC-LOGO')
-        ->and($spec->toSignedParams('SPEC-LOGO')['logo'])->toBe('non-existent-logo.png')
+        ->and($spec->toSignedParams('SPEC-LOGO'))->not->toHaveKey('logo')
+        ->and(LogoPathGuard::decodeToken($spec->toSignedParams('SPEC-LOGO')['logoToken']))->toBe('non-existent-logo.png')
         ->and($spec->toSignedParams('SPEC-LOGO')['caption'])->toBe('SPEC-LOGO')
         ->and($display->getDownloadDataUri())->toStartWith('data:image/png;base64,');
 });
@@ -52,7 +54,8 @@ it('signs the full spec on column modal URLs and reproduces it in the controller
 
     $url = $column->getModalUrl();
 
-    expect($url)->toContain('logo=')
+    expect($url)->toContain('logoToken=')
+        ->and($url)->not->toContain('non-existent-logo.png')
         ->and($url)->toContain('filament-qr-code/qr-image');
 
     $response = $this->get($url);
@@ -124,9 +127,13 @@ it('renders column thumbnails and modal previews in PNG format with margin setti
         ->and($column->getThumbnailDataUri())->toStartWith('data:image/png;base64,');
 });
 
-it('accepts a closure caption on QrCodeDisplay', function () {
+it('accepts a closure caption on QrCodeDisplay and QrEntry', function () {
     $display = QrCodeDisplay::make('preview')
         ->caption(fn (): string => 'LOT-42');
+    $entry = QrEntry::make('preview')
+        ->caption(fn (): string => 'LOT-99');
 
-    expect($display->getCaption())->toBe('LOT-42');
+    expect($display->getCaption())->toBe('LOT-42')
+        ->and($entry->getCaption())->toBe('LOT-99')
+        ->and($entry->getRenderSpec()->caption)->toBe('LOT-99');
 });

@@ -28,6 +28,22 @@ final class Label
 
     protected int $qrSize = 80;
 
+    protected int $qrMargin = 0;
+
+    protected ?string $qrErrorCorrection = null;
+
+    protected ?int $barcodeBarWidth = null;
+
+    protected ?int $barcodeHeight = null;
+
+    protected ?int $barcodeMargin = null;
+
+    protected ?bool $showBarcodeText = null;
+
+    protected string $foregroundColor = '#000000';
+
+    protected string $backgroundColor = '#ffffff';
+
     /** Start a blank label. */
     public static function make(): self
     {
@@ -87,6 +103,70 @@ final class Label
         return $this;
     }
 
+    /** QR quiet-zone margin in modules (default 0). */
+    public function qrMargin(int $modules): self
+    {
+        $this->qrMargin = max(0, $modules);
+
+        return $this;
+    }
+
+    /** QR error-correction level: L, M, Q, or H (null uses generator default). */
+    public function qrErrorCorrection(?string $level): self
+    {
+        $this->qrErrorCorrection = self::nullableString($level);
+
+        return $this;
+    }
+
+    /** Narrowest barcode bar (or 2D module) width in pixels (null uses 2 for 2D, 1 for 1D). */
+    public function barcodeBarWidth(?int $pixels): self
+    {
+        $this->barcodeBarWidth = $pixels === null ? null : max(1, $pixels);
+
+        return $this;
+    }
+
+    /** 1D barcode height in pixels (null uses 24). */
+    public function barcodeHeight(?int $pixels): self
+    {
+        $this->barcodeHeight = $pixels === null ? null : max(10, $pixels);
+
+        return $this;
+    }
+
+    /** Barcode quiet-zone margin in modules (null uses the symbology default). */
+    public function barcodeMargin(?int $modules): self
+    {
+        $this->barcodeMargin = $modules === null ? null : max(0, $modules);
+
+        return $this;
+    }
+
+    /** Toggle human-readable text under the barcode (null uses BarcodeService default). */
+    public function showBarcodeText(?bool $show = true): self
+    {
+        $this->showBarcodeText = $show;
+
+        return $this;
+    }
+
+    /** Foreground colour as hex for QR and barcode symbols (default #000000). */
+    public function color(string $hexColor): self
+    {
+        $this->foregroundColor = $hexColor;
+
+        return $this;
+    }
+
+    /** Background colour as hex for QR and barcode symbols (default #ffffff). */
+    public function backgroundColor(string $hexColor): self
+    {
+        $this->backgroundColor = $hexColor;
+
+        return $this;
+    }
+
     /** The string encoded in the QR, including a Digital Link URI. */
     public function qrPayload(): ?string
     {
@@ -115,12 +195,18 @@ final class Label
             return null;
         }
 
-        return (new QrCodeService)
+        $service = (new QrCodeService)
             ->size($this->qrSize)
-            ->margin(0)
-            ->format($format ?? QrFormat::Svg)
-            ->generate($this->qrPayload)
-            ->toDataUri();
+            ->margin($this->qrMargin)
+            ->color($this->foregroundColor)
+            ->backgroundColor($this->backgroundColor)
+            ->format($format ?? QrFormat::Svg);
+
+        if ($this->qrErrorCorrection !== null) {
+            $service->errorCorrection($this->qrErrorCorrection);
+        }
+
+        return $service->generate($this->qrPayload)->toDataUri();
     }
 
     /** Data URI for the barcode `<img>`, or null when there is no barcode. */
@@ -132,12 +218,22 @@ final class Label
 
         $service = (new BarcodeService)
             ->type($this->barcodeType)
+            ->color($this->foregroundColor)
+            ->backgroundColor($this->backgroundColor)
             ->format($format ?? QrFormat::Svg);
 
         if ($this->barcodeType->isTwoDimensional()) {
-            $service->barWidth(2);
+            $service->barWidth($this->barcodeBarWidth ?? 2);
         } else {
-            $service->height(24)->barWidth(1);
+            $service->height($this->barcodeHeight ?? 24)->barWidth($this->barcodeBarWidth ?? 1);
+        }
+
+        if ($this->barcodeMargin !== null) {
+            $service->margin($this->barcodeMargin);
+        }
+
+        if ($this->showBarcodeText !== null) {
+            $service->showText($this->showBarcodeText);
         }
 
         return $service->generate($this->barcodePayload)->toDataUri();

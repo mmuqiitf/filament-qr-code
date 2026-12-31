@@ -26,7 +26,7 @@ use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Exceptions\InvalidGs1Exception;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
-use Mmuqiitf\FilamentQrCode\Gs1\Gs1;
+use Mmuqiitf\FilamentQrCode\Support\Gs1ScanCheck;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
 use Mmuqiitf\FilamentQrCode\Support\ScanResult;
 use Throwable;
@@ -68,6 +68,10 @@ class QrScanner extends Field
 
     /** Set while handleScan() writes an accepted scan, so the typed-value GS1 hook stays out of it. */
     protected bool $isAcceptingScan = false;
+
+    protected bool|Closure $gs1ClearMappedOnReject = false;
+
+    protected ?ElementString $lastPreparedGs1 = null;
 
     /**
      * Focus: wedge scans reach this field only while it has focus (default).
@@ -130,10 +134,12 @@ class QrScanner extends Field
      * @param  list<int|string>|Closure  $require  AIs every scan must carry, e.g. `['01', '17', '10']`
      * @param  bool|Closure  $keepMissing  keep a mapped field's value when an accepted label lacks its AI (default: empty it)
      * @param  bool|Closure  $strict  enforce time linters, ISO codes, and AI `req=`/`ex=` pairing rules
+     * @param  bool|Closure  $clearMappedOnReject  clear mapped `fill:` fields to null when a scan is rejected (default: false; distinct from `clearOnReject()`, which clears the scanner input itself)
      */
-    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, bool|Closure $strict = false): static
+    public function gs1(array|Closure $fill = [], array|Closure $require = [], bool|Closure $keepMissing = false, bool|Closure $strict = false, bool|Closure $clearMappedOnReject = false): static
     {
         $this->configureGs1($fill, $require, $keepMissing, $strict);
+        $this->gs1ClearMappedOnReject = $clearMappedOnReject;
         $this->registerScanChecksRule();
 
         if ($this->hasRegisteredGs1Hook) {
@@ -187,7 +193,7 @@ class QrScanner extends Field
 
         $this->clearScanError();
         $check = $this->getGs1ScanCheck();
-        $this->fillGs1Fields(Gs1::parse($result->code, strict: $check->strict), $check);
+        $this->fillGs1Fields($this->parseGs1Cached($result->code, $check->strict), $check);
         $this->completeAcceptedScan($result);
     }
 
@@ -199,7 +205,7 @@ class QrScanner extends Field
             $check = $this->getGs1ScanCheck();
 
             try {
-                $this->fillGs1Fields(Gs1::parse($result->code, strict: $check->strict), $check);
+                $this->fillGs1Fields($this->parseGs1Cached($result->code, $check->strict), $check);
             } catch (InvalidGs1Exception) {
                 // Skip GS1 field refill if strictness changed between initial scan and replay.
             }
@@ -214,8 +220,35 @@ class QrScanner extends Field
         }
     }
 
+    /** Clear mapped GS1 `fill:` fields to null when a scan is rejected (distinct from `clearOnReject()`, which clears the scanner field itself). */
+    public function clearGs1FieldsOnReject(bool|Closure $condition = true): static
+    {
+        $this->gs1ClearMappedOnReject = $condition;
+
+        return $this;
+    }
+
+    /** Whether mapped GS1 `fill:` fields are cleared to null when a scan is rejected. */
+    public function shouldClearMappedOnReject(): bool
+    {
+        return (bool) $this->evaluate($this->gs1ClearMappedOnReject);
+    }
+
+    protected function clearGs1Fields(Gs1ScanCheck $check): void
+    {
+        $set = $this->makeSetUtility();
+
+        foreach ($check->fill as $path) {
+            $set($path, null);
+        }
+    }
+
     protected function rejectScan(ScanResult $result): void
     {
+        if ($this->isGs1() && ! $this->isReplayingDuplicate && $this->shouldClearMappedOnReject()) {
+            $this->clearGs1Fields($this->getGs1ScanCheck());
+        }
+
         $this->rejectScanThroughState($result);
 
         if ($this->reportsScanErrorsInErrorBag()) {
@@ -251,16 +284,31 @@ class QrScanner extends Field
 
     protected function prepareScanCode(string $code, ?ScanInput $source): ScanResult|string
     {
+        $this->lastPreparedGs1 = null;
+
         // An empty scan keeps its own "empty" message from the pipeline.
         if (! $this->isGs1() || $code === '') {
             return $code;
         }
 
-        $elements = $this->getGs1ScanCheck()->inspect($code);
+        $check = $this->getGs1ScanCheck();
+        $elements = $check->inspect($code);
 
-        return $elements instanceof ElementString
-            ? $elements->bracketed()
-            : ScanResult::reject($code, $source, $elements);
+        if (! $elements instanceof ElementString) {
+            return ScanResult::reject($code, $source, $elements);
+        }
+
+        $this->lastPreparedGs1 = $this->rememberParsedGs1($elements, $check->strict);
+
+        return $elements->bracketed();
+    }
+
+    /** @return array<string, mixed> */
+    protected function scanCheckContext(): array
+    {
+        return $this->isGs1()
+            ? ['gs1' => $this->lastPreparedGs1]
+            : [];
     }
 
     protected function supportsOfflineQueue(): bool
