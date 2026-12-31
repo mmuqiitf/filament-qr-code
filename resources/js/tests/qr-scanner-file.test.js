@@ -61,6 +61,21 @@ vi.mock('html5-qrcode', () => {
                 ? Promise.resolve(decodeResults.get(file.name))
                 : Promise.reject('No MultiFormat Readers were able to detect the code.');
         }
+
+        scanFileAll(file) {
+            this.calls.push('scanFileAll');
+            if (this.cameraRunning) {
+                throw 'Cannot start file scan - ongoing camera scan';
+            }
+
+            if (!decodeResults.has(file.name)) {
+                return Promise.reject('No MultiFormat Readers were able to detect the code.');
+            }
+
+            const value = decodeResults.get(file.name);
+
+            return Promise.resolve(Array.isArray(value) ? value : [value]);
+        }
     }
 
     return { Html5Qrcode: FakeHtml5Qrcode, Html5QrcodeSupportedFormats: {} };
@@ -70,11 +85,11 @@ const { default: qrScannerComponent } = await import('../scanner/qr-scanner.js')
 const { createWireSpy, mountComponent } = await import('./alpine-test-harness.js');
 const { Html5Qrcode } = await import('html5-qrcode');
 
-async function openScannerWithCamera(options = {}) {
+async function openScannerWithCamera(options = {}, wireOptions = {}) {
     document.body.innerHTML =
-        '<div data-field-name="sku"><input type="text" wire:model="data.sku"><input type="file"></div>';
+        '<div data-field-name="sku"><input type="text" wire:model="data.sku"><div data-qr-scanner-panel></div><input type="file"></div>';
     const element = document.querySelector('[data-field-name="sku"]');
-    const wire = createWireSpy();
+    const wire = createWireSpy(wireOptions);
     const scanner = mountComponent(
         qrScannerComponent({ statePath: 'data.sku', sound: false, vibrate: false, hardwareScanner: false, ...options }),
         { element, wire },
@@ -84,7 +99,7 @@ async function openScannerWithCamera(options = {}) {
     await scanner.loadCamerasAndStart();
     expect(scanner.isScanning).toBe(true);
 
-    return { scanner, wire, fileInput: element.querySelector('input[type="file"]') };
+    return { scanner, wire, element, fileInput: element.querySelector('input[type="file"]') };
 }
 
 function pick(fileInput, name) {
@@ -220,5 +235,112 @@ describe('qrScanner scan from image file', () => {
         expect(scanner.hasError).toBe(false);
         expect(wire.calls).toEqual([['data.sku', 'PRD-4004']]);
         expect(Html5Qrcode.instances).toHaveLength(2);
+    });
+
+    it('closes the modal and flashes the field red after a rejected upload', async () => {
+        decodeResults.set('out-of-stock.png', 'PRD-1007');
+        const { scanner, element, fileInput } = await openScannerWithCamera(
+            {
+                serverCheck: true,
+                componentKey: 'form.sku',
+                errorFeedback: { sound: false, vibrate: [], flash: true },
+            },
+            {
+                respond: () =>
+                    Promise.resolve({
+                        passes: false,
+                        code: 'PRD-1007',
+                        source: 'upload',
+                        message: 'Out of stock.',
+                        record_key: null,
+                    }),
+            },
+        );
+
+        await scanner.scanFile(pick(fileInput, 'out-of-stock.png'));
+
+        await vi.waitFor(() => expect(scanner.isModalOpen).toBe(false));
+        expect(element.classList.contains('fi-qr-flash-danger')).toBe(true);
+    });
+
+    it('continues queuing remaining multi-code uploads and closes the modal when queued', async () => {
+        decodeResults.set('batch.png', ['PRD-1', 'PRD-2']);
+        const seen = [];
+        const { scanner, fileInput } = await openScannerWithCamera({
+            mode: 'continuous',
+            multiCode: true,
+            keepCameraOpen: false,
+        });
+        scanner.handleScanResult = vi.fn(async (code) => {
+            seen.push(code);
+
+            return { passes: false, queued: true, code, source: 'upload' };
+        });
+
+        await scanner.scanFile(pick(fileInput, 'batch.png'));
+
+        expect(seen).toEqual(['PRD-1', 'PRD-2']);
+        await vi.waitFor(() => expect(scanner.isModalOpen).toBe(false));
+    });
+
+    it('keeps the modal open and restarts the camera when keepCameraOpen is enabled', async () => {
+        decodeResults.set('rejected.png', 'PRD-BAD');
+        const { scanner, fileInput } = await openScannerWithCamera(
+            {
+                mode: 'continuous',
+                keepCameraOpen: true,
+                pauseOnReject: false,
+                serverCheck: true,
+                componentKey: 'form.sku',
+                errorFeedback: { sound: false, vibrate: [], flash: true },
+            },
+            {
+                respond: () =>
+                    Promise.resolve({
+                        passes: false,
+                        code: 'PRD-BAD',
+                        source: 'upload',
+                        message: 'Rejected.',
+                        record_key: null,
+                    }),
+            },
+        );
+
+        await scanner.scanFile(pick(fileInput, 'rejected.png'));
+
+        expect(scanner.isModalOpen).toBe(true);
+        expect(scanner.isScanning).toBe(true);
+        expect(scanner.pendingFlash).toBeNull();
+    });
+
+    it('keeps the modal open without restarting the camera when pauseOnReject pauses after upload', async () => {
+        decodeResults.set('rejected-pause.png', ['PRD-BAD', 'PRD-NEXT']);
+        const { scanner, wire, fileInput } = await openScannerWithCamera(
+            {
+                mode: 'continuous',
+                multiCode: true,
+                keepCameraOpen: true,
+                pauseOnReject: true,
+                serverCheck: true,
+                componentKey: 'form.sku',
+            },
+            {
+                respond: () =>
+                    Promise.resolve({
+                        passes: false,
+                        code: 'PRD-BAD',
+                        source: 'upload',
+                        message: 'Rejected.',
+                        record_key: null,
+                    }),
+            },
+        );
+
+        await scanner.scanFile(pick(fileInput, 'rejected-pause.png'));
+
+        expect(wire.methodCalls).toHaveLength(1);
+        expect(scanner.isPaused).toBe(true);
+        expect(scanner.isModalOpen).toBe(true);
+        expect(scanner.isScanning).toBe(false);
     });
 });
