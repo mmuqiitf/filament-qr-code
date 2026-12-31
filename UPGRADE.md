@@ -1,5 +1,15 @@
 # Upgrade guide
 
+## From 1.6.x to 1.7.0
+
+Run `php artisan filament:assets` to publish the updated JavaScript and CSS from `#157` and `#158`.
+
+- **No breaking API changes.** All `1.7.0` additions are opt-in and preserve `1.6.x` defaults (`clearMappedOnReject = false`, `reportAllInvalid = false`, `generator.font_base_paths = null`, `audit.redactor = null`, legacy `logo=` query param accepted in `1.x`, default listener payload unchanged without `lookup()`).
+- **Signed QR logo URLs.** `QrRenderSpec::toSignedParams()` now emits an opaque `logoToken` parameter instead of exposing raw filesystem `logo=` paths when `APP_KEY` is configured. Legacy signed `logo=` URLs continue working in `1.x`.
+- **New config keys (optional).** Copy `generator.font_base_paths` (`null`) and `audit.redactor` (`null`, invokable class-string) into a published `config/qr-code.php` if you want to customize them.
+- **New translations.** If you published `lang/vendor/filament-qr-code`, copy `sticky_step`, `queue_retry_all`, `queue_discard_all`, and `print_popup_blocked` into each locale.
+- **Published views check.** If you published `components/offline-queue-status.blade.php`, `components/qr-hardware-scanner-listener.blade.php`, `components/sequence/step.blade.php`, or `components/sequence/step-chip.blade.php`, sync them with the package copies to pick up bulk **Retry all** / **Discard all**, lookup rejection status, and sticky step indicators.
+
 ## From 1.6.2 to 1.6.3
 
 Run `php artisan filament:assets` to publish the updated JavaScript from `#155`.
@@ -66,14 +76,6 @@ These breaking defaults and changes are planned for `2.0` (none change in `1.7.x
 3. Opt in globally with `qr-code.camera.decoder => 'zxing-wasm'` or per component with `->decoder(CameraDecoder::ZxingWasm)`.
 4. Run `php artisan qr-code:doctor --2.0` to verify asset freshness, MIME/CSP notes, and URL scheme safety.
 5. See [docs/recipes/zxing-wasm-decoder.md](docs/recipes/zxing-wasm-decoder.md) for custom bundling and troubleshooting.
-
-### Published views check for `1.7`
-
-If you published any of these views, sync them with the package copies to pick up `1.7` controls and accessibility updates:
-
-- `components/offline-queue-status.blade.php` (**Retry all** / **Discard all** bulk controls for failed scans)
-- `components/qr-hardware-scanner-listener.blade.php` (inline rejection status in headless `lookup()` mode)
-- `components/sequence/step.blade.php` and `components/sequence/step-chip.blade.php` (sticky step indicator)
 
 ## From 1.4.2 to 1.4.3
 

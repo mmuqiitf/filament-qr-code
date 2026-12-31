@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
+### Added
+
+- Testing helper `Mmuqiitf\FilamentQrCode\Testing\ScanTestHelper` (`1.7-01`) and `BarcodeService::isValid()` (`1.7-05`) for non-throwing symbology checks and cleaner Pest/PHPUnit scan assertions (#157).
+- `BarcodeFormat::Pdf417` camera scanning support (`WIDE_FORMATS` decode box) (`1.7-10`) (#157).
+- `QrHardwareScannerListener::offlineQueue()` and `queueSubmitGuard()` parity with `QrScanner` and `QrCollector` (`1.7-11`), plus headless server lookup APIs (`lookup()`, `lookupUsing()`, `validateUsing()`, `pipe()`, `onScanned()`, `onRejected()`, `hasLookup()`, `checkScan()`, and single round-trip `#[Exposed] handleLookupScan()` with `ScanReplayRunner` deduplication) (`1.7-06`) (#157, #158).
+- `QrCollectAction::delayBetweenScans()` and client-only `maxItems()`, plus replay arguments (`$scanId`, `$queuedAt`) on `handleScan()` (`1.7-12`) (#157).
+- Fluent `QrCollector::onItemAccepted()` (`#[Exposed] acceptCollectorItem()`, taking precedence over host `handleCollectorScan()` when both exist) (`1.7-02`) and opt-in `QrCollector::reportAllInvalid()` joining all invalid submit failures into one summary message (`1.7-07`) (#157, #158).
+- `QrScanSequence::resetOnEvent($event, keepSticky: false)` and sticky step visual indicator (`sticky_step` translation across all 7 locales) (`1.7-04`) (#157).
+- GS1 downstream ergonomics (`1.7-03`): `ScanCheckContext::$gs1`, named/typed `ElementString` injection across `validateUsing()`, `lookupUsing()`, `onScanned()`, and `onRejected()` (passing `null` on invalid GS1 rejections to avoid container resolution errors), per-`(code, strict)` parse caching across `QrScanner` and `StepEvaluator`, and opt-in `QrScanner::clearGs1FieldsOnReject()` / `gs1(clearMappedOnReject:)` (default `false`; distinct from `clearOnReject()`) (#158).
+- Opt-in hardening and polish (`1.7-08a–d`): `qr-code:fake-scan --strict`, `QrEntry::caption(string|Closure|null)`, expanded `2.0` `zxing-wasm` migration checklist in `UPGRADE.md`, cache-safe `qr-code.audit.redactor` invokable class-string plus `LogQrCodeScanListener::redactUsing(?Closure)`, `FontPathGuard` with `qr-code.generator.font_base_paths` enforced before `is_file()` in `QrCaptionCompositor`, and deterministic AES-256-CBC + HMAC-SHA256 `logoToken` on signed image URLs with `app.previous_keys` rotation (keeping legacy `logo=` compatibility in `1.x`) (#158).
+- Bulk **Retry all** and **Discard all** controls in `offline-queue-status.blade.php` and `queue-ui.js` when more than one failed offline scan is listed (`1.7-13`), preserving FIFO order, single-kick replay, `maxItems` stop handling, reason-aware retry IDs, and per-item `qr-scan-queue-dropped` events (#158).
+- Fluent styling setters on `Label` (`qrMargin()`, `qrErrorCorrection()`, `barcodeBarWidth()`, `barcodeHeight()`, `barcodeMargin()`, `showBarcodeText()`, `color()`, `backgroundColor()`), flex-shrink overflow guards in `qr-code.css`, named `route('filamentQrCode.labels')` and `digitalLink($elements, $domain)` in `HasLabelSheet`, and CSP-safe popup-blocked fallback notification (`popup.opener = null`) in `PrintLabelsAction` / `PrintLabelsBulkAction` (`1.7-14`) (#158).
+- `qr-code:fake-scan --barcode=<type>` (mutually exclusive with `--gs1`/`--strict`/`--require`), non-fatal `LabelSheetStore` default-cache check in `qr-code:doctor`, and updated `docs/ai.md`, `docs/reference.md`, and `resources/boost/` skills (`1.7-15`) (#158).
+
+### Fixed
+
+- Fixed `StepEvaluator::inspectGs1Standalone()` ignoring `strict: $check->strict` and failing to cache `$lastGs1Elements` in standalone mode, and guarded `StepEvaluator::runPreparedStep()` so stale GS1 state never leaks across steps (#158).
+- Preserved `expired: true` flags in `requestCollectorAccept()` and `requestCollectorNotify()`, coerced `passes` to `bool` in `QrCollector::runItemAcceptedCallback()`, ensured `resetOnEvent` defaults reset cleanly in `replaceRenderedOptions()`, guarded `hasStatePath()` in `ScanTestHelper::scanSequenceStep()`, and switched `resetOnEvent` branches to `resetTo(kept, { writeState: false })` (#157).
+
 ## [1.6.3] - 2026-12-31
 
 ### Fixed

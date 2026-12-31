@@ -19,7 +19,7 @@ Features:
 - 🔊 **Sensory Confirmation**: Instant zero-latency synthesized Web Audio tone and mobile haptic feedback, pitch and duration tunable per component.
 
 > [!NOTE]
-> **New in 1.6:** requires PHP `^8.4` and Filament `^5.12.1`, ships an opt-in self-hosted `zxing-wasm` decoder (`vendor:publish --tag=filament-qr-code-wasm` + `CameraDecoder::ZxingWasm`), offline queueing for static `optional()` and open-ended `repeat()` `QrScanSequence` steps, `[data-qr-guard-submit]` / `submitGuard.guardActions()` for non-form Livewire actions, thermal `LabelSheet` presets, and `qr-code:doctor --2.0`. See [Offline queue and idempotent replay](docs/offline.md) and [CHANGELOG](CHANGELOG.md).
+> **New in 1.7:** non-breaking ergonomic, parity, and opt-in hardening release adding `ScanTestHelper`, `BarcodeService::isValid()`, `BarcodeFormat::Pdf417`, `QrCollector::onItemAccepted()` and `reportAllInvalid()`, `QrCollectAction::delayBetweenScans()` / `maxItems()`, `QrHardwareScannerListener` headless `lookup()` / `checkScan()` / `offlineQueue()`, `QrScanSequence::resetOnEvent()`, GS1 `$gs1` hook injection and `clearGs1FieldsOnReject()`, bulk **Retry all** / **Discard all** for failed offline scans, `Label` styling setters with popup-blocked print fallback, `qr-code:fake-scan --strict` / `--barcode=`, `audit.redactor`, `font_base_paths`, and opaque `logoToken` signed URLs. See [UPGRADE](UPGRADE.md) and [CHANGELOG](CHANGELOG.md).
 
 ---
 
