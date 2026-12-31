@@ -23,6 +23,7 @@
             >
                 @include('filament-qr-code::components.sequence.step-chip')
                 <span class="font-medium" x-text="f.label"></span>
+                <span x-show="isSticky(f.key)" x-cloak class="fi-qr-sr-only">{{ __('filament-qr-code::ui.sticky_step') }}</span>
             </button>
             {{ \Filament\Support\Facades\FilamentView::renderHook(\Mmuqiitf\FilamentQrCode\View\QrCodeRenderHook::SEQUENCE_STEP_HEADER, scopes: $renderHookScopes) }}
             <span

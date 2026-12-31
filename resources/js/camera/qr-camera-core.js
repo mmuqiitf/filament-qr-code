@@ -44,6 +44,10 @@ const ONE_DIMENSIONAL_FORMATS = new Set([
     'ITF',
 ]);
 
+// PDF417 is a wide stacked 2D symbology, so keep it out of square 2D formats
+// and give PDF417-only fields a wide rectangular decode box.
+const WIDE_FORMATS = new Set([...ONE_DIMENSIONAL_FORMATS, 'PDF_417']);
+
 const TWO_DIMENSIONAL_FORMATS = new Set(['QR_CODE', 'DATA_MATRIX', 'AZTEC', 'MAXICODE']);
 
 const REAR_CAMERA_KEYWORDS = ['back', 'rear', 'environment', 'camera 0', 'facing back', 'main'];
@@ -116,7 +120,8 @@ export function computeQrboxForElement(element, maxBox = 250, formats = [], scan
             return { width, height };
         }
     }
-    const wide = hasOneDimensionalCode(formats) && !hasTwoDimensionalCode(formats);
+    const hasWideFormat = Array.isArray(formats) && formats.some((format) => WIDE_FORMATS.has(format));
+    const wide = hasWideFormat && !hasTwoDimensionalCode(formats);
     const target = Math.min(Math.max(maxBox, 120), 600);
     const maxWidth = Math.max(120, Math.min(target, Math.floor(containerWidth * 0.85)));
 

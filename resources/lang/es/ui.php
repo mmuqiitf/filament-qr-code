@@ -140,4 +140,5 @@ return [
     'queue_close_warn' => 'Todavía hay escaneos esperando para enviarse (:count). Si cierras ahora, no se enviarán hasta que vuelvas a abrir esto. ¿Cerrar de todos modos?',
     'rejection_reasons' => 'Rechazos recientes',
     'fake_scan_accepted' => 'Aceptado: :code',
+    'sticky_step' => 'Se conserva para el próximo escaneo',
 ];

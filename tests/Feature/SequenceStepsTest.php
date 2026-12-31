@@ -89,3 +89,15 @@ it('normalizes values and skips inactive when() steps in SequenceStepRule', func
 
     expect($inactiveErrors)->toBe([]);
 });
+
+it('includes resetOnEvent and resetOnEventKeepSticky in the scan payload when configured', function () {
+    $default = QrScanSequence::make(['po', 'sku'])->getScanPayload();
+    expect($default)->not->toHaveKey('resetOnEvent');
+
+    $configured = QrScanSequence::make(['po', 'sku'])
+        ->resetOnEvent('order-saved', keepSticky: true)
+        ->getScanPayload();
+
+    expect($configured['resetOnEvent'])->toBe('order-saved')
+        ->and($configured['resetOnEventKeepSticky'])->toBeTrue();
+});

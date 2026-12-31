@@ -4131,6 +4131,8 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `static make(Closure\|array $fields = []): static` | Create a Station Listener routing gun scans into these fields. |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
+| `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null, QueueSubmitGuard\|Closure\|null $submitGuard = null): static` | GS1 mode: queue while offline with this listener's own limits (`maxItems`, `ttlMinutes`) and form submit guard (`submitGuard`). Null falls back to `qr-code.scan.queue.*`. |
+| `queueSubmitGuard(QueueSubmitGuard\|Closure\|null $guard): static` | GS1 mode: what a form submit does while this listener holds queued bursts: Block (default), Warn (confirm first), or Off. Config: `qr-code.scan.queue.submit_guard`. |
 | `queueWhenOffline(Closure\|bool $condition = true): static` | GS1 mode: keep bursts in the browser while the server cannot be reached and send them in order once it can, each with a scan id so a burst the server already applied is not applied twice. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanTimeout(Closure\|int $milliseconds): static` | Flush window in milliseconds for guns that send no terminator; 0 disables (config `hardware_scanner.scan_timeout_ms`). |
@@ -4193,6 +4195,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `queueSubmitGuard(QueueSubmitGuard\|Closure\|null $guard): static` | What a form submit does while this surface still holds queued scans: Block (default), Warn (confirm first) or Off. Config: `qr-code.scan.queue.submit_guard`. |
 | `queueWhenOffline(Closure\|bool $condition = true): static` | Keep server-checked scans in the browser while the server cannot be reached (offline, or the request failed on the way), and send them in order once it can. Same as offline(OfflineMode::Queue). |
 | `resetAfterSubmit(Closure\|bool\|null $condition = true): static` | Clear the non-sticky steps after a successful submit. |
+| `resetOnEvent(Closure\|string\|null $event, Closure\|bool $keepSticky = false): static` | Reset the client-side sequence state when this browser window event fires (for example after a manual `submit()` dispatches a finished event). Set `$keepSticky` to `true` to retain sticky step values. |
 | `resetSequence(bool $keepSticky = true, array $values = []): void` | Start the sequence over from page code: sticky values stay unless $keepSticky is false; $values seeds steps. |
 | `static sanitizeScannedValue(string $value): string` | Strip handheld-scanner framing (STX/ETX prefixes, CR/LF suffixes) and surrounding whitespace. Mirrors the JS sanitizeScannedValue(). |
 | `scanFormat(?Closure $formatter): static` | Programmatic-only step formatter. Runs via formatScannedValue() / triggerOnStep() in custom flows — never on live camera/hardware scans. For live values use normalizeStepUsing() (applied on merge) or afterStateUpdated() on real fields. |
@@ -4208,7 +4211,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 | `wasmUrl(Closure\|string\|null $url): static` | Override the URL for `zxing_reader.wasm` when `CameraDecoder::ZxingWasm` is active (config `camera.zxing_wasm_url`). Pass null to use the published default path. |
 
-Getters (read the resolved option; used by the views): `getAutoSubmitMethod()`, `getAutomaticKey()`, `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getComponentStatePath()`, `getControlKey()`, `getDecoder()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFlatStatePrefix()`, `getFps()`, `getHardwareScannerScanPayload()`, `getInvalidSequenceBehavior()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getOptionsSync()`, `getOptionsSyncScanPayload()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanFields()`, `getScanPayload()`, `getScanRegion()`, `getScanSteps()`, `getScanTimeoutMs()`, `getSequenceState()`, `getStepErrors()`, `getStepsPayload()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasServerSequenceWork()`, `hasSound()`, `hasVibration()`, `isContinuous()`, `isEditable()`, `isGs1()`, `isHardwareScannerEnabled()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldAutoSubmit()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldResetAfterSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getAutoSubmitMethod()`, `getAutomaticKey()`, `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getComponentStatePath()`, `getControlKey()`, `getDecoder()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFlatStatePrefix()`, `getFps()`, `getHardwareScannerScanPayload()`, `getInvalidSequenceBehavior()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getOptionsSync()`, `getOptionsSyncScanPayload()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getResetOnEvent()`, `getScanFields()`, `getScanPayload()`, `getScanRegion()`, `getScanSteps()`, `getScanTimeoutMs()`, `getSequenceState()`, `getStepErrors()`, `getStepsPayload()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasServerSequenceWork()`, `hasSound()`, `hasVibration()`, `isContinuous()`, `isEditable()`, `isGs1()`, `isHardwareScannerEnabled()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldAutoSubmit()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldResetAfterSubmit()`, `shouldResetOnEventKeepSticky()`, `shouldWarnUnrestrictedPerformance()`
 
 ### `ScanStep`
 
@@ -4242,6 +4245,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 
 | Method | Purpose |
 | --- | --- |
+| `acceptCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Invoke the collector's fluent `onItemAccepted()` callback; called by the collector JS (and usable from tests via `ScanTestHelper::acceptCollectorItem()`). |
 | `allowDuplicates(Closure\|bool $condition = true): static` | Accept the same code more than once in the list (browser-side check). |
 | `announceScan(string $code, bool $accepted, ?string $reason = null, ?string $field = null): ?string` | The custom announcement for a scan, or null for the built-in text. Called by the field JS when announceUsing() is set. |
 | `announceUsing(?Closure $callback): static` | Custom announcement text: fn (string $code, bool $accepted, ?string $reason, string $field): ?string. Return null to keep the built-in text. |
@@ -4270,6 +4274,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
 | `offline(OfflineMode\|Closure\|string\|null $mode): static` | What this surface does when the browser is offline: banner, block, or off. Null clears an explicit choice and uses `qr-code.scan.offline`. `blockWhenOffline(true)` still forces block. |
 | `offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null, QueueSubmitGuard\|Closure\|null $submitGuard = null): static` | Queue while offline (queueWhenOffline()) with this surface's own limits: at most $maxItems waiting scans (a full queue rejects the new scan) and scans dropped after $ttlMinutes, and $submitGuard for a form submitted while scans are still held. Null uses `qr-code.scan.queue.*`. |
+| `onItemAccepted(?Closure $callback): static` | Server callback invoked after a live scan passes checks (or immediately when no checks exist). Takes precedence over a host `handleCollectorScan()` method on this collector so each scan runs through a single funnel. Receives `$code`, `$scanId`, `$queuedAt`, and `$replay`. Return `false` or `['passes' => false, 'message' => '...']` to reject. |
 | `preferRearCamera(Closure\|bool $condition = true): static` | Pick the rear camera first when no choice is remembered (config `camera.prefer_rear_camera`). |
 | `preset(ScannerPreset\|Closure\|string\|null $preset): static` | Bundle camera defaults (`formats`, `fps`, `scanRegion`, `preferRearCamera`, `cameraControls`) for a common workflow; explicit setters always win regardless of call order. |
 | `qrbox(Closure\|int $qrbox): static` | Maximum decode-box edge in pixels; the real box scales to the viewfinder (config `camera.qrbox`). |
@@ -4286,7 +4291,7 @@ Getters (read the resolved option; used by the views): `allowsDuplicates()`, `ge
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 | `wasmUrl(Closure\|string\|null $url): static` | Override the URL for `zxing_reader.wasm` when `CameraDecoder::ZxingWasm` is active (config `camera.zxing_wasm_url`). Pass null to use the published default path. |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getCsvFileName()`, `getDecoder()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasItemRules()`, `hasQuantity()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isCsvExportEnabled()`, `isCsvImportEnabled()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getCsvFileName()`, `getDecoder()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getRenderHookScopes()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasAnnouncements()`, `hasCameraControls()`, `hasItemRules()`, `hasOnItemAccepted()`, `hasQuantity()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isCsvExportEnabled()`, `isCsvImportEnabled()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
 
 ### `QrCollectAction`
 
@@ -4301,13 +4306,15 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `cameraControls(Closure\|bool $condition = true): static` | Torch and zoom controls appear when the running camera supports them; pass false to keep the viewfinder free of them. |
 | `checkCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array` | Live check used by the collector. Empty rules pass. |
 | `decoder(CameraDecoder\|Closure\|string\|null $decoder): static` | Select the non-native camera decoder fallback (config `camera.decoder`). Native BarcodeDetector stays the fast path when it covers every requested format. |
+| `delayBetweenScans(Closure\|int $ms): static` | Pause in milliseconds before the next camera scan is accepted. |
 | `formats(Closure\|array $formats): static` | Symbologies the camera decodes (BarcodeFormat cases or strings); filtering speeds decoding. |
 | `fps(Closure\|int $fps): static` | Camera decode attempts per second (config `camera.fps`); setting it turns off the automatic slow-device degrade. |
 | `gs1(Closure\|array $fill = [], Closure\|array $require = [], Closure\|bool $keepMissing = false, Closure\|bool $strict = false): static` | Read every collected code as a GS1 element string. Each item in the list is stored as the normalized bracketed form. An invalid label, or one that misses a required AI, is rejected before it is added, with the same translated reason as QrScanner::gs1(). |
-| `handleScan(string $code, mixed $livewire = null): mixed` | Invoke the registered onScan callback for a collected code. |
+| `handleScan(string $code, mixed $livewire = null, ?string $scanId = null, ?string $queuedAt = null): mixed` | Invoke the registered onScan callback for a collected code. |
 | `hardwareScanner(Closure\|bool $enabled = true, Closure\|int $burstThresholdMs = 50, Closure\|bool $preventFormSubmit = true, Closure\|array $terminators = ['Enter', 'Tab'], Closure\|int $minBarcodeLength = 2, Closure\|int $scanTimeoutMs = 150, Closure\|int\|null $minFastKeys = null): static` | Tune the keyboard-wedge interceptor in one call (config `hardware_scanner.*`). |
 | `itemRules(Closure\|array $rules): static` | Laravel rules for one collected code. The browser asks before adding the code; on QrCollector, form submit also fails on the first code that does not pass. Calling this again replaces the rules. An empty list accepts every code. |
 | `keepInvalid(Closure\|bool $condition = true): static` | Keep live scans that fail item validation in the list as flagged invalid entries instead of discarding them. |
+| `maxItems(Closure\|int\|null $max): static` | Cap how many items the modal collector can hold (enforced client-side; QrCollectAction is an action with no form state). |
 | `minFastKeys(Closure\|int $count): static` | Keystroke gaps (averaging the burst threshold or less) required before a terminator counts as a scan (config `hardware_scanner.min_fast_keys`). |
 | `multiCode(Closure\|bool\|null $condition = true): static` | Decode and handle multiple codes from a single camera frame (config `camera.multi_code`). Supported on native BarcodeDetector and custom multi-hit decoders; html5-qrcode falls back to one hit per frame. |
 | `normalizeWith(bool $trim = true, bool $uppercase = false, array\|string\|null $stripPrefix = null): static` | Clean every scanned code in the browser (before duplicate detection and step matching) and again on the server. |
@@ -4328,7 +4335,7 @@ Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `g
 | `vibrateDuration(Closure\|int $milliseconds): static` | Haptic pulse length in milliseconds (config `feedback.vibrate_duration_ms`). |
 | `wasmUrl(Closure\|string\|null $url): static` | Override the URL for `zxing_reader.wasm` when `CameraDecoder::ZxingWasm` is active (config `camera.zxing_wasm_url`). Pass null to use the published default path. |
 
-Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getDecoder()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasCameraControls()`, `hasItemRules()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
+Getters (read the resolved option; used by the views): `getBeepDurationMs()`, `getBeepFrequencyHz()`, `getBurstThresholdMs()`, `getCameraScanPayload()`, `getCodeNormalizationScanPayload()`, `getCodeNormalizer()`, `getComponentScanPayload()`, `getDecoder()`, `getDelayBetweenScansMs()`, `getEffectiveFps()`, `getFeedbackScanPayload()`, `getFps()`, `getHardwareScannerScanPayload()`, `getMaxItems()`, `getMinBarcodeLength()`, `getMinFastKeys()`, `getOfflineMode()`, `getPreset()`, `getQrbox()`, `getScanPayload()`, `getScanRegion()`, `getScanTimeoutMs()`, `getSupportedFormats()`, `getTerminators()`, `getVibrateDurationMs()`, `getZxingWasmUrl()`, `hasCameraControls()`, `hasItemRules()`, `hasSound()`, `hasValidateItemUsing()`, `hasVibration()`, `isDuplicatesAllowed()`, `isGs1()`, `isHardwareScannerEnabled()`, `isKeepInvalid()`, `isMultiCode()`, `isPreferRearCamera()`, `shouldKeepMissingGs1Fields()`, `shouldPreventFormSubmit()`, `shouldWarnUnrestrictedPerformance()`
 
 ## Generating components
 
@@ -4647,6 +4654,7 @@ Getters (read the resolved option; used by the views): `getRaw()`
 | `format(QrFormat\|string $format): BarcodeService` | Output SVG (default) or PNG. |
 | `generate(string $data): BarcodeService` | Encode and render the value. |
 | `height(int $pixels): BarcodeService` | Bar height in pixels, not counting the text line. Ignored for 2D types, which size themselves from barWidth() and the symbol rows. |
+| `static isValid(BarcodeType $type, string $data): bool` | Check whether a value fits the symbology without throwing. |
 | `static make(): BarcodeService` | Start a fresh barcode render. |
 | `margin(?int $modules): BarcodeService` | Quiet zone in modules; null uses the type default. 2D types apply it on all four sides. |
 | `showText(bool $condition = true): BarcodeService` | Print the human-readable value under the symbol. On by default for 1D types, off for 2D. |
@@ -4870,7 +4878,7 @@ Getters (read the resolved option; used by the views): `getAccessibleName()`, `g
 
 `Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat`
 
-Cases: `QrCode` (`QR_CODE`), `Aztec` (`AZTEC`), `Codabar` (`CODABAR`), `Code39` (`CODE_39`), `Code93` (`CODE_93`), `Code128` (`CODE_128`), `DataMatrix` (`DATA_MATRIX`), `Maxicode` (`MAXICODE`), `Itf` (`ITF`), `Ean13` (`EAN_13`), `Ean8` (`EAN_8`), `UpcA` (`UPC_A`), `UpcE` (`UPC_E`)
+Cases: `QrCode` (`QR_CODE`), `Aztec` (`AZTEC`), `Codabar` (`CODABAR`), `Code39` (`CODE_39`), `Code93` (`CODE_93`), `Code128` (`CODE_128`), `DataMatrix` (`DATA_MATRIX`), `Maxicode` (`MAXICODE`), `Pdf417` (`PDF_417`), `Itf` (`ITF`), `Ean13` (`EAN_13`), `Ean8` (`EAN_8`), `UpcA` (`UPC_A`), `UpcE` (`UPC_E`)
 
 Getters (read the resolved option; used by the views): `getLabel()`
 
@@ -4983,6 +4991,20 @@ Cases: `Retail` (`retail`), `Warehouse` (`warehouse`), `Inventory` (`inventory`)
 | `scanRegion(): array` | Viewfinder scan region ratios (`width` and `height`) for this preset. |
 
 Getters (read the resolved option; used by the views): `getLabel()`
+
+## Testing helpers
+
+### `ScanTestHelper`
+
+`Mmuqiitf\FilamentQrCode\Testing\ScanTestHelper` — First-party Livewire/Pest test helpers for driving QR and barcode scan surfaces without reaching into `form->getComponent(...)` and `callSchemaComponentMethod` manually.
+
+| Method | Purpose |
+| --- | --- |
+| `static acceptCollectorItem(Testable $test, string $name, string $code, ?string $scanId = null, ?string $queuedAt = null, string $schema = 'form'): Testable` | Invoke the fluent `onItemAccepted()` callback on a `QrCollector` field by name. |
+| `static checkCollectorItem(Testable $test, string $name, string $code, ?string $scanId = null, ?string $queuedAt = null, string $schema = 'form'): Testable` | Run the server-side item check on a `QrCollector` field by name. |
+| `static scanField(Testable $test, string $name, string $code, ScanInput\|string $source = ScanInput::Camera, ?string $scanId = null, ?string $queuedAt = null, string $schema = 'form'): Testable` | Send a scan to a `QrScanner` field by name. |
+| `static scanGs1Listener(Testable $test, string $code, ?string $key = null, ?string $scanId = null, ?string $queuedAt = null, string $schema = 'form'): Testable` | Send a GS1 burst to a `QrHardwareScannerListener`. |
+| `static scanSequenceStep(Testable $test, string $step, string $code, ScanInput\|string $source = ScanInput::Camera, ?string $key = null, ?string $scanId = null, ?string $queuedAt = null, bool $deferCompletion = false, string $schema = 'form'): Testable` | Send a scan to a `QrScanSequence` step. |
 
 ## Config keys
 

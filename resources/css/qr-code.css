@@ -813,6 +813,25 @@
     color: var(--warning-50, #fffbeb);
 }
 
+.fi-qr-sequence-step-chip {
+    position: relative;
+}
+
+.fi-qr-sequence-sticky-pin {
+    position: absolute;
+    top: -0.125rem;
+    right: -0.125rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background: var(--warning-500, #f59e0b);
+    box-shadow: 0 0 0 2px #fff;
+}
+
+.dark .fi-qr-sequence-sticky-pin {
+    box-shadow: 0 0 0 2px var(--gray-900, #111827);
+}
+
 .fi-qr-sequence-chip-pending {
     background: var(--warning-100, #fef3c7);
     color: var(--warning-800, #92400e);

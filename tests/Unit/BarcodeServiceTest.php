@@ -387,6 +387,18 @@ it('reads cached barcode renders from L2 and L1 stores instead of re-rendering',
     }
 });
 
+it('checks barcode validity without throwing via isValid()', function () {
+    foreach ([...validBarcodes(), ...validTwoDimensionalBarcodes()] as [$type, $value]) {
+        expect(BarcodeService::isValid($type, $value))->toBeTrue();
+    }
+
+    expect(BarcodeService::isValid(BarcodeType::Ean13, '4006381333932'))->toBeFalse()
+        ->and(BarcodeService::isValid(BarcodeType::Code39, 'lowercase'))->toBeFalse()
+        ->and(BarcodeService::isValid(BarcodeType::DataMatrix, ''))->toBeFalse()
+        ->and(BarcodeService::isValid(BarcodeType::Pdf417, ''))->toBeFalse()
+        ->and(BarcodeService::isValid(BarcodeType::Gs1128, '(05)1234'))->toBeFalse();
+});
+
 it('throws when the raw output is read before generate()', function () {
     BarcodeService::make()->getRaw();
 })->throws(RuntimeException::class);

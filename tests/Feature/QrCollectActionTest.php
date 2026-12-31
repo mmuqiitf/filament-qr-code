@@ -18,9 +18,11 @@ use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeFormat;
+use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Support\CollectorHookReplayWindow;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 use Mmuqiitf\FilamentQrCode\Tables\Actions\QrCollectAction;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\NoLockTestStore;
 
@@ -34,6 +36,24 @@ it('configures QrCollectAction camera and format options', function () {
         ->and($action->getFps())->toBe(30)
         ->and($action->getQrbox())->toBe(280)
         ->and($action->isDuplicatesAllowed())->toBeFalse();
+});
+
+it('supports delayBetweenScans and maxItems on QrCollectAction', function () {
+    $action = QrCollectAction::make()
+        ->delayBetweenScans(fn (): int => 450)
+        ->maxItems(fn (): int => 5);
+
+    $payload = $action->getScanPayload();
+
+    expect($action->getDelayBetweenScansMs())->toBe(450)
+        ->and($action->getMaxItems())->toBe(5)
+        ->and($payload['delayBetweenScansMs'])->toBe(450)
+        ->and($payload['maxItems'])->toBe(5)
+        ->and($payload['maxItemsMessage'])->toBe(__('filament-qr-code::ui.collector_max_items'));
+
+    expect(fn () => QrCollectAction::make()->maxItems(0))->toThrow(InvalidArgumentException::class);
+    expect(fn () => QrCollectAction::make()->maxItems(-2))->toThrow(InvalidArgumentException::class);
+    expect(fn () => QrCollectAction::make()->maxItems(fn (): string => 'bad')->getMaxItems())->toThrow(InvalidArgumentException::class);
 });
 
 it('invokes the onScan callback through handleScan', function () {
@@ -50,6 +70,28 @@ it('invokes the onScan callback through handleScan', function () {
 
     expect($result)->toBe('handled-PRD-1001')
         ->and($seen)->toBe(['PRD-1001']);
+});
+
+it('passes optional replay metadata through QrCollectAction::handleScan() without re-locking', function () {
+    Event::fake([QrCodeScanned::class]);
+
+    $scanId = (string) Str::uuid();
+    $queuedAt = now()->toIso8601String();
+    $expectedQueuedAt = ScanReplayContext::fromClient($scanId, $queuedAt)?->queuedAt;
+    $seen = [];
+
+    $action = QrCollectAction::make()
+        ->onScan(function (string $code, ?string $scanId, ?string $queuedAt) use (&$seen): string {
+            $seen[] = compact('code', 'scanId', 'queuedAt');
+
+            return 'ok';
+        });
+
+    expect($action->handleScan('PRD-1001', null, $scanId, $queuedAt))->toBe('ok')
+        ->and($seen)->toBe([['code' => 'PRD-1001', 'scanId' => $scanId, 'queuedAt' => $expectedQueuedAt]]);
+
+    Event::assertDispatched(QrCodeScanned::class, fn (QrCodeScanned $event): bool => ($event->context['scan_id'] ?? null) === $scanId
+        && ($event->context['queued_at'] ?? null) === $expectedQueuedAt);
 });
 
 it('returns null from handleScan when no callback is registered', function () {

@@ -43,8 +43,18 @@ describe('computeQrboxForElement', () => {
         expect(box.height).toBeLessThan(box.width);
     });
 
-    it('uses a square box when QR is allowed alongside 1D formats', () => {
+    it('uses a wide box for PDF417-only and PDF417+1D fields', () => {
+        const pdfOnly = computeQrboxForElement(viewfinder, 250, ['PDF_417']);
+        const pdfWith1d = computeQrboxForElement(viewfinder, 250, ['PDF_417', 'CODE_128']);
+
+        expect(pdfOnly.width).toBe(250);
+        expect(pdfOnly.height).toBeLessThan(pdfOnly.width);
+        expect(pdfWith1d).toEqual(pdfOnly);
+    });
+
+    it('uses a square box when QR is allowed alongside 1D or PDF417 formats', () => {
         expect(computeQrboxForElement(viewfinder, 250, ['QR_CODE', 'CODE_128'])).toEqual({ width: 250, height: 250 });
+        expect(computeQrboxForElement(viewfinder, 250, ['QR_CODE', 'PDF_417'])).toEqual({ width: 250, height: 250 });
     });
 
     it.each(['DATA_MATRIX', 'AZTEC'])('uses a square box when %s is allowed alongside 1D formats', (format) => {

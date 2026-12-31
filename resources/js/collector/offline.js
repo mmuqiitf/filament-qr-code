@@ -1,7 +1,7 @@
 import { qrFeedback } from '../camera/audio-feedback.js';
 import { formatMessage } from '../camera/announcer.js';
 import { emitScanFeedback } from '../camera/qr-camera-core.js';
-import { requestCollectorNotify } from '../hardware/scan-pipeline.js';
+import { requestCollectorAccept, requestCollectorNotify } from '../hardware/scan-pipeline.js';
 import { createScanQueue } from '../offline/queue-controller.js';
 
 /**
@@ -12,6 +12,7 @@ export function collectorOfflineMixin({
     offline,
     hasItemRules,
     wireScanHandler,
+    itemAcceptHandler = false,
     componentKey,
     offlineQueue,
     quantity,
@@ -28,7 +29,7 @@ export function collectorOfflineMixin({
 }) {
     return {
         setUpOfflineQueue() {
-            if (offline !== 'queue' || !this.$wire || !(hasItemRules || wireScanHandler)) return;
+            if (offline !== 'queue' || !this.$wire || !(hasItemRules || itemAcceptHandler || wireScanHandler)) return;
 
             const queue = createScanQueue({
                 options: { offlineQueue },
@@ -275,6 +276,27 @@ export function collectorOfflineMixin({
                     message: reason,
                     checked: true,
                     failure: null,
+                };
+            }
+
+            if (itemAcceptHandler && componentKey) {
+                const accepted = await requestCollectorAccept(this.$wire, {
+                    componentKey,
+                    code: stored,
+                    scanId: entry.id,
+                    queuedAt: entry.queuedAt ?? null,
+                });
+
+                if (!accepted.passes) return accepted;
+
+                return {
+                    passes: true,
+                    code: stored,
+                    source: entry.source,
+                    message: null,
+                    checked: true,
+                    failure: null,
+                    duplicate: accepted.duplicate === true,
                 };
             }
 

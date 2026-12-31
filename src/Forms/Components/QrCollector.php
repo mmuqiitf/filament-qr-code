@@ -18,8 +18,13 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasRenderHookScopes;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
+use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
+use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
 use Mmuqiitf\FilamentQrCode\Support\CollectorCsv;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayAttempt;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayRunner;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorItemRules;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorMaxItems;
 use Mmuqiitf\FilamentQrCode\Validation\CollectorQuantity;
@@ -58,6 +63,152 @@ class QrCollector extends Field
     protected bool $hasRegisteredMaxItemsRule = false;
 
     protected bool $hasRegisteredQuantityRule = false;
+
+    protected ?Closure $onItemAcceptedCallback = null;
+
+    /**
+     * Server callback invoked after a live scan passes checks (or immediately
+     * when no checks exist). Takes precedence over a host `handleCollectorScan()`
+     * method on this collector so each scan runs through a single funnel.
+     * Receives `$code`, `$scanId`, `$queuedAt`, and `$replay`.
+     * Return `false` or `['passes' => false, 'message' => '...']` to reject.
+     *
+     * Note: outside `queueWhenOffline()`, the callback runs after the browser
+     * adds the item locally (matching `handleCollectorScan()`); pair with
+     * `validateItemUsing()` / `itemRules()` or `queueWhenOffline()` to block
+     * rejected codes from entering the list.
+     */
+    public function onItemAccepted(?Closure $callback): static
+    {
+        $this->onItemAcceptedCallback = $callback;
+
+        return $this;
+    }
+
+    /** Whether a fluent `onItemAccepted()` callback is configured. */
+    public function hasOnItemAccepted(): bool
+    {
+        return $this->onItemAcceptedCallback !== null;
+    }
+
+    /**
+     * Invoke the collector's fluent `onItemAccepted()` callback; called by the
+     * collector JS (and usable from tests via `ScanTestHelper::acceptCollectorItem()`).
+     *
+     * @return array{passes: bool, message: ?string, expired?: bool, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
+     */
+    #[Exposed]
+    public function acceptCollectorItem(string $code, ?string $scanId = null, ?string $queuedAt = null): array
+    {
+        if ($this->collectorUnavailableForChecks() || $this->onItemAcceptedCallback === null) {
+            return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_rejected')];
+        }
+
+        $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
+
+        if (! $replay instanceof ScanReplayContext) {
+            return $this->runItemAcceptedCallback($code, null);
+        }
+
+        [$livewireClass, $slot] = $this->acceptReplayScope();
+
+        /** @var array{passes: bool, message: ?string, expired?: bool, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
+        return ScanReplayRunner::run(
+            replay: $replay,
+            livewireClass: $livewireClass,
+            slot: $slot,
+            run: function (ScanReplayAttempt $attempt) use ($code, $replay): array {
+                try {
+                    $outcome = $this->runItemAcceptedCallback($code, $replay);
+                } catch (ScanReplayInFlightException) {
+                    $attempt->dontRemember();
+
+                    return ['passes' => false, 'message' => null, 'in_flight' => true];
+                } catch (\Throwable $exception) {
+                    $attempt->dontRemember();
+
+                    throw $exception;
+                }
+
+                if (($outcome['in_flight'] ?? false) === true || ($outcome['ledger_unavailable'] ?? false) === true) {
+                    $attempt->dontRemember();
+                }
+
+                return $outcome;
+            },
+            stale: static fn (string $message): array => ['passes' => false, 'message' => $message],
+            reapply: static function (): void {},
+            inFlight: static fn (): array => ['passes' => false, 'message' => null, 'in_flight' => true],
+            ledgerUnavailable: static fn (string $message): array => ['passes' => false, 'message' => $message, 'ledger_unavailable' => true],
+            deduplicatedEvent: function (array $outcome, ScanReplayContext $replay) use ($livewireClass): ScanReplayDeduplicated {
+                $livewireId = null;
+
+                if (isset($this->container)) {
+                    try {
+                        $livewireId = $this->getLivewire()->getId();
+                    } catch (\Throwable) {
+                        $livewireId = null;
+                    }
+                }
+
+                return new ScanReplayDeduplicated(
+                    scanId: $replay->scanId,
+                    outcome: $outcome,
+                    field: $this->getName(),
+                    livewireClass: $livewireClass,
+                    livewireId: $livewireId,
+                );
+            },
+        );
+    }
+
+    /**
+     * @return array{passes: bool, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool}
+     */
+    private function runItemAcceptedCallback(string $code, ?ScanReplayContext $replay): array
+    {
+        $outcome = $this->evaluate($this->onItemAcceptedCallback, [
+            'code' => $code,
+            'scanId' => $replay?->scanId,
+            'queuedAt' => $replay?->queuedAt,
+            'replay' => $replay,
+        ], [
+            ScanReplayContext::class => $replay,
+        ]);
+
+        if ($outcome === false) {
+            return ['passes' => false, 'message' => (string) __('filament-qr-code::ui.scan_rejected')];
+        }
+
+        if (is_array($outcome) && array_key_exists('passes', $outcome)) {
+            /** @var array{passes: bool, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
+            return ['message' => null, ...$outcome, 'passes' => (bool) $outcome['passes']];
+        }
+
+        return ['passes' => true, 'message' => null];
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function acceptReplayScope(): array
+    {
+        $scope = $this->getOfflineQueueScope();
+
+        if ($scope !== null) {
+            return [$scope[0], 'collector-accept:'.$scope[1]];
+        }
+
+        $livewireClass = static::class;
+
+        if (isset($this->container)) {
+            try {
+                $livewireClass = $this->getLivewire()::class;
+            } catch (\Throwable) {
+                $livewireClass = static::class;
+            }
+        }
+
+        return [$livewireClass, 'collector-accept:'.$this->getName()];
+    }
 
     /** Accept the same code more than once in the list (browser-side check). */
     public function allowDuplicates(bool|Closure $condition = true): static
@@ -253,12 +404,20 @@ class QrCollector extends Field
         $csvExport = $this->isCsvExportEnabled();
         $collectorMessages = ($maxItems !== null || $csvImport) ? ScanMessages::forCollector() : [];
 
+        $hasItemAccepted = $this->hasOnItemAccepted();
+
         return [
             'allowDuplicates' => $this->isDuplicatesAllowed(),
             'delayBetweenScansMs' => $this->getDelayBetweenScansMs(),
             // $wire proxies every name, so the browser cannot probe for the hook itself.
-            'wireScanHandler' => $this->hostDefinesCollectorScanHandler(),
+            // A fluent onItemAccepted() callback takes precedence over handleCollectorScan().
+            'wireScanHandler' => $hasItemAccepted ? false : $this->hostDefinesCollectorScanHandler(),
             'hasItemRules' => $this->collectorNeedsItemCheck(),
+            ...($hasItemAccepted ? [
+                'itemAcceptHandler' => true,
+                'scanFailedMessage' => ScanMessages::scanFailed(),
+                ...$this->componentKeyPayload(),
+            ] : []),
             ...ScanMessages::forAnnouncements(),
             ...$this->getAnnouncementsScanPayload(),
             ...$this->getAnnouncementComponentKey(),
@@ -355,10 +514,10 @@ class QrCollector extends Field
         $this->rule(fn (): CollectorQuantity => new CollectorQuantity($this));
     }
 
-    /** Queued scans wait for the item check or the host hook; without either there is nothing to queue. */
+    /** Queued scans wait for the item check, onItemAccepted(), or the host hook; without any there is nothing to queue. */
     protected function supportsOfflineQueue(): bool
     {
-        return $this->collectorNeedsItemCheck() || $this->hostDefinesCollectorScanHandler();
+        return $this->collectorNeedsItemCheck() || $this->hasOnItemAccepted() || $this->hostDefinesCollectorScanHandler();
     }
 
     /** A collector with no server work accepts locally, so queue mode shows the banner instead. */

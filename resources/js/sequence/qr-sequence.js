@@ -140,6 +140,7 @@ export default function qrScanSequenceComponent({
         sequenceRoot: null,
         stopObservingOptions: null,
         stopListeningForControls: null,
+        stopListeningForResetEvent: null,
 
         init() {
             this.sequenceRoot = this.$root ?? this.$el;
@@ -155,6 +156,7 @@ export default function qrScanSequenceComponent({
 
             this.setUpOfflineQueue();
             this.registerWithRouter();
+            this.bindResetEvent();
 
             this.stopWatchingVisibility = watchPageVisibility(this, {
                 stop: () => this.stopScanner(),
@@ -200,6 +202,8 @@ export default function qrScanSequenceComponent({
             this.stopObservingOptions = null;
             this.stopListeningForControls?.();
             this.stopListeningForControls = null;
+            this.stopListeningForResetEvent?.();
+            this.stopListeningForResetEvent = null;
             delete (this.$root ?? this.$el).qrScanSequence;
 
             this.unregisterTarget?.();
@@ -919,6 +923,38 @@ export default function qrScanSequenceComponent({
                     },
                 }),
             );
+        },
+
+        bindResetEvent() {
+            this.stopListeningForResetEvent?.();
+            this.stopListeningForResetEvent = null;
+
+            const eventName = this.options.resetOnEvent;
+            if (typeof eventName !== 'string' || eventName === '' || typeof window === 'undefined') {
+                return;
+            }
+
+            const onReset = () => {
+                const kept = {};
+
+                if (this.options.resetOnEventKeepSticky) {
+                    this.fields.forEach(({ key }) => {
+                        const value = this.results[key];
+                        const filled = Array.isArray(value)
+                            ? value.length > 0
+                            : value !== undefined && value !== null && value !== '';
+
+                        if (this.isSticky(key) && filled) {
+                            kept[key] = value;
+                        }
+                    });
+                }
+
+                this.resetTo(kept, { writeState: false });
+            };
+
+            window.addEventListener(eventName, onReset);
+            this.stopListeningForResetEvent = () => window.removeEventListener(eventName, onReset);
         },
 
         resetSequence() {

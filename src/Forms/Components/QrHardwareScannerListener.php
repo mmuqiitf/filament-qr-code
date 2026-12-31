@@ -13,6 +13,7 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasFeedback;
 use Mmuqiitf\FilamentQrCode\Concerns\HasGs1Scan;
 use Mmuqiitf\FilamentQrCode\Concerns\HasHardwareScanner;
 use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
+use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
@@ -47,6 +48,12 @@ class QrHardwareScannerListener extends Component
     protected string|Closure|null $gs1Store = null;
 
     protected bool|Closure $queueWhenOffline = false;
+
+    protected ?int $offlineQueueMaxItems = null;
+
+    protected ?int $offlineQueueTtlMinutes = null;
+
+    protected QueueSubmitGuard|Closure|null $queueSubmitGuard = null;
 
     /**
      * Create a Station Listener routing gun scans into these fields.
@@ -209,6 +216,35 @@ class QrHardwareScannerListener extends Component
         return $this;
     }
 
+    /**
+     * GS1 mode: queue while offline with this listener's own limits (`maxItems`,
+     * `ttlMinutes`) and form submit guard (`submitGuard`). Null falls back to
+     * `qr-code.scan.queue.*`.
+     */
+    public function offlineQueue(?int $maxItems = null, ?int $ttlMinutes = null, QueueSubmitGuard|Closure|null $submitGuard = null): static
+    {
+        $this->queueWhenOffline = true;
+        $this->offlineQueueMaxItems = $maxItems;
+        $this->offlineQueueTtlMinutes = $ttlMinutes;
+
+        if ($submitGuard !== null) {
+            $this->queueSubmitGuard = $submitGuard;
+        }
+
+        return $this;
+    }
+
+    /**
+     * GS1 mode: what a form submit does while this listener holds queued bursts:
+     * Block (default), Warn (confirm first), or Off. Config: `qr-code.scan.queue.submit_guard`.
+     */
+    public function queueSubmitGuard(QueueSubmitGuard|Closure|null $guard): static
+    {
+        $this->queueSubmitGuard = $guard;
+
+        return $this;
+    }
+
     public function shouldQueueWhenOffline(): bool
     {
         return $this->isGs1() && (bool) $this->evaluate($this->queueWhenOffline);
@@ -345,8 +381,16 @@ class QrHardwareScannerListener extends Component
                 $slot .= '|array#'.(string) $record['id'];
             }
 
+            $guard = $this->evaluate($this->queueSubmitGuard);
+
             $payload['offline'] = 'queue';
-            $payload['offlineQueue'] = OfflineQueueOptions::payload(null, null, $livewireClass, $slot);
+            $payload['offlineQueue'] = OfflineQueueOptions::payload(
+                $this->offlineQueueMaxItems,
+                $this->offlineQueueTtlMinutes,
+                $livewireClass,
+                $slot,
+                $guard instanceof QueueSubmitGuard ? $guard : null,
+            );
             $payload = [...$payload, ...ScanMessages::forQueue()];
         }
 

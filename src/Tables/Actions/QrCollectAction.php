@@ -8,6 +8,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
+use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCameraScanning;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCodeNormalization;
 use Mmuqiitf\FilamentQrCode\Concerns\HasCollectorChecks;
@@ -18,6 +19,7 @@ use Mmuqiitf\FilamentQrCode\Concerns\HasScanPayload;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Support\ScanMessages;
+use Mmuqiitf\FilamentQrCode\Support\ScanReplayContext;
 
 class QrCollectAction extends Action
 {
@@ -30,6 +32,10 @@ class QrCollectAction extends Action
     use HasScanPayload;
 
     protected bool|Closure $allowDuplicates = false;
+
+    protected int|Closure $delayBetweenScansMs = 1200;
+
+    protected int|Closure|null $maxItems = null;
 
     protected ?Closure $onItemScanned = null;
 
@@ -90,6 +96,57 @@ class QrCollectAction extends Action
         return $this;
     }
 
+    /** Pause in milliseconds before the next camera scan is accepted. */
+    public function delayBetweenScans(int|Closure $ms): static
+    {
+        $this->delayBetweenScansMs = $ms;
+
+        return $this;
+    }
+
+    /**
+     * Cap how many items the modal collector can hold (enforced client-side;
+     * QrCollectAction is an action with no form state).
+     */
+    public function maxItems(int|Closure|null $max): static
+    {
+        if (is_int($max) && $max < 1) {
+            throw new InvalidArgumentException('QrCollectAction::maxItems() must be at least 1, or null for unlimited.');
+        }
+
+        $this->maxItems = $max;
+
+        return $this;
+    }
+
+    /** Minimum delay in milliseconds between camera scans. */
+    public function getDelayBetweenScansMs(): int
+    {
+        return max(0, (int) $this->evaluate($this->delayBetweenScansMs));
+    }
+
+    /** Maximum number of items allowed in the modal collector, or null when unlimited. */
+    public function getMaxItems(): ?int
+    {
+        $max = $this->evaluate($this->maxItems);
+
+        if ($max === null) {
+            return null;
+        }
+
+        if (! is_int($max) && ! is_numeric($max)) {
+            throw new InvalidArgumentException('QrCollectAction::maxItems() must evaluate to an integer or null.');
+        }
+
+        $value = (int) $max;
+
+        if ($value < 1) {
+            throw new InvalidArgumentException('QrCollectAction::maxItems() must be at least 1, or null for unlimited.');
+        }
+
+        return $value;
+    }
+
     /** Callback run for each collected code. */
     public function onScan(?Closure $callback): static
     {
@@ -103,15 +160,24 @@ class QrCollectAction extends Action
      *
      * The action modal runs in the browser, so host Livewire components
      * should forward each `qr-collector-item-added` window event (or call
-     * `$wire.handleCollectorScan`, when defined) into this method to run
-     * server-side post-processing for the scanned code.
+     * `$wire.handleCollectorScan($code, $scanId, $queuedAt)`, when defined)
+     * into this method to run server-side post-processing.
+     *
+     * `$scanId` and `$queuedAt` are recorded in `QrCodeScanned` context and
+     * passed to `onScan()` without re-locking `ScanLedger`, because
+     * `CollectorHookReplayWindow` already guards `handleCollectorScan()`.
      */
-    public function handleScan(string $code, mixed $livewire = null): mixed
+    public function handleScan(string $code, mixed $livewire = null, ?string $scanId = null, ?string $queuedAt = null): mixed
     {
+        $replay = ScanReplayContext::fromClient($scanId, $queuedAt);
+
         event(new QrCodeScanned(
             code: $code,
             source: 'collect-action',
-            context: ['livewire' => is_object($livewire) ? $livewire::class : null],
+            context: [
+                'livewire' => is_object($livewire) ? $livewire::class : null,
+                ...($replay?->toContext() ?? []),
+            ],
         ));
 
         if ($this->onItemScanned === null) {
@@ -122,6 +188,11 @@ class QrCollectAction extends Action
             'code' => $code,
             'livewire' => $livewire,
             'action' => $this,
+            'scanId' => $replay?->scanId,
+            'queuedAt' => $replay?->queuedAt,
+            'replay' => $replay,
+        ], [
+            ScanReplayContext::class => $replay,
         ]);
     }
 
@@ -156,12 +227,18 @@ class QrCollectAction extends Action
     public function getComponentScanPayload(): array
     {
         $livewire = $this->getLivewire();
+        $maxItems = $this->getMaxItems();
 
         return [
             'allowDuplicates' => $this->isDuplicatesAllowed(),
+            'delayBetweenScansMs' => $this->getDelayBetweenScansMs(),
             // $wire proxies every name, so the browser cannot probe for the hook itself.
             'wireScanHandler' => $livewire !== null && method_exists($livewire, 'handleCollectorScan'),
             ...ScanMessages::forAnnouncements(),
+            ...($maxItems !== null ? [
+                'maxItems' => $maxItems,
+                'maxItemsMessage' => ScanMessages::forCollector()['maxItemsMessage'],
+            ] : []),
             ...($this->collectorNeedsItemCheck() ? [
                 'hasItemRules' => true,
                 'actionName' => $this->getName(),

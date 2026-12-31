@@ -11,6 +11,7 @@ use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Event;
 use Livewire\Component;
 use Livewire\Livewire;
+use Mmuqiitf\FilamentQrCode\Enums\QueueSubmitGuard;
 use Mmuqiitf\FilamentQrCode\Events\QrCodeScanned;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrHardwareScannerListener;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
@@ -115,6 +116,26 @@ it('sends the queue options and messages to the browser only when the listener q
         ->toHaveKeys(['offlineQueue', 'queueSyncedMessage'])
         ->and($payload(true)['offlineQueue'])->toMatchArray(['maxItems' => 200, 'submitGuard' => 'block'])
         ->and($payload(false))->not->toHaveKey('offlineQueue');
+});
+
+it('applies offlineQueue() and queueSubmitGuard() limits in GS1 queue mode', function (): void {
+    $test = Livewire::test(ListenerGs1TestComponent::class);
+    $listener = $test->instance()->form->getComponent(fn ($component): bool => $component instanceof QrHardwareScannerListener);
+
+    $listener->offlineQueue(maxItems: 25, ttlMinutes: 60, submitGuard: QueueSubmitGuard::Warn);
+
+    $payload = $listener->getComponentScanPayload();
+
+    expect($payload['offline'])->toBe('queue')
+        ->and($payload['offlineQueue'])->toMatchArray([
+            'maxItems' => 25,
+            'ttlMinutes' => 60,
+            'submitGuard' => 'warn',
+        ]);
+
+    $listener->queueSubmitGuard(fn (): QueueSubmitGuard => QueueSubmitGuard::Off);
+
+    expect($listener->getComponentScanPayload()['offlineQueue']['submitGuard'])->toBe('off');
 });
 
 it('renders the queue status and its live region only when the listener queues', function (): void {

@@ -3,6 +3,8 @@ import {
     createScanDeduper,
     normalizeCode,
     normalizeScanResult,
+    requestCollectorAccept,
+    requestCollectorNotify,
     requestScanCheck,
     requestSequenceCheck,
 } from '../hardware/scan-pipeline.js';
@@ -354,5 +356,33 @@ describe('requestSequenceCheck', () => {
             step: 'sku',
             message: 'Failed',
         });
+    });
+});
+
+describe('requestCollectorAccept and requestCollectorNotify', () => {
+    it('preserves expired: true so replayer retries keep the original scanId', async () => {
+        const acceptWire = {
+            callSchemaComponentMethod: () => Promise.resolve({ passes: false, expired: true, message: 'Expired' }),
+        };
+        const notifyWire = {
+            handleCollectorScan: () => Promise.resolve({ passes: false, expired: true, message: 'Expired' }),
+        };
+
+        await expect(
+            requestCollectorAccept(acceptWire, {
+                componentKey: 'form.codes',
+                code: 'SKU-1',
+                scanId: 'scan-1',
+                queuedAt: '2026-01-01T00:00:00.000Z',
+            }),
+        ).resolves.toMatchObject({ passes: false, checked: true, expired: true, message: 'Expired' });
+
+        await expect(
+            requestCollectorNotify(notifyWire, {
+                code: 'SKU-1',
+                scanId: 'scan-1',
+                queuedAt: '2026-01-01T00:00:00.000Z',
+            }),
+        ).resolves.toMatchObject({ passes: false, checked: true, expired: true, message: 'Expired' });
     });
 });

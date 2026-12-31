@@ -140,4 +140,5 @@ return [
     'queue_close_warn' => 'Masih ada pindaian yang menunggu dikirim (:count). Jika ditutup sekarang, pengiriman berhenti sampai Anda membukanya lagi. Tetap tutup?',
     'rejection_reasons' => 'Penolakan terbaru',
     'fake_scan_accepted' => 'Diterima: :code',
+    'sticky_step' => 'Disimpan untuk pindaian berikutnya',
 ];

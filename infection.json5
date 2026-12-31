@@ -13,6 +13,7 @@
             "Forms",
             "Infolists",
             "Tables",
+            "Testing",
             "View",
             "FilamentQrCodePlugin.php",
             "FilamentQrCodeServiceProvider.php"
