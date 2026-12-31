@@ -72,6 +72,11 @@ class QrCollector extends Field
      * method on this collector so each scan runs through a single funnel.
      * Receives `$code`, `$scanId`, `$queuedAt`, and `$replay`.
      * Return `false` or `['passes' => false, 'message' => '...']` to reject.
+     *
+     * Note: outside `queueWhenOffline()`, the callback runs after the browser
+     * adds the item locally (matching `handleCollectorScan()`); pair with
+     * `validateItemUsing()` / `itemRules()` or `queueWhenOffline()` to block
+     * rejected codes from entering the list.
      */
     public function onItemAccepted(?Closure $callback): static
     {
@@ -177,7 +182,7 @@ class QrCollector extends Field
 
         if (is_array($outcome) && array_key_exists('passes', $outcome)) {
             /** @var array{passes: bool, message: ?string, duplicate?: bool, in_flight?: bool, ledger_unavailable?: bool} */
-            return ['message' => null, ...$outcome];
+            return ['message' => null, ...$outcome, 'passes' => (bool) $outcome['passes']];
         }
 
         return ['passes' => true, 'message' => null];

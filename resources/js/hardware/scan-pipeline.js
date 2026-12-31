@@ -272,7 +272,7 @@ export function requestCollectorAccept(wire, { componentKey, code, scanId = null
         errorLabel: 'QR collector accept failed:',
         normalize: (answer) => {
             if (answer && typeof answer === 'object' && answer.passes === false) {
-                return {
+                const rejected = {
                     passes: false,
                     code,
                     message: typeof answer.message === 'string' ? answer.message : null,
@@ -282,6 +282,10 @@ export function requestCollectorAccept(wire, { componentKey, code, scanId = null
                     inFlight: answer.in_flight === true,
                     ledgerUnavailable: answer.ledger_unavailable === true,
                 };
+
+                if (answer.expired === true) rejected.expired = true;
+
+                return rejected;
             }
 
             if (answer === null || typeof answer !== 'object' || typeof answer.passes !== 'boolean') {
@@ -318,7 +322,7 @@ export async function requestCollectorNotify(wire, { code, scanId, queuedAt = nu
             : await wire.handleCollectorScan(code, scanId);
 
         if (answer && typeof answer === 'object' && answer.passes === false) {
-            return {
+            const rejected = {
                 passes: false,
                 code,
                 message: typeof answer.message === 'string' ? answer.message : null,
@@ -328,6 +332,10 @@ export async function requestCollectorNotify(wire, { code, scanId, queuedAt = nu
                 inFlight: answer.in_flight === true,
                 ledgerUnavailable: answer.ledger_unavailable === true,
             };
+
+            if (answer.expired === true) rejected.expired = true;
+
+            return rejected;
         }
 
         return {

@@ -935,24 +935,22 @@ export default function qrScanSequenceComponent({
             }
 
             const onReset = () => {
+                const kept = {};
+
                 if (this.options.resetOnEventKeepSticky) {
-                    const kept = {};
                     this.fields.forEach(({ key }) => {
-                        if (
-                            this.isSticky(key) &&
-                            this.results[key] !== undefined &&
-                            this.results[key] !== null &&
-                            this.results[key] !== ''
-                        ) {
-                            kept[key] = this.results[key];
+                        const value = this.results[key];
+                        const filled = Array.isArray(value)
+                            ? value.length > 0
+                            : value !== undefined && value !== null && value !== '';
+
+                        if (this.isSticky(key) && filled) {
+                            kept[key] = value;
                         }
                     });
-                    this.resetTo(kept, { writeState: false });
-
-                    return;
                 }
 
-                this.resetSequence();
+                this.resetTo(kept, { writeState: false });
             };
 
             window.addEventListener(eventName, onReset);

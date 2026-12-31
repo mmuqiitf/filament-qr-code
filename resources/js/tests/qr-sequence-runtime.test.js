@@ -402,10 +402,20 @@ describe('QrScanSequence control API', () => {
 
         sequence.setOptions({ resetOnEvent: 'order-cleared', resetOnEventKeepSticky: false });
         sequence.results = { po: 'PO-2', sku: 'SKU-2' };
+        sequence.isCompleted = true;
+        sequence.isPaused = true;
         window.dispatchEvent(new CustomEvent('order-saved'));
         expect(sequence.results).toEqual({ po: 'PO-2', sku: 'SKU-2' });
 
         window.dispatchEvent(new CustomEvent('order-cleared'));
         expect(sequence.results).toEqual({});
+        expect(sequence.isCompleted).toBe(false);
+        expect(sequence.isPaused).toBe(false);
+
+        // Removing resetOnEvent via replaceRenderedOptions detaches the listener.
+        sequence.results = { po: 'PO-3' };
+        sequence.replaceRenderedOptions(basePayload({ values: { po: 'PO-3' } }));
+        window.dispatchEvent(new CustomEvent('order-cleared'));
+        expect(sequence.results).toEqual({ po: 'PO-3' });
     });
 });

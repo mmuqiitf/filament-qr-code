@@ -131,6 +131,10 @@ class CollectorFluentAcceptHost extends Component implements HasForms
                             return ['passes' => false, 'message' => 'Denied by callback.'];
                         }
 
+                        if ($code === 'TRUTHY') {
+                            return ['passes' => 1];
+                        }
+
                         $this->accepted[] = $code;
 
                         return true;
@@ -181,6 +185,10 @@ it('prioritizes fluent onItemAccepted(), enables offline queue, and deduplicates
     ScanTestHelper::acceptCollectorItem($test, 'codes', 'REJECT')
         ->assertReturned(['passes' => false, 'message' => 'Denied by callback.'])
         ->assertSet('accepted', ['SKU-1']);
+
+    // Non-boolean passes values are normalized to bool so the replayer never retries forever.
+    ScanTestHelper::acceptCollectorItem($test, 'codes', 'TRUTHY')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === true && $result['message'] === null);
 
     Event::assertDispatched(ScanReplayDeduplicated::class, fn (ScanReplayDeduplicated $event): bool => $event->scanId === $scanId);
 });

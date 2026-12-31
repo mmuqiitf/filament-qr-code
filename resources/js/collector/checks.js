@@ -26,9 +26,15 @@ export function collectorChecksMixin({
 }) {
     return {
         notifyAddedChannel(code, item) {
-            if (itemAcceptHandler && componentKey && this.$wire) {
-                requestCollectorAccept(this.$wire, { componentKey, code });
-            } else if (wireScanHandler && this.$wire) {
+            if (itemAcceptHandler) {
+                if (componentKey && this.$wire) {
+                    requestCollectorAccept(this.$wire, { componentKey, code });
+                }
+
+                return;
+            }
+
+            if (wireScanHandler && this.$wire) {
                 this.$wire.handleCollectorScan(code);
             } else {
                 this.notifyItemAddedEvent(code, item);

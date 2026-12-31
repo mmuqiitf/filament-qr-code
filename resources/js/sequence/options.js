@@ -44,7 +44,15 @@ export function sequenceOptionsMixin() {
                 return;
             }
 
-            this.setOptions({ scanRegion: null, multiCode: false, decoder: 'auto', wasmUrl: null, ...rendered });
+            this.setOptions({
+                scanRegion: null,
+                multiCode: false,
+                decoder: 'auto',
+                wasmUrl: null,
+                resetOnEvent: null,
+                resetOnEventKeepSticky: false,
+                ...rendered,
+            });
         },
 
         // Options wait for a running check; the step list waits for the round to end.

@@ -71,6 +71,14 @@ describe('collector server-notify channel', () => {
         });
         expect(wire.handleCollectorScan).not.toHaveBeenCalled();
         expect(dispatched).toEqual([]);
+
+        // Missing componentKey with itemAcceptHandler must still not fall back to handleCollectorScan or window events.
+        const keyless = makeCollector({ itemAcceptHandler: true, wireScanHandler: true, componentKey: null });
+        keyless.$wire = { handleCollectorScan: vi.fn(), callSchemaComponentMethod: vi.fn(), set: vi.fn() };
+        keyless.handleDetectedCode('PRD-10');
+        expect(keyless.$wire.handleCollectorScan).not.toHaveBeenCalled();
+        expect(keyless.$wire.callSchemaComponentMethod).not.toHaveBeenCalled();
+        expect(dispatched).toEqual([]);
     });
 
     it('uses the window event with a real Livewire $wire proxy when the host has no hook (#35)', () => {

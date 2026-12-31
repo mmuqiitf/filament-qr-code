@@ -83,7 +83,7 @@ final class ScanTestHelper
             $test,
             $schema,
             static fn (Component $component): bool => $component instanceof QrScanSequence
-                && ($key === null || $component->getKey() === $key || $component->getStatePath() === $key),
+                && ($key === null || $component->getKey() === $key || ($component->hasStatePath() && $component->getStatePath() === $key)),
             $key === null
                 ? "QrScanSequence not found on schema [{$schema}]."
                 : "QrScanSequence [{$key}] not found on schema [{$schema}].",
