@@ -281,14 +281,31 @@ export function scannerModalMixin({ getStorageKey }) {
             }
 
             for (const code of decodedCodes) {
-                if (this.isPaused) break;
+                if (this.isPaused) {
+                    break;
+                }
+
                 const result = await this.handleScanResult(code, 'upload');
-                if (result?.ignored || result?.passes === false) {
-                    return;
+                if (result?.ignored || (result?.passes === false && !result?.queued)) {
+                    break;
                 }
             }
-            if (!this.options.keepCameraOpen && !this.isPaused) {
-                this.closeScannerModal();
+
+            if (this.isPaused) {
+                return;
+            }
+
+            if (!this.options.keepCameraOpen) {
+                if (this.isModalOpen) {
+                    this.closeScannerModal();
+                }
+
+                return;
+            }
+
+            if (resumeCamera && this.isModalOpen) {
+                this.pendingFlash = null;
+                await this.startScan();
             }
         },
     };
