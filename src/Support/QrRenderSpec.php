@@ -103,6 +103,9 @@ final class QrRenderSpec
      */
     public function toSignedParams(string $data): array
     {
+        $hasLogo = $this->logoPath !== null && $this->logoPath !== '';
+        $logoToken = $hasLogo ? LogoPathGuard::encodeToken($this->logoPath) : null;
+
         return array_filter([
             'data' => $data,
             'size' => $this->size,
@@ -111,8 +114,9 @@ final class QrRenderSpec
             'foreground' => $this->foreground,
             'background' => $this->background,
             'ec' => $this->errorCorrection,
-            'logo' => $this->logoPath,
-            'logoSize' => $this->logoPath !== null && $this->logoPath !== '' ? $this->logoSize : null,
+            'logoToken' => $logoToken,
+            'logo' => $hasLogo && $logoToken === null ? $this->logoPath : null,
+            'logoSize' => $hasLogo ? $this->logoSize : null,
             'caption' => $this->caption,
         ], fn ($value) => $value !== null && $value !== '');
     }
@@ -122,9 +126,13 @@ final class QrRenderSpec
      */
     public static function fromSignedParams(array $validated): self
     {
-        $logo = isset($validated['logo']) && is_string($validated['logo']) && $validated['logo'] !== ''
-            ? $validated['logo']
-            : null;
+        $logo = null;
+
+        if (isset($validated['logoToken']) && is_string($validated['logoToken']) && $validated['logoToken'] !== '') {
+            $logo = LogoPathGuard::decodeToken($validated['logoToken']);
+        } elseif (isset($validated['logo']) && is_string($validated['logo']) && $validated['logo'] !== '') {
+            $logo = $validated['logo'];
+        }
 
         $caption = isset($validated['caption']) && is_string($validated['caption']) && $validated['caption'] !== ''
             ? $validated['caption']

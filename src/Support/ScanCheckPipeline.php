@@ -14,6 +14,7 @@ use InvalidArgumentException;
 use Mmuqiitf\FilamentQrCode\Contracts\ScanCheckStage;
 use Mmuqiitf\FilamentQrCode\Enums\ScanInput;
 use Mmuqiitf\FilamentQrCode\Exceptions\ScanReplayInFlightException;
+use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Throwable;
 
 /**
@@ -146,6 +147,7 @@ final readonly class ScanCheckPipeline
             component: $this->component,
             step: ($context['step'] ?? null) instanceof ScanStep ? $context['step'] : null,
             values: is_array($context['values'] ?? null) ? $context['values'] : [],
+            gs1: ($context['gs1'] ?? null) instanceof ElementString ? $context['gs1'] : null,
         );
 
         foreach ($this->stages as $stage) {
@@ -196,7 +198,13 @@ final readonly class ScanCheckPipeline
             : null;
 
         if ($record === null && $this->lookupResolver !== null) {
-            $resolved = $evaluate($this->lookupResolver, [...$context, 'code' => $code, 'source' => $source], [ScanInput::class => $source]);
+            $typed = [ScanInput::class => $source];
+
+            if (array_key_exists('gs1', $context)) {
+                $typed[ElementString::class] = $context['gs1'] instanceof ElementString ? $context['gs1'] : null;
+            }
+
+            $resolved = $evaluate($this->lookupResolver, [...$context, 'code' => $code, 'source' => $source], $typed);
             $record = $resolved === false ? null : $resolved;
         }
 
@@ -232,14 +240,18 @@ final readonly class ScanCheckPipeline
     private function runClosures(string $code, ?ScanInput $source, mixed $record, Closure $evaluate, array $context): ?ScanResult
     {
         foreach ($this->closures as $check) {
+            $typed = [ScanInput::class => $source];
+
+            if (array_key_exists('gs1', $context)) {
+                $typed[ElementString::class] = $context['gs1'] instanceof ElementString ? $context['gs1'] : null;
+            }
+
             $outcome = $evaluate($check, [
                 ...$context,
                 'code' => $code,
                 'record' => $record,
                 'source' => $source,
-            ], [
-                ScanInput::class => $source,
-            ]);
+            ], $typed);
 
             if ($outcome === false) {
                 return ScanResult::reject($code, $source, $this->message('filament-qr-code::ui.scan_rejected', 'This code was rejected.'));

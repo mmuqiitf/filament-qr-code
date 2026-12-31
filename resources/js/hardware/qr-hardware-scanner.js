@@ -240,6 +240,7 @@ export function qrHardwareScannerListenerComponent({
     fallbackToAnyInput = true,
     fallbackExcludeSearchAndPassword = false,
     gs1 = false,
+    lookup = false,
     componentKey = null,
     scanFailedMessage = null,
     offline = 'off',
@@ -250,8 +251,11 @@ export function qrHardwareScannerListenerComponent({
     const SCANNABLE_SELECTOR =
         'input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea';
 
-    // GS1 mode: the server parses each burst and fills the mapped fields.
+    // GS1 or headless lookup mode: the server checks each burst in one call.
     const checksGs1 = Boolean(gs1 && componentKey);
+    const checksLookup = Boolean(!checksGs1 && lookup && componentKey);
+    const checksServer = checksGs1 || checksLookup;
+    const serverMethod = checksGs1 ? 'handleGs1Scan' : 'handleLookupScan';
 
     return {
         ...announcerMixin(),
@@ -263,14 +267,14 @@ export function qrHardwareScannerListenerComponent({
         init() {
             trackGlobalListener(1);
 
-            // GS1 bursts queue while the server cannot be reached (queueWhenOffline()).
-            if (checksGs1 && offline === 'queue' && this.$wire) {
+            // GS1 / lookup bursts queue while the server cannot be reached (queueWhenOffline()).
+            if (checksServer && offline === 'queue' && this.$wire) {
                 const queue = createScanQueue({
                     options: { offlineQueue },
                     wire: this.$wire,
                     componentKey,
                     scanFailedMessage,
-                    method: 'handleGs1Scan',
+                    method: serverMethod,
                     single: () => false,
                     ...this.queueHandlers(),
                     onSettled: (entry, result) => {
@@ -301,7 +305,7 @@ export function qrHardwareScannerListenerComponent({
                     preventSubmit,
                 },
                 candidates: () =>
-                    checksGs1
+                    checksServer
                         ? [this.$root ?? this.$el]
                         : this.registeredFields
                               .map((fieldName) => this.findFieldElement(fieldName))
@@ -343,11 +347,11 @@ export function qrHardwareScannerListenerComponent({
             let result = null;
 
             try {
-                result = await this.$wire.callSchemaComponentMethod(componentKey, 'handleGs1Scan', {
+                result = await this.$wire.callSchemaComponentMethod(componentKey, serverMethod, {
                     code: scannedValue,
                 });
             } catch (error) {
-                console.error('GS1 scan check failed:', error);
+                console.error(checksGs1 ? 'GS1 scan check failed:' : 'Lookup scan check failed:', error);
             }
 
             return this.applyGs1Result(result, scannedValue);
@@ -397,7 +401,7 @@ export function qrHardwareScannerListenerComponent({
                 source: 'hardware',
                 scanFailedMessage,
                 scanId,
-                method: 'handleGs1Scan',
+                method: serverMethod,
             });
 
             if (result.failure === 'session_expired' || result.failure === 'unauthorized') {
@@ -446,7 +450,15 @@ export function qrHardwareScannerListenerComponent({
 
             window.dispatchEvent(
                 new CustomEvent('qr-hardware-scanned', {
-                    detail: { value: result?.code ?? scannedValue, field: null, gs1: true, ...extra },
+                    detail: checksGs1
+                        ? { value: result?.code ?? scannedValue, field: null, gs1: true, ...extra }
+                        : {
+                              value: result?.code ?? scannedValue,
+                              field: null,
+                              lookup: true,
+                              recordKey: result?.recordKey ?? result?.record_key ?? null,
+                              ...extra,
+                          },
                 }),
             );
 
@@ -454,7 +466,7 @@ export function qrHardwareScannerListenerComponent({
         },
 
         handleGlobalScan(scannedValue, preferredInput = null, origin = null, { emitUnrouted = true } = {}) {
-            if (checksGs1 && this.$wire) {
+            if (checksServer && this.$wire) {
                 return this.handleGs1Scan(scannedValue);
             }
 

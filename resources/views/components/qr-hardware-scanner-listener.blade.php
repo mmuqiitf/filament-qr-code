@@ -1,15 +1,16 @@
 @php
     $scanPayload = $getScanPayload();
+    $usesServerChecks = $isGs1() || $hasLookup();
 @endphp
 
 <div
     x-data="qrHardwareScannerListener({
         ...@js($scanPayload)
     })"
-    @class(['hidden' => ! $isGs1()])
+    @class(['hidden' => ! $usesServerChecks])
 >
-    @if ($isGs1())
-        {{-- GS1 mode: why the last label was refused --}}
+    @if ($usesServerChecks)
+        {{-- GS1 / lookup mode: why the last burst was refused --}}
         <p
             data-qr-part="listener.status"
             x-show="rejectionMessage !== ''"

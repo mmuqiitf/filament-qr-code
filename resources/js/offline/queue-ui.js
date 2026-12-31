@@ -441,6 +441,64 @@ export function offlineQueueUiMixin() {
             this.focusAfterQueueAction();
         },
 
+        retryAllFailed() {
+            const entries = [...(this.offlineQueue?.queue.failed() ?? [])];
+
+            if (entries.length === 0) return;
+
+            let requeued = 0;
+
+            for (const entry of entries) {
+                const held = this.holdForQueue(retryPayloadForFailed(entry), { kick: false, silent: true });
+
+                if (!held.ok) {
+                    this.queueAnnounce(this.offlineQueue.fullMessage);
+                    break;
+                }
+
+                this.offlineQueue.queue.removeFailed(entry.id);
+                requeued++;
+            }
+
+            this.refreshQueueView();
+            if (this.failedScans.length === 0) this.failedOpen = false;
+
+            const authPaused = this.queuePaused === 'session_expired' || this.queuePaused === 'unauthorized';
+
+            if (requeued > 0 && !this.directSend && !authPaused) {
+                this.offlineQueue.kick();
+            }
+
+            this.focusAfterQueueAction();
+        },
+
+        discardAllFailed() {
+            const entries = [...(this.offlineQueue?.queue.failed() ?? [])];
+
+            if (entries.length === 0) return;
+
+            const field = this.queueFieldName();
+
+            for (const entry of entries) {
+                this.offlineQueue.queue.remove(entry.id);
+                window.dispatchEvent(
+                    new CustomEvent('qr-scan-queue-dropped', {
+                        detail: {
+                            value: entry.code,
+                            field,
+                            source: entry.source,
+                            scanId: entry.id,
+                            reason: 'discarded',
+                        },
+                    }),
+                );
+            }
+
+            this.refreshQueueView();
+            this.failedOpen = false;
+            this.focusAfterQueueAction();
+        },
+
         toggleFailed() {
             this.failedOpen = !this.failedOpen;
         },

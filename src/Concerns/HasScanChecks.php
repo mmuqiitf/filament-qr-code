@@ -157,7 +157,18 @@ trait HasScanChecks
             $source,
             fn (Closure $closure, array $named = [], array $typed = []): mixed => $this->evaluate($closure, $named, $typed),
             $this->getScanAttributeLabel(),
+            $this->scanCheckContext(),
         );
+    }
+
+    /**
+     * Extra context injections passed into scan check closures and stages.
+     *
+     * @return array<string, mixed>
+     */
+    protected function scanCheckContext(): array
+    {
+        return [];
     }
 
     /**

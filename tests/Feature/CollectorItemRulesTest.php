@@ -186,3 +186,41 @@ it('catches ValidationException from validateItemUsing and still rejects invalid
         ->and($imported['rejected'])->toHaveCount(1)
         ->and($imported['rejected'][0]['reason'])->toBe('Custom bag rejection.');
 });
+
+class ReportAllInvalidFormComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    public bool $reportAll = false;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                QrCollector::make('codes')
+                    ->itemRules(['regex:/^PRD-\d+$/'])
+                    ->reportAllInvalid(fn (): bool => $this->reportAll),
+            ])
+            ->statePath('data');
+    }
+}
+
+it('reports only the first invalid code by default and joins every failure when reportAllInvalid is enabled', function () {
+    $default = Livewire::test(ReportAllInvalidFormComponent::class)
+        ->set('data.codes', ['BAD-1', 'PRD-2', 'BAD-2'])
+        ->call('submit');
+
+    $defaultMessage = $default->errors()->first('data.codes');
+    expect($defaultMessage)->not->toBeEmpty()
+        ->and($defaultMessage)->not->toContain('BAD-2');
+
+    $reportAll = Livewire::test(ReportAllInvalidFormComponent::class)
+        ->set('reportAll', true)
+        ->set('data.codes', ['BAD-1', ['unexpected' => 'array'], 'PRD-2', 'BAD-2'])
+        ->call('submit');
+
+    $joinedMessage = $reportAll->errors()->first('data.codes');
+    expect($joinedMessage)->toContain('BAD-1:')
+        ->and($joinedMessage)->toContain(__('filament-qr-code::ui.scan_rejected'))
+        ->and($joinedMessage)->toContain('BAD-2:');
+});

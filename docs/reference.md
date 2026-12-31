@@ -156,7 +156,7 @@ Every key of `qr-code.sequence`; each has a per-component setter that wins over 
 
 ### `generator`
 
-`size` (300), `margin` (2), `format` (`svg`), `foreground_color`, `background_color`, `error_correction` (`M`), `cache_ttl` (86400; `null` = forever, `false` = L2 off), `cache_store` (`null` = default store), `logo_base_paths` (`null` = any readable path; a list of directories logos must live in — see [Image route security](generating.md#image-route-security)).
+`size` (300), `margin` (2), `format` (`svg`), `foreground_color`, `background_color`, `error_correction` (`M`), `cache_ttl` (86400; `null` = forever, `false` = L2 off), `cache_store` (`null` = default store), `logo_base_paths` (`null` = any readable path; a list of directories logos must live in — see [Image route security](generating.md#image-route-security)), `font_base_paths` (`null` = any readable `.ttf`/`.otf`/`.ttc` font path; set a list of allowed directories to restrict custom overlay/barcode fonts).
 
 ### `image_route`
 
@@ -179,6 +179,7 @@ Every key of `qr-code.sequence`; each has a per-component setter that wins over 
 | --------- | ------- | ------- |
 | `enabled` | `false` | log every server-observed scan (`QrCodeScanned`) — see [Audit scans](customizing.md#audit-scans) |
 | `channel` | `null`  | log channel for the audit lines; `null` uses the default stack |
+| `redactor` | `null` | optional invokable class-string receiving `($payload, $event)` and returning the redacted array (`config:cache`-safe) |
 
 ---
 

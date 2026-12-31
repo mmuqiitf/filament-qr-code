@@ -50,14 +50,30 @@ Run `php artisan filament:assets`. The updated JavaScript, CSS, and Blade views 
 
 ## Preparing for 2.0
 
-These breaking defaults and changes are planned for `2.0` (none change in `1.6.x`). Run `php artisan qr-code:doctor --2.0` to spot settings that will tighten:
+These breaking defaults and changes are planned for `2.0` (none change in `1.7.x`). Run `php artisan qr-code:doctor --2.0` to spot settings that will tighten:
 
 - `hardware_scanner.fallback_to_any_input` will default to `false` (use `fallbackToAnyInput(true)` to keep the old behavior, or `fallbackExcludeSearchAndPassword()` in `1.x`).
 - `generator.logo_base_paths` will default to `[storage_path('app/qr-logos')]`.
 - `image_route.ttl`, `image_route.throttle`, and `image_route.strict_colors` will default to finite expiration, rate limiting, and `#rrggbb` (`true`).
 - `QrCollector` will reject invalid codes by default (`keepInvalid()` stays opt-in).
 - `Support\QrZipArchive` (`@internal`, `@deprecated`) is scheduled for removal in favor of `Rendering\QrZipArchiver::pack()`.
-- `zxing-wasm` will replace `html5-qrcode` as the default non-native camera decoder fallback in `2.0`, while `html5-qrcode` remains selectable via `CameraDecoder::Html5Qrcode` (requires `php artisan vendor:publish --tag=filament-qr-code-wasm` and `script-src 'wasm-unsafe-eval'`). `chillerlan/php-qrcode` was evaluated and remains a no-go for `1.x`.
+- `zxing-wasm` will replace `html5-qrcode` as the default non-native camera decoder fallback in `2.0`, while `html5-qrcode` remains selectable via `CameraDecoder::Html5Qrcode`. `chillerlan/php-qrcode` was evaluated and remains a no-go for `1.x`.
+
+### `zxing-wasm` migration checklist (opt-in in `1.6+`, default in `2.0`)
+
+1. Publish the WebAssembly binary: `php artisan vendor:publish --tag=filament-qr-code-wasm` (or set `qr-code.camera.zxing_wasm_url` to a hosted URL).
+2. Allow `'wasm-unsafe-eval'` in your `script-src` Content Security Policy header.
+3. Opt in globally with `qr-code.camera.decoder => 'zxing-wasm'` or per component with `->decoder(CameraDecoder::ZxingWasm)`.
+4. Run `php artisan qr-code:doctor --2.0` to verify asset freshness, MIME/CSP notes, and URL scheme safety.
+5. See [docs/recipes/zxing-wasm-decoder.md](docs/recipes/zxing-wasm-decoder.md) for custom bundling and troubleshooting.
+
+### Published views check for `1.7`
+
+If you published any of these views, sync them with the package copies to pick up `1.7` controls and accessibility updates:
+
+- `components/offline-queue-status.blade.php` (**Retry all** / **Discard all** bulk controls for failed scans)
+- `components/qr-hardware-scanner-listener.blade.php` (inline rejection status in headless `lookup()` mode)
+- `components/sequence/step.blade.php` and `components/sequence/step-chip.blade.php` (sticky step indicator)
 
 ## From 1.4.2 to 1.4.3
 

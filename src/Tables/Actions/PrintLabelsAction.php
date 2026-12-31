@@ -34,7 +34,7 @@ class PrintLabelsAction extends Action
                 return;
             }
 
-            $livewire->js('window.open('.json_encode($url).', "_blank")');
+            $this->openPrintSheet($livewire, $url);
         });
     }
 }

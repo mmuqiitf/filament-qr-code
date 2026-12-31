@@ -20,6 +20,7 @@ final class EnvironmentChecks
         $this->systemFonts($report);
         $this->secureContext($report);
         $this->cacheStore($report);
+        $this->labelSheetStore($report);
     }
 
     public function imageBackend(DoctorReport $report): void
@@ -87,5 +88,20 @@ final class EnvironmentChecks
         } catch (Throwable) {
             $report->warn('Persistent QR cache store is unreachable: renders fall back to per-request caching.');
         }
+    }
+
+    public function labelSheetStore(DoctorReport $report): void
+    {
+        $defaultStore = config('cache.default');
+        $storeName = is_string($defaultStore) && $defaultStore !== '' ? $defaultStore : 'default';
+        $driver = config("cache.stores.{$storeName}.driver");
+
+        if (in_array($driver, ['array', 'null'], true)) {
+            $report->warn("Label print sheets use the default cache store [{$storeName}] ({$driver} driver), which forgets sheets between requests; configure a shared persistent default cache store for PrintLabelsAction.");
+
+            return;
+        }
+
+        $report->pass("Label print sheet cache store [{$storeName}] persists across requests.");
     }
 }

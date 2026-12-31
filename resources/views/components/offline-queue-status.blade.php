@@ -48,6 +48,15 @@
         <x-filament::icon :icon="\Filament\Support\Icons\Heroicon::ChevronDown" :size="\Filament\Support\Enums\IconSize::Medium" class="fi-qr-queue-chevron" aria-hidden="true" />
     </button>
 
+    <div data-qr-part="queue.failed-bulk" class="fi-qr-queue-failed-actions fi-qr-queue-failed-bulk" x-show="failedOpen && failedScans.length > 1" x-cloak>
+        <button type="button" class="fi-qr-queue-link" @click="retryAllFailed()">
+            {{ __('filament-qr-code::ui.queue_retry_all') }}
+        </button>
+        <button type="button" class="fi-qr-queue-link fi-qr-queue-link-danger" @click="discardAllFailed()">
+            {{ __('filament-qr-code::ui.queue_discard_all') }}
+        </button>
+    </div>
+
     <ul data-qr-part="queue.failed" class="fi-qr-queue-failed" x-bind:id="$id('qr-queue-failed')" x-show="failedOpen && failedScans.length > 0" x-cloak>
         <template x-for="entry in failedScans" :key="entry.id">
             <li data-qr-part="queue.failed-item" x-bind:data-scan-id="entry.id">

@@ -9,6 +9,7 @@ use Mmuqiitf\FilamentQrCode\Enums\CameraDecoder;
 use Mmuqiitf\FilamentQrCode\Enums\OfflineMode;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Enums\ScannerPreset;
+use Mmuqiitf\FilamentQrCode\Support\FontPathGuard;
 use Mmuqiitf\FilamentQrCode\Support\LogoPathGuard;
 use Mmuqiitf\FilamentQrCode\Support\ScanRegion;
 use Throwable;
@@ -189,6 +190,12 @@ final class RouteAndConfigChecks
             $problems++;
         }
 
+        $redactor = config('qr-code.audit.redactor');
+        if ($redactor !== null && (! is_string($redactor) || ! class_exists($redactor) || ! method_exists($redactor, '__invoke'))) {
+            $report->warn('qr-code.audit.redactor must be an invokable class-string or null.');
+            $problems++;
+        }
+
         return $problems;
     }
 
@@ -220,6 +227,24 @@ final class RouteAndConfigChecks
                 $strict20 ? $report->fail($message) : $report->warn($message);
             } elseif ($missing === []) {
                 $report->pass('Logos restricted to qr-code.generator.logo_base_paths.');
+            }
+        }
+
+        $fontBasePaths = FontPathGuard::basePaths();
+
+        if ($fontBasePaths !== null) {
+            $missingFonts = array_filter($fontBasePaths, fn (string $path): bool => ! is_dir($path));
+
+            foreach ($missingFonts as $path) {
+                $message = "Font base path does not exist: {$path}";
+                $strict20 ? $report->fail($message) : $report->warn($message);
+            }
+
+            if ($fontBasePaths === []) {
+                $message = 'qr-code.generator.font_base_paths is empty: every custom font file will be skipped.';
+                $strict20 ? $report->fail($message) : $report->warn($message);
+            } elseif ($missingFonts === []) {
+                $report->pass('Custom fonts restricted to qr-code.generator.font_base_paths.');
             }
         }
 

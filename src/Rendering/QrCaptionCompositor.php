@@ -7,6 +7,7 @@ namespace Mmuqiitf\FilamentQrCode\Rendering;
 use Imagick;
 use ImagickDraw;
 use ImagickPixel;
+use Mmuqiitf\FilamentQrCode\Support\FontPathGuard;
 
 /**
  * Adds a caption strip under rendered PNG bytes, widening the canvas when the
@@ -60,8 +61,16 @@ final class QrCaptionCompositor
         $draw->setFillColor(new ImagickPixel(HexColor::normalize($fontColor)));
         $draw->setTextAlignment(Imagick::ALIGN_CENTER);
 
-        if ($fontPath !== null && ! str_contains($fontPath, '://') && is_file($fontPath)) {
-            $draw->setFont($fontPath);
+        if ($fontPath !== null && $fontPath !== '' && ! str_contains($fontPath, '://')) {
+            if (! FontPathGuard::allows($fontPath)) {
+                if (function_exists('logger')) {
+                    logger()->warning('filament-qr-code: skipped font outside qr-code.generator.font_base_paths.', [
+                        'path' => $fontPath,
+                    ]);
+                }
+            } elseif (is_file($fontPath)) {
+                $draw->setFont($fontPath);
+            }
         }
 
         $metrics = $imagick->queryFontMetrics($draw, $text);

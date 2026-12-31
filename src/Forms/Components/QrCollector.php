@@ -64,6 +64,8 @@ class QrCollector extends Field
 
     protected bool $hasRegisteredQuantityRule = false;
 
+    protected bool|Closure $reportAllInvalid = false;
+
     protected ?Closure $onItemAcceptedCallback = null;
 
     /**
@@ -208,6 +210,24 @@ class QrCollector extends Field
         }
 
         return [$livewireClass, 'collector-accept:'.$this->getName()];
+    }
+
+    /**
+     * Opt-in submit validation mode: report every invalid collected item in
+     * one joined summary message instead of stopping at the first failure.
+     * Defaults to `false` in `1.x`.
+     */
+    public function reportAllInvalid(bool|Closure $condition = true): static
+    {
+        $this->reportAllInvalid = $condition;
+
+        return $this;
+    }
+
+    /** Whether submit validation reports all invalid collected items. */
+    public function shouldReportAllInvalid(): bool
+    {
+        return (bool) $this->evaluate($this->reportAllInvalid);
     }
 
     /** Accept the same code more than once in the list (browser-side check). */

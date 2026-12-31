@@ -33,6 +33,7 @@ class QrImageController
             'foreground' => ['sometimes', 'string', 'max:7', 'regex:/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
             'background' => ['sometimes', 'string', 'max:7', 'regex:/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
             'ec' => ['sometimes', 'nullable', 'string', 'in:L,M,Q,H'],
+            'logoToken' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'logo' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'logoSize' => ['sometimes', 'integer', 'min:10', 'max:200'],
             'caption' => ['sometimes', 'nullable', 'string', 'max:500'],
@@ -47,6 +48,12 @@ class QrImageController
 
         ImageRouteSupport::assertStrictColors($validated);
         $data = ImageRouteSupport::requireData($validated);
+
+        if (isset($validated['logoToken']) && is_string($validated['logoToken']) && $validated['logoToken'] !== '') {
+            if (LogoPathGuard::decodeToken($validated['logoToken']) === null) {
+                abort(422, 'The logo token is invalid.');
+            }
+        }
 
         $spec = QrRenderSpec::fromSignedParams($validated);
 

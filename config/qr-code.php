@@ -222,6 +222,9 @@ return [
         // Directories logo files must live in (realpath-checked, symlinks
         // resolved). null = allow any readable path (1.0.0 behaviour).
         'logo_base_paths' => null, // e.g. [storage_path('app/qr-logos')]
+        // Directories custom TrueType/OpenType font files must live in
+        // (realpath-checked, .ttf/.otf/.ttc). null = allow any readable path (1.x default).
+        'font_base_paths' => null, // e.g. [storage_path('app/qr-fonts')]
     ],
 
     /*
@@ -273,5 +276,9 @@ return [
     'audit' => [
         'enabled' => false,
         'channel' => null, // null = default log stack
+        // Optional invokable class-string that receives the audit log payload
+        // array and returns the redacted array (cache-safe for config:cache).
+        // e.g. \App\Support\QrScanAuditRedactor::class
+        'redactor' => null,
     ],
 ];

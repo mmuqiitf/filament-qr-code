@@ -16,6 +16,7 @@ use Livewire\Livewire;
 use Mmuqiitf\FilamentQrCode\Events\ScanAccepted;
 use Mmuqiitf\FilamentQrCode\Events\ScanRejected;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrScanner;
+use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
 use Mmuqiitf\FilamentQrCode\Gs1\Gs1;
 use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
 
@@ -270,4 +271,81 @@ it('rejects strict GS1 time, ISO, and pairing violations only when strict is ena
         ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'Invalid ISO code in AI (422)');
     gs1Scan($strict, '(01)09506000134352(3102)000125(3103)001250')
         ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'AI (3102) cannot be combined with the other AIs in this label');
+});
+
+class ScannerGs1ErgonomicsTestComponent extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    public bool $clearMappedOnReject = false;
+
+    /** @var list<string> */
+    public array $seenHooks = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                QrScanner::make('label')
+                    ->gs1(
+                        fill: ['01' => 'gtin', '10' => 'batch'],
+                        clearMappedOnReject: fn (): bool => $this->clearMappedOnReject,
+                    )
+                    ->validateUsing(function (ElementString $gs1): bool|string {
+                        $this->seenHooks[] = 'validate:'.$gs1->get('01');
+
+                        return $gs1->get('10') === 'BAD' ? 'Rejected batch.' : true;
+                    })
+                    ->lookupUsing(function (ElementString $gs1): array {
+                        $this->seenHooks[] = 'lookup:'.$gs1->get('01');
+
+                        return ['id' => 42, 'gtin' => $gs1->get('01')];
+                    })
+                    ->onScanned(function (ElementString $gs1): void {
+                        $this->seenHooks[] = 'scanned:'.$gs1->get('01');
+                    })
+                    ->onRejected(function (?ElementString $gs1 = null): void {
+                        $this->seenHooks[] = 'rejected:'.($gs1?->get('01') ?? 'none');
+                    }),
+                TextInput::make('gtin'),
+                TextInput::make('batch'),
+            ])
+            ->statePath('data');
+    }
+}
+
+it('injects the parsed ElementString into downstream GS1 hooks and clears mapped fields only when opted in', function (): void {
+    $test = Livewire::test(ScannerGs1ErgonomicsTestComponent::class);
+
+    gs1Scan($test, '010950600013435210LOT1')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === true)
+        ->assertSet('data.gtin', GS1_GTIN)
+        ->assertSet('data.batch', 'LOT1')
+        ->assertSet('seenHooks', [
+            'lookup:'.GS1_GTIN,
+            'validate:'.GS1_GTIN,
+            'scanned:'.GS1_GTIN,
+        ]);
+
+    $test->set('seenHooks', []);
+
+    // Default clearMappedOnReject is false: mapped fields survive rejection.
+    gs1Scan($test, '(01)09506000134352(10)BAD')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false && $result['message'] === 'Rejected batch.')
+        ->assertSet('data.gtin', GS1_GTIN)
+        ->assertSet('data.batch', 'LOT1')
+        ->assertSet('seenHooks', [
+            'lookup:'.GS1_GTIN,
+            'validate:'.GS1_GTIN,
+            'rejected:'.GS1_GTIN,
+        ]);
+
+    // Opt-in clearMappedOnReject clears mapped fill fields to null on rejection.
+    $test->set('clearMappedOnReject', true)->set('seenHooks', []);
+
+    gs1Scan($test, '(01)09506000134353')
+        ->assertReturned(fn (array $result): bool => $result['passes'] === false)
+        ->assertSet('data.gtin', null)
+        ->assertSet('data.batch', null)
+        ->assertSet('seenHooks', ['rejected:none']);
 });

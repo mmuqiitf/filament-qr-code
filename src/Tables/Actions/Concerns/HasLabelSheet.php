@@ -6,6 +6,7 @@ namespace Mmuqiitf\FilamentQrCode\Tables\Actions\Concerns;
 
 use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Livewire\Component;
 use Mmuqiitf\FilamentQrCode\Enums\BarcodeType;
 use Mmuqiitf\FilamentQrCode\Enums\QrFormat;
 use Mmuqiitf\FilamentQrCode\Gs1\ElementString;
@@ -26,6 +27,8 @@ trait HasLabelSheet
 
     /** @var Closure|array<int|string, mixed>|null */
     protected Closure|array|null $digitalLink = null;
+
+    protected string|Closure|null $digitalLinkDomain = null;
 
     protected string|Closure|null $captionUsing = null;
 
@@ -69,9 +72,10 @@ trait HasLabelSheet
      *
      * @param  Closure|array<int|string, mixed>  $elements
      */
-    public function digitalLink(Closure|array $elements): static
+    public function digitalLink(Closure|array $elements, string|Closure|null $domain = null): static
     {
         $this->digitalLink = $elements;
+        $this->digitalLinkDomain = $domain;
 
         return $this;
     }
@@ -175,7 +179,8 @@ trait HasLabelSheet
         $elements = $this->resolveDigitalLink($record);
 
         if ($elements !== null) {
-            $label->digitalLink($elements);
+            $domain = $this->digitalLinkDomain !== null ? $this->evaluate($this->digitalLinkDomain, ['record' => $record]) : null;
+            $label->digitalLink($elements, is_string($domain) && $domain !== '' ? $domain : null);
         } else {
             $label->qr($this->resolveQrData($record));
         }
@@ -215,7 +220,23 @@ trait HasLabelSheet
 
         $token = LabelSheetStore::put($html);
 
-        return url('filament-qr-code/labels/'.$token);
+        return route('filamentQrCode.labels', ['token' => $token]);
+    }
+
+    /**
+     * Open the stored print sheet in a new tab with a CSP-safe Filament
+     * notification fallback when the browser blocks the popup.
+     */
+    protected function openPrintSheet(Component $livewire, string $url): void
+    {
+        $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR;
+        $encodedUrl = json_encode($url, $flags);
+        $encodedTitle = json_encode((string) __('filament-qr-code::ui.print_popup_blocked'), $flags);
+        $encodedAction = json_encode((string) __('filament-qr-code::ui.print_sheet'), $flags);
+
+        $livewire->js(
+            "(() => { const url = {$encodedUrl}; const popup = window.open(url, '_blank'); if (popup) { popup.opener = null; return; } if (window.FilamentNotification) { const notification = new window.FilamentNotification().title({$encodedTitle}).warning().persistent(); if (window.FilamentNotificationAction) { notification.actions([new window.FilamentNotificationAction('open_print_sheet').label({$encodedAction}).url(url).openUrlInNewTab()]); } notification.send(); } })()"
+        );
     }
 
     protected function resolveQrData(mixed $record): ?string
