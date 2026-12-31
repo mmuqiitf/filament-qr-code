@@ -1,5 +1,11 @@
 # Upgrade guide
 
+## From 1.6.2 to 1.6.3
+
+Run `php artisan filament:assets` to publish the updated JavaScript from `#155`.
+
+- **No breaking API changes.** Restores pre-`1.6.1` modal-close behavior on rejected or offline-queued file uploads and keeps `keepCameraOpen` camera streams running after uploads (no config, migration, or Blade view changes).
+
 ## From 1.6.1 to 1.6.2
 
 Run `php artisan filament:assets` to publish the updated JavaScript and CSS from `#149` and `#150`.

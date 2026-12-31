@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-31
+
+### Fixed
+
+- Fixed a `1.6.1` regression in `QrScanner::scanFile()` (`resources/js/scanner/modal.js`) where returning early on `result?.passes === false` left the scanner modal open with a stopped viewfinder after a rejected file upload, prevented the queued `fi-qr-flash-danger` field flash from playing, and aborted multi-code offline-queued uploads; rejected uploads now break and close the modal when `keepCameraOpen` is `false` (unless paused by `pauseOnReject`), queued uploads continue through all decoded codes and close the modal, and `keepCameraOpen: true` restarts the stopped camera stream and clears `pendingFlash` unless paused or closed mid-request (#155).
+
 ## [1.6.2] - 2026-12-30
 
 ### Fixed
