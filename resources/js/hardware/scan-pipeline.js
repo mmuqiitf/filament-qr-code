@@ -254,6 +254,54 @@ export function requestSequenceCheck(
 }
 
 /**
+ * Invoke the collector's fluent `onItemAccepted()` callback (`acceptCollectorItem`).
+ * Never throws: a transport failure comes back with `checked: false` and `failure`
+ * so the offline queue can retry under the same scan id.
+ */
+export function requestCollectorAccept(wire, { componentKey, code, scanId = null, queuedAt = null }) {
+    const args = { code };
+
+    if (scanId) args.scanId = scanId;
+    if (scanId && queuedAt) args.queuedAt = queuedAt;
+
+    return callQueuedSchemaMethod(wire, {
+        componentKey,
+        method: 'acceptCollectorItem',
+        args,
+        scanId,
+        errorLabel: 'QR collector accept failed:',
+        normalize: (answer) => {
+            if (answer && typeof answer === 'object' && answer.passes === false) {
+                return {
+                    passes: false,
+                    code,
+                    message: typeof answer.message === 'string' ? answer.message : null,
+                    checked: true,
+                    failure: null,
+                    duplicate: answer.duplicate === true,
+                    inFlight: answer.in_flight === true,
+                    ledgerUnavailable: answer.ledger_unavailable === true,
+                };
+            }
+
+            if (answer === null || typeof answer !== 'object' || typeof answer.passes !== 'boolean') {
+                return { passes: false, code, message: null, checked: false, failure: 'transient' };
+            }
+
+            return {
+                passes: true,
+                code,
+                message: null,
+                checked: true,
+                failure: null,
+                duplicate: answer.duplicate === true,
+            };
+        },
+        fallback: (failure) => ({ passes: false, code, message: null, checked: false, failure }),
+    });
+}
+
+/**
  * Tell the host's handleCollectorScan($code, $scanId) about a collected item.
  * Never throws: a call that did not get through comes back with `failure`
  * (see classifyError()), so the offline queue can send it again under the

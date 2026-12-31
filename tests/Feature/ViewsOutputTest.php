@@ -22,7 +22,9 @@ it('marks every part with an fi-qr-* class and a data-qr-part marker', function 
         expect($html)->toContain('fi-qr-'.$part);
     }
 
-    expect($html)->toContain('data-qr-part="sequence.step-chip"');
+    expect($html)->toContain('data-qr-part="sequence.step-chip"')
+        ->and($html)->toContain('data-qr-part="sequence.sticky-pin"')
+        ->and($html)->toContain('fi-qr-sr-only');
 });
 
 it('merges extraAttributes onto each root', function (): void {

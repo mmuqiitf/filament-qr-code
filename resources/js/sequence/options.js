@@ -72,6 +72,9 @@ export function sequenceOptionsMixin() {
 
                 if (changed.some((key) => ['formats', 'decoder', 'wasmUrl'].includes(key))) this.markDecoderStale();
                 if (changed.some((key) => ROUTER_OPTIONS.includes(key))) this.registerWithRouter();
+                if (changed.some((key) => ['resetOnEvent', 'resetOnEventKeepSticky'].includes(key))) {
+                    this.bindResetEvent?.();
+                }
 
                 // Only a server-side change of editable() wins over a qr-sequence-editable toggle.
                 if (nextEditable !== undefined && nextEditable !== this.renderedEditable) {

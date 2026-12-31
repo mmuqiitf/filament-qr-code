@@ -140,4 +140,5 @@ return [
     'queue_close_warn' => 'Scans warten noch auf das Senden (:count). Beim Schließen werden sie erst wieder gesendet, wenn Sie dies erneut öffnen. Trotzdem schließen?',
     'rejection_reasons' => 'Letzte Ablehnungen',
     'fake_scan_accepted' => 'Angenommen: :code',
+    'sticky_step' => 'Für nächsten Scan behalten',
 ];

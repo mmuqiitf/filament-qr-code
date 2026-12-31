@@ -221,6 +221,18 @@ class BarcodeService
         BarcodeSymbol::encode($type, $data);
     }
 
+    /** Check whether a value fits the symbology without throwing. */
+    public static function isValid(BarcodeType $type, string $data): bool
+    {
+        try {
+            self::validate($type, $data);
+
+            return true;
+        } catch (InvalidBarcodeException) {
+            return false;
+        }
+    }
+
     public function getType(): BarcodeType
     {
         return $this->type;

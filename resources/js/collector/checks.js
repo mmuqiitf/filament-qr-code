@@ -2,13 +2,14 @@ import { qrFeedback } from '../camera/audio-feedback.js';
 import { formatMessage } from '../camera/announcer.js';
 import { rememberRejection } from '../camera/online-state.js';
 import { emitScanFeedback } from '../camera/qr-camera-core.js';
-import { requestActionItemCheck, requestScanCheck } from '../hardware/scan-pipeline.js';
+import { requestActionItemCheck, requestCollectorAccept, requestScanCheck } from '../hardware/scan-pipeline.js';
 
 /**
  * Item rule evaluation, acceptance/rejection, feedback, and list insertion mixin for QrCollector.
  */
 export function collectorChecksMixin({
     wireScanHandler,
+    itemAcceptHandler = false,
     actionName,
     componentKey,
     hasItemRules,
@@ -25,7 +26,9 @@ export function collectorChecksMixin({
 }) {
     return {
         notifyAddedChannel(code, item) {
-            if (wireScanHandler && this.$wire) {
+            if (itemAcceptHandler && componentKey && this.$wire) {
+                requestCollectorAccept(this.$wire, { componentKey, code });
+            } else if (wireScanHandler && this.$wire) {
                 this.$wire.handleCollectorScan(code);
             } else {
                 this.notifyItemAddedEvent(code, item);
@@ -206,25 +209,18 @@ export function collectorChecksMixin({
                 vibrateDurationMs,
             });
 
-            // Single server-notify channel: prefer the Livewire hook when the
-            // host defines it, otherwise fall back to the window event. The
-            // server reports the hook (`wireScanHandler`): Livewire's $wire is a
-            // proxy that answers every name, so `typeof` cannot detect it.
-            // Never both — emitting both double-handles every scan on hosts
-            // that wired both channels.
-            if (wireScanHandler && this.$wire) {
-                this.$wire.handleCollectorScan(trimmed);
-            } else {
-                this.notifyItemAddedEvent(trimmed, item);
-            }
+            // Single server-notify channel: prefer onItemAccepted() over the
+            // Livewire hook, otherwise fall back to the window event. Never
+            // emit more than one channel for the same accepted scan.
+            this.notifyAddedChannel(trimmed, item);
 
             this.syncState();
             this.releaseProcessing(source);
         },
 
-        /** The client-only channel: hosts without handleCollectorScan() hear about items here. */
+        /** The client-only channel: hosts without onItemAccepted() or handleCollectorScan() hear about items here. */
         notifyItemAddedEvent(code, item, extra = {}) {
-            if (wireScanHandler) return;
+            if (wireScanHandler || itemAcceptHandler) return;
 
             window.dispatchEvent(
                 new CustomEvent('qr-collector-item-added', {

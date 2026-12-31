@@ -34,6 +34,10 @@ trait HasSequenceConfig
 
     protected ?Closure $onStepRejectedCallback = null;
 
+    protected string|Closure|null $resetOnEvent = null;
+
+    protected bool|Closure $resetOnEventKeepSticky = false;
+
     /**
      * Side effect after a step accepts a live scan (log, notify). Receives
      * $step, $result, $code, $record, $values; its return value is ignored.
@@ -156,5 +160,36 @@ trait HasSequenceConfig
             : $this->evaluate($this->autoSubmitMethod);
 
         return is_string($method) && $method !== '' ? $method : 'submit';
+    }
+
+    /**
+     * Reset the client-side sequence state when this browser window event fires
+     * (for example after a manual `submit()` dispatches a finished event).
+     * Set `$keepSticky` to `true` to retain sticky step values.
+     */
+    public function resetOnEvent(string|Closure|null $event, bool|Closure $keepSticky = false): static
+    {
+        $this->resetOnEvent = $event;
+        $this->resetOnEventKeepSticky = $keepSticky;
+
+        return $this;
+    }
+
+    public function getResetOnEvent(): ?string
+    {
+        $event = $this->evaluate($this->resetOnEvent);
+
+        if (! is_string($event)) {
+            return null;
+        }
+
+        $trimmed = trim($event);
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+
+    public function shouldResetOnEventKeepSticky(): bool
+    {
+        return (bool) $this->evaluate($this->resetOnEventKeepSticky);
     }
 }

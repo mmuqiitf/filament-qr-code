@@ -50,6 +50,29 @@ describe('collector server-notify channel', () => {
         expect(dispatched).toEqual([]);
     });
 
+    it('prioritizes itemAcceptHandler over wireScanHandler and skips window events', () => {
+        const dispatched = stubWindow();
+        const collector = makeCollector({
+            itemAcceptHandler: true,
+            wireScanHandler: true,
+            componentKey: 'form.codes',
+        });
+        const wire = {
+            handleCollectorScan: vi.fn(),
+            callSchemaComponentMethod: vi.fn().mockResolvedValue({ passes: true, message: null }),
+            set: vi.fn(),
+        };
+        collector.$wire = wire;
+
+        collector.handleDetectedCode('PRD-9');
+
+        expect(wire.callSchemaComponentMethod).toHaveBeenCalledWith('form.codes', 'acceptCollectorItem', {
+            code: 'PRD-9',
+        });
+        expect(wire.handleCollectorScan).not.toHaveBeenCalled();
+        expect(dispatched).toEqual([]);
+    });
+
     it('uses the window event with a real Livewire $wire proxy when the host has no hook (#35)', () => {
         const dispatched = stubWindow();
         const collector = makeCollector();

@@ -140,4 +140,5 @@ return [
     'queue_close_warn' => 'Masih ada imbasan yang menunggu untuk dihantar (:count). Jika ditutup sekarang, penghantaran berhenti sehingga anda membukanya semula. Tutup juga?',
     'rejection_reasons' => 'Penolakan terkini',
     'fake_scan_accepted' => 'Diterima: :code',
+    'sticky_step' => 'Dikekalkan untuk imbasan seterusnya',
 ];

@@ -108,6 +108,9 @@ function apiSections(): array
             'Enums\\ScanMode',
             'Enums\\ScannerPreset',
         ],
+        'Testing helpers' => [
+            'Testing\\ScanTestHelper',
+        ],
     ];
 }
 

@@ -140,4 +140,5 @@ return [
     'queue_close_warn' => 'Scans are still waiting to be sent (:count). Closing now stops sending them until you open this again. Close anyway?',
     'rejection_reasons' => 'Recent rejections',
     'fake_scan_accepted' => 'Accepted: :code',
+    'sticky_step' => 'Kept for next scan',
 ];

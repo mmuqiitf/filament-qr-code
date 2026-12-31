@@ -382,4 +382,30 @@ describe('QrScanSequence control API', () => {
         expect(sequence.loadCameras).toHaveBeenCalledTimes(1);
         expect(startSpy).not.toHaveBeenCalled();
     });
+
+    it('resets sequence state when resetOnEvent fires and honors resetOnEventKeepSticky', () => {
+        const { sequence } = mountSequence({
+            payload: basePayload({
+                steps: [
+                    { key: 'po', optional: false, sticky: true, repeating: false, repeat: null, active: true },
+                    { key: 'sku', optional: false, sticky: false, repeating: false, repeat: null, active: true },
+                    { key: 'serials', optional: false, sticky: false, repeating: true, repeat: 2, active: true },
+                ],
+                resetOnEvent: 'order-saved',
+                resetOnEventKeepSticky: true,
+                values: { po: 'PO-1', sku: 'SKU-1' },
+            }),
+        });
+
+        window.dispatchEvent(new CustomEvent('order-saved'));
+        expect(sequence.results).toEqual({ po: 'PO-1' });
+
+        sequence.setOptions({ resetOnEvent: 'order-cleared', resetOnEventKeepSticky: false });
+        sequence.results = { po: 'PO-2', sku: 'SKU-2' };
+        window.dispatchEvent(new CustomEvent('order-saved'));
+        expect(sequence.results).toEqual({ po: 'PO-2', sku: 'SKU-2' });
+
+        window.dispatchEvent(new CustomEvent('order-cleared'));
+        expect(sequence.results).toEqual({});
+    });
 });

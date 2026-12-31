@@ -5,10 +5,15 @@ declare(strict_types=1);
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Schemas\Schema;
+use Illuminate\Auth\GenericUser;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
+use Mmuqiitf\FilamentQrCode\Events\ScanReplayDeduplicated;
 use Mmuqiitf\FilamentQrCode\Forms\Components\QrCollector;
+use Mmuqiitf\FilamentQrCode\Testing\ScanTestHelper;
+use Mmuqiitf\FilamentQrCode\Tests\Fixtures\Concerns\InteractsWithTestForm;
 
 class CollectorHookHost extends Component
 {
@@ -103,4 +108,79 @@ it('keeps a one-argument handleCollectorScan(string $code) working when the queu
     Livewire::test(CollectorOneArgHookHost::class)
         ->call('handleCollectorScan', 'ONE-1', (string) Str::uuid(), now()->toIso8601String())
         ->assertSet('handled', ['ONE-1']);
+});
+
+class CollectorFluentAcceptHost extends Component implements HasForms
+{
+    use InteractsWithTestForm;
+
+    /** @var list<string> */
+    public array $accepted = [];
+
+    /** @var list<string> */
+    public array $hostHook = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                QrCollector::make('codes')
+                    ->queueWhenOffline()
+                    ->onItemAccepted(function (string $code): bool|array {
+                        if ($code === 'REJECT') {
+                            return ['passes' => false, 'message' => 'Denied by callback.'];
+                        }
+
+                        $this->accepted[] = $code;
+
+                        return true;
+                    }),
+            ])
+            ->statePath('data');
+    }
+
+    public function handleCollectorScan(string $code): void
+    {
+        $this->hostHook[] = $code;
+    }
+}
+
+it('prioritizes fluent onItemAccepted(), enables offline queue, and deduplicates replays', function () {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    Event::fake([ScanReplayDeduplicated::class]);
+
+    $test = Livewire::test(CollectorFluentAcceptHost::class);
+    $collector = $test->instance()->form->getComponent(fn ($component): bool => $component instanceof QrCollector);
+    $payload = $collector->getScanPayload();
+
+    expect($payload['itemAcceptHandler'])->toBeTrue()
+        ->and($payload['wireScanHandler'])->toBeFalse()
+        ->and($payload['offline'])->toBe('queue')
+        ->and($payload['componentKey'])->toBe($collector->getKey());
+
+    $scanId = (string) Str::uuid();
+    $freshQueuedAt = now()->toIso8601String();
+    $expiredQueuedAt = now()->subDays(3)->toIso8601String();
+
+    ScanTestHelper::acceptCollectorItem($test, 'codes', 'SKU-1', $scanId, $freshQueuedAt)
+        ->assertReturned(['passes' => true, 'message' => null])
+        ->assertSet('accepted', ['SKU-1'])
+        ->assertSet('hostHook', []);
+
+    // Retried scan id past max_age_minutes returns duplicate outcome without re-running callback.
+    ScanTestHelper::acceptCollectorItem($test, 'codes', 'SKU-1', $scanId, $expiredQueuedAt)
+        ->assertReturned(['passes' => true, 'message' => null, 'duplicate' => true])
+        ->assertSet('accepted', ['SKU-1']);
+
+    // Unseen stale scan is rejected as expired before invoking the callback.
+    ScanTestHelper::acceptCollectorItem($test, 'codes', 'SKU-2', (string) Str::uuid(), $expiredQueuedAt)
+        ->assertReturned(['passes' => false, 'message' => __('filament-qr-code::ui.scan_replay_expired'), 'expired' => true])
+        ->assertSet('accepted', ['SKU-1']);
+
+    // Callback rejection payload is preserved.
+    ScanTestHelper::acceptCollectorItem($test, 'codes', 'REJECT')
+        ->assertReturned(['passes' => false, 'message' => 'Denied by callback.'])
+        ->assertSet('accepted', ['SKU-1']);
+
+    Event::assertDispatched(ScanReplayDeduplicated::class, fn (ScanReplayDeduplicated $event): bool => $event->scanId === $scanId);
 });

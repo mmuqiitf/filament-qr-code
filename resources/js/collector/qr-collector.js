@@ -65,6 +65,7 @@ export default function qrCollectorComponent({
     cameraStorageKey = null,
     autoStart = false,
     wireScanHandler = false,
+    itemAcceptHandler = false,
     hasItemRules = false,
     normalize = null,
     announcements = true,
@@ -103,6 +104,7 @@ export default function qrCollectorComponent({
         }),
         ...collectorChecksMixin({
             wireScanHandler,
+            itemAcceptHandler,
             actionName,
             componentKey,
             hasItemRules,
@@ -122,6 +124,7 @@ export default function qrCollectorComponent({
             offline,
             hasItemRules,
             wireScanHandler,
+            itemAcceptHandler,
             componentKey,
             offlineQueue,
             quantity,
@@ -619,7 +622,7 @@ export default function qrCollectorComponent({
                             accepted.push({
                                 code: outcome.result.code,
                                 item: this.addItem(outcome.result.code),
-                                alreadyNotifiedWire: wireScanHandler,
+                                alreadyNotifiedWire: wireScanHandler || itemAcceptHandler,
                             });
                         } else if (outcome.result.keep === true) {
                             applyKeptInvalid(

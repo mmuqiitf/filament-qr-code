@@ -140,4 +140,5 @@ return [
     'queue_close_warn' => 'Er wachten nog scans op verzending (:count). Als u nu sluit, worden ze pas verzonden wanneer u dit weer opent. Toch sluiten?',
     'rejection_reasons' => 'Recente weigeringen',
     'fake_scan_accepted' => 'Geaccepteerd: :code',
+    'sticky_step' => 'Bewaard voor volgende scan',
 ];

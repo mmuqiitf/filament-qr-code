@@ -25,7 +25,7 @@ function defaultScanPayloadKeys(string $surface): array
         'sequence' => [...$feedback, ...$camera, 'addedAnnouncement', 'announcements', 'completedAnnouncement', 'componentStatePath', 'customAnnouncements', 'duplicateMessage', 'editable', 'fields', 'scanFailedMessage', 'serverCheck', 'statePrefix', 'stepAddedAnnouncement', 'steps', 'syncOptions', 'values'],
         'collector' => [...$feedback, ...$camera, 'addedAnnouncement', 'allowDuplicates', 'announcements', 'completedAnnouncement', 'customAnnouncements', 'delayBetweenScansMs', 'duplicateMessage', 'hasItemRules', 'stepAddedAnnouncement', 'wireScanHandler'],
         'listener' => [...$feedback, 'autoFocusNext', 'fallbackToAnyInput', 'fields', 'gs1', 'hardwareScanner'],
-        'collect-action' => [...$feedback, ...$camera, 'addedAnnouncement', 'allowDuplicates', 'completedAnnouncement', 'duplicateMessage', 'stepAddedAnnouncement', 'wireScanHandler'],
+        'collect-action' => [...$feedback, ...$camera, 'addedAnnouncement', 'allowDuplicates', 'completedAnnouncement', 'delayBetweenScansMs', 'duplicateMessage', 'stepAddedAnnouncement', 'wireScanHandler'],
         default => throw new InvalidArgumentException("Unknown scan surface [{$surface}]."),
     };
 }

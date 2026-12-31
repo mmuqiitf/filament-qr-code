@@ -429,6 +429,7 @@ class QrScanSequence extends Component implements HasValidationRules
     public function getComponentScanPayload(): array
     {
         $key = $this->safeComponentKey();
+        $resetOnEvent = $this->getResetOnEvent();
 
         return [
             'fields' => $this->getScanFields(),
@@ -443,6 +444,10 @@ class QrScanSequence extends Component implements HasValidationRules
             'steps' => $this->getStepsPayload(),
             'values' => $this->withoutInactiveSteps($this->getSequenceState()),
             ...(filled($key) ? ['componentKey' => $key] : []),
+            ...($resetOnEvent !== null ? [
+                'resetOnEvent' => $resetOnEvent,
+                'resetOnEventKeepSticky' => $this->shouldResetOnEventKeepSticky(),
+            ] : []),
         ];
     }
 

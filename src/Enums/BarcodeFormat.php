@@ -14,6 +14,7 @@ enum BarcodeFormat: string
     case Code128 = 'CODE_128';
     case DataMatrix = 'DATA_MATRIX';
     case Maxicode = 'MAXICODE';
+    case Pdf417 = 'PDF_417';
     case Itf = 'ITF';
     case Ean13 = 'EAN_13';
     case Ean8 = 'EAN_8';
@@ -31,6 +32,7 @@ enum BarcodeFormat: string
             self::Code128 => 'Code 128',
             self::DataMatrix => 'Data Matrix',
             self::Maxicode => 'MaxiCode',
+            self::Pdf417 => 'PDF417',
             self::Itf => 'ITF (Interleaved 2 of 5)',
             self::Ean13 => 'EAN-13',
             self::Ean8 => 'EAN-8',
