@@ -35,3 +35,9 @@
 - Bind sequences through the schema's `statePath()`. Read sequence state with `mergeSequenceState()` and check completion with `isSequenceComplete()`.
 - Apply `formats()` filtering on every camera component. Treat `qrbox` as a responsive maximum and let `fps` auto-degrade unless explicitly set.
 - Show the custom reticle as the single scan rectangle and keep the decoder overlay hidden.
+
+## Code graph (graphify)
+
+- Local outputs live in gitignored `graphify-out/` (`graph.json` for this package; `merged-graph.json` bridges it with `../filament-qr-code-example`). Skip graph commands when those files are absent (e.g., fresh clones or CI).
+- Before broad searches, architecture questions, or blast-radius checks, run terse `graphify` lookups (`def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline`) or `query`, `affected`, `path --undirected`, `explain`, and `section`. Pass `--graph graphify-out/merged-graph.json` for cross-repo traces; use `rg` for literals, config keys, translations (`filament-qr-code::ui.*`), and comments.
+- Git hooks rebuild `graph.json` asynchronously after commits (log: `~/.cache/graphify-rebuild.log`). After commits in either repo finish rebuilding, refresh `merged-graph.json` with `graphify merge-graphs graphify-out/graph.json ../filament-qr-code-example/graphify-out/graph.json --out graphify-out/merged-graph.json --previous graphify-out/merged-graph.json`; run `/graphify . --update` after doc or image changes.

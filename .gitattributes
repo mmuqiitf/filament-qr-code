@@ -34,3 +34,4 @@
 /resources/js/tests            export-ignore
 /bin                         export-ignore
 /docs/images export-ignore
+graphify-out/graph.json merge=graphify
